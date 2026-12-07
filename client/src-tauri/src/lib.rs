@@ -126,6 +126,15 @@ pub fn run() {
             // 先注册共享状态，再启动依赖这些状态的后台任务，避免启动竞态
             app.manage(ws_broadcast.clone());
             app.manage(app_config.clone());
+            let aggregator = Arc::new(
+                commands::aggregator::AggregatorState::new(
+                    commands::utils::get_app_data_dir()
+                        .ok()
+                        .map(|d| d.join("cache").join("aggregator")),
+                )
+                .map_err(std::io::Error::other)?,
+            );
+            app.manage(aggregator.clone());
             commands::resonance::start(app.handle());
 
             // 启动 HTTP Web 服务器（后台 tokio 任务，不阻塞 Tauri 启动）
@@ -133,6 +142,7 @@ pub fn run() {
                 let maa_clone = maa_state.clone();
                 let cfg_clone = app_config.clone();
                 let ws_clone = ws_broadcast.clone();
+                let aggregator_clone = aggregator.clone();
                 let app_handle = app.handle().clone();
 
                 let settings = app_config.config.lock().unwrap();
@@ -166,6 +176,7 @@ pub fn run() {
                             maa_clone,
                             app_handle,
                             ws_clone,
+                            aggregator_clone,
                             web_port,
                             allow_lan_access,
                         )
@@ -246,6 +257,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(restrict_login_handler(tauri::generate_handler![
+            commands::aggregator::aggregator_fetch,
+            commands::aggregator::aggregator_cache_status,
+            commands::aggregator::aggregator_clear_cache,
             commands::pearpal::pearpal_status,
             commands::pearpal::pearpal_open_login,
             commands::pearpal::pearpal_complete_login,

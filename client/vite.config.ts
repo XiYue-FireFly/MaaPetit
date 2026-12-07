@@ -119,6 +119,12 @@ export default defineConfig(async () => ({
     // 开发时将 /api 代理到 axum 后端（port 12701）
     // 用于浏览器直接打开 localhost:1420 时访问后端 API
     proxy: {
+      "/xbgd-dev-api": {
+        target: "https://xbgd.sanha2333.cn",
+        changeOrigin: true,
+        followRedirects: false,
+        rewrite: (requestPath) => requestPath.replace(/^\/xbgd-dev-api/, "/api"),
+      },
       "/api/ws": {
         target: "ws://localhost:12701",
         ws: true,

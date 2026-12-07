@@ -22,6 +22,7 @@ use tower_http::cors::Any;
 use tower_http::cors::CorsLayer;
 
 use crate::commands::{
+    aggregator::{AggregatorError, AggregatorFetchRequest, AggregatorState},
     app_config::AppConfigState,
     maa_agent::{start_tasks_impl, stop_agent_impl},
     maa_core::{
@@ -180,6 +181,7 @@ async fn serve_embedded(uri: axum::http::Uri) -> impl IntoResponse {
 /// axum 应用共享状态
 #[derive(Clone)]
 struct WebState {
+    aggregator: Arc<AggregatorState>,
     app_config: Arc<AppConfigState>,
     maa_state: Arc<MaaState>,
     app_handle: tauri::AppHandle,
@@ -194,10 +196,12 @@ pub async fn start_web_server(
     maa_state: Arc<MaaState>,
     app_handle: tauri::AppHandle,
     ws_broadcast: Arc<WsBroadcast>,
+    aggregator: Arc<AggregatorState>,
     port: u16,
     allow_lan_access: bool,
 ) {
     let state = WebState {
+        aggregator,
         app_config,
         maa_state,
         app_handle,
@@ -206,6 +210,9 @@ pub async fn start_web_server(
 
     // API 路由
     let api_routes = Router::new()
+        .route("/aggregator/fetch", post(handle_aggregator_fetch))
+        .route("/aggregator/status", get(handle_aggregator_status))
+        .route("/aggregator/cache/clear", post(handle_aggregator_clear))
         // 配置 & 接口
         .route("/interface", get(handle_get_interface))
         .route("/account-state", get(handle_get_account_state))
@@ -1327,4 +1334,45 @@ async fn handle_save_wardrobe_scoring(
         .await
         .map(|()| Json(serde_json::json!({"ok": true})))
         .map_err(|error| (StatusCode::BAD_REQUEST, error))
+}
+
+fn aggregator_http_error(error: AggregatorError) -> axum::response::Response {
+    (
+        StatusCode::from_u16(error.status).unwrap_or(StatusCode::BAD_GATEWAY),
+        Json(serde_json::json!({"error":error})),
+    )
+        .into_response()
+}
+async fn handle_aggregator_fetch(
+    State(state): State<WebState>,
+    payload: Result<Json<AggregatorFetchRequest>, axum::extract::rejection::JsonRejection>,
+) -> axum::response::Response {
+    let request = match payload {Ok(Json(r))=>r,Err(_)=>return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":{"code":"INVALID_REQUEST","message":"Invalid aggregator request","retryAfterMs":0}}))).into_response()};
+    match state.aggregator.fetch(request).await {
+        Ok(r) => Json(r).into_response(),
+        Err(e) => aggregator_http_error(e),
+    }
+}
+async fn handle_aggregator_status(State(state): State<WebState>) -> impl IntoResponse {
+    Json(state.aggregator.status().await)
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AggregatorClearRequest {
+    endpoint: Option<String>,
+}
+async fn handle_aggregator_clear(
+    State(state): State<WebState>,
+    body: axum::body::Bytes,
+) -> axum::response::Response {
+    let endpoint = if body.is_empty() { None } else {
+        match serde_json::from_slice::<AggregatorClearRequest>(&body) {
+            Ok(request) => request.endpoint,
+            Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":{"code":"INVALID_REQUEST","message":"Invalid clear request","retryAfterMs":0}}))).into_response(),
+        }
+    };
+    match state.aggregator.clear(endpoint).await {
+        Ok(r) => Json(r).into_response(),
+        Err(e) => aggregator_http_error(e),
+    }
 }
