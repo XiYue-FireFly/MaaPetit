@@ -122,6 +122,7 @@ const LazyTaskStatsPage = lazy(async () => {
   const module = await import('@/components/TaskStatsPage');
   return { default: module.TaskStatsPage };
 });
+const LazyAggregatorPage = lazy(() => import('@/components/AggregatorPage'));
 
 const LazyAutoWelcomeDialog = lazy(async () => {
   const module = await import('@/components/WelcomeDialog');
@@ -2218,7 +2219,14 @@ function App() {
         {/* 顶部标签栏 */}
         <TabBar />
 
-        {isMobile ? (
+        {currentPage === 'aggregator' ? (
+          <>
+            <Suspense fallback={<div className="flex-1 min-h-0 flex items-center justify-center bg-bg-primary text-text-secondary" role="status">{t('common.loading')}</div>}>
+              <LazyAggregatorPage />
+            </Suspense>
+            <div className="hidden"><Toolbar showAddPanel={showAddTaskPanel} onToggleAddPanel={() => setShowAddTaskPanel(!showAddTaskPanel)} /></div>
+          </>
+        ) : isMobile ? (
           /* 移动端竖屏布局：单列纵向堆叠 */
           <div key="main-view-mobile" className="flex-1 flex flex-col min-h-0 overflow-hidden">
             {/* 可滚动主内容区 */}

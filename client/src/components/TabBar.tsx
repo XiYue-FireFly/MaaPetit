@@ -22,6 +22,7 @@ import {
   Share2,
   FileText,
   BarChart3,
+  Store,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -73,6 +74,7 @@ export function TabBar() {
     theme,
     setTheme,
     setCurrentPage,
+    currentPage,
     projectInterface,
     updateInfo,
     recentlyClosed,
@@ -97,6 +99,7 @@ export function TabBar() {
       theme: state.theme,
       setTheme: state.setTheme,
       setCurrentPage: state.setCurrentPage,
+      currentPage: state.currentPage,
       projectInterface: state.projectInterface,
       updateInfo: state.updateInfo,
       recentlyClosed: state.recentlyClosed,
@@ -127,6 +130,7 @@ export function TabBar() {
   }, [recentlyClosed.length]);
 
   const handleNewTab = () => {
+    setCurrentPage('main');
     createInstance(t('instance.defaultName'));
   };
 
@@ -218,7 +222,7 @@ export function TabBar() {
           id: 'new',
           label: t('contextMenu.newTab'),
           icon: Plus,
-          onClick: () => createInstance(t('instance.defaultName')),
+          onClick: () => { setCurrentPage('main'); createInstance(t('instance.defaultName')); },
         },
         {
           id: 'duplicate',
@@ -417,7 +421,7 @@ export function TabBar() {
                 else tabRefs.current.delete(instance.id);
               }}
               onMouseDown={(e) => handleMouseDown(e, index)}
-              onClick={() => !isClosing && setActiveInstance(instance.id)}
+              onClick={() => { if (!isClosing) { setCurrentPage('main'); setActiveInstance(instance.id); } }}
               onDoubleClick={(e) => handleDoubleClick(e, instance.id, instance.name)}
               onContextMenu={(e) => handleTabContextMenu(e, instance.id, instance.name)}
               onAnimationEnd={() => {
@@ -427,7 +431,7 @@ export function TabBar() {
               }}
               className={clsx(
                 'group flex items-center gap-1 h-full px-2 cursor-pointer border-r border-border min-w-[120px] max-w-[200px]',
-                instance.id === activeInstanceId
+                instance.id === activeInstanceId && currentPage === 'main'
                   ? 'bg-bg-primary text-accent border-b-2 border-b-accent'
                   : 'bg-bg-tertiary text-text-secondary hover:bg-bg-hover border-b-2 border-b-transparent',
                 dragState.isDragging &&
@@ -534,6 +538,10 @@ export function TabBar() {
         </button>
       </div>
 
+      <button type="button" onClick={() => setCurrentPage('aggregator')} aria-pressed={currentPage === 'aggregator'}
+        className={clsx('shrink-0 h-full flex items-center gap-2 px-3 border-x border-border border-b-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-[-3px]', currentPage === 'aggregator' ? 'bg-bg-primary text-accent border-b-accent' : 'bg-bg-tertiary text-text-secondary border-b-transparent hover:bg-bg-hover')}>
+        <Store className="w-4 h-4" aria-hidden="true" />{t('aggregator.tabTitle')}
+      </button>
       {/* 工具按钮 */}
       <div className="flex shrink-0 items-center gap-1.5 px-3">
         {/* 功能入口平时在右侧面板；面板收起时显示为图标 */}
