@@ -1,5 +1,5 @@
-//! Read-only aggregation. IPC and HTTP share this process-local cache host.
-use chrono::{DateTime, Utc};
+//! Controlled aggregation. IPC and HTTP share this process-local cache host.
+use chrono::{DateTime, NaiveDateTime, Utc};
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -25,9 +25,11 @@ pub enum AggregatorEndpoint {
     ShopHot,
     VegetablePreset,
     VegetablePrices,
+    VegetableExport,
     FeaturedFlowers,
     ConsignmentItems,
     WantedItems,
+    WantedOffers,
 }
 impl Default for AggregatorEndpoint {
     fn default() -> Self {
@@ -41,9 +43,11 @@ impl AggregatorEndpoint {
             Self::ShopHot => "shop_hot",
             Self::VegetablePreset => "vegetable_preset",
             Self::VegetablePrices => "vegetable_prices",
+            Self::VegetableExport => "vegetable_export",
             Self::FeaturedFlowers => "featured_flowers",
             Self::ConsignmentItems => "consignment_items",
             Self::WantedItems => "wanted_items",
+            Self::WantedOffers => "wanted_offers",
         }
     }
     fn path(self) -> &'static str {
@@ -52,9 +56,11 @@ impl AggregatorEndpoint {
             Self::ShopHot => "/api/shop/shop/items/hot",
             Self::VegetablePreset => "/api/admin/vegetable-preset/public",
             Self::VegetablePrices => "/api/tickets",
+            Self::VegetableExport => "/api/tickets/vegetable-prices/export",
             Self::FeaturedFlowers => "/api/featured-flowers",
             Self::ConsignmentItems => "/api/shop/consignment/items",
             Self::WantedItems => "/api/shop/wanted/items",
+            Self::WantedOffers => "/api/shop/wanted/items",
         }
     }
     fn parse(s: &str) -> Result<Self, AggregatorError> {
@@ -77,6 +83,8 @@ pub struct AggregatorFetchRequest {
     pub cursor: Option<String>,
     pub days: Option<i64>,
     pub force_refresh: Option<bool>,
+    pub id: Option<String>,
+    pub owner_token: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -180,7 +188,10 @@ fn normalize(r: &AggregatorFetchRequest) -> Result<Normalized, AggregatorError> 
     let mut q = BTreeMap::new();
     if !matches!(
         e,
-        AggregatorEndpoint::VegetablePreset | AggregatorEndpoint::ShopHot
+        AggregatorEndpoint::VegetablePreset
+            | AggregatorEndpoint::ShopHot
+            | AggregatorEndpoint::VegetableExport
+            | AggregatorEndpoint::WantedOffers
     ) {
         q.insert(
             "page".into(),
@@ -239,6 +250,8 @@ fn normalize(r: &AggregatorFetchRequest) -> Result<Normalized, AggregatorError> 
         AggregatorEndpoint::ShopHot => 300_000,
         AggregatorEndpoint::FeaturedFlowers => 180_000,
         AggregatorEndpoint::ShopItems if habitat => 180_000,
+        AggregatorEndpoint::VegetableExport => 30_000,
+        AggregatorEndpoint::WantedOffers => 0,
         _ => 60_000,
     };
     let key = format!(
@@ -261,26 +274,444 @@ fn now_ms() -> i64 {
     Utc::now().timestamp_millis()
 }
 fn window_key(e: AggregatorEndpoint, now: i64) -> String {
-    // Represent UTC+8 as a shifted UTC instant, avoiding the machine's timezone.
-    let shifted = now + 8 * 3_600_000;
-    let hour = (shifted.rem_euclid(86_400_000) / 3_600_000) as u32;
-    let day =
-        DateTime::<Utc>::from_timestamp_millis(shifted - if hour < 6 { 86_400_000 } else { 0 })
-            .map(|d| d.format("%Y-%m-%d").to_string())
-            .unwrap_or_default();
-    match e {
-        AggregatorEndpoint::ShopItems | AggregatorEndpoint::ConsignmentItems => day,
-        AggregatorEndpoint::VegetablePrices | AggregatorEndpoint::VegetablePreset => format!(
-            "{day}#{}",
-            if (6..12).contains(&hour) {
-                "morning"
-            } else if (12..20).contains(&hour) {
-                "midday"
+    let start = window_start_ms(e, now);
+    if start == 0 {
+        return String::new();
+    }
+    let local = DateTime::<Utc>::from_timestamp_millis(start + 8 * 3_600_000);
+    local
+        .map(|d| {
+            if e == AggregatorEndpoint::ShopItems {
+                d.format("%Y-%m-%d").to_string()
             } else {
-                "evening"
+                d.format("%Y-%m-%d#%H").to_string()
             }
+        })
+        .unwrap_or_default()
+}
+fn window_start_ms(e: AggregatorEndpoint, now: i64) -> i64 {
+    let local = now + 8 * 3_600_000;
+    let day = local.div_euclid(86_400_000) * 86_400_000;
+    let hour = local.rem_euclid(86_400_000) / 3_600_000;
+    let start = match e {
+        AggregatorEndpoint::ShopItems => {
+            day + 6 * 3_600_000 - if hour < 6 { 86_400_000 } else { 0 }
+        }
+        AggregatorEndpoint::VegetablePrices
+        | AggregatorEndpoint::VegetablePreset
+        | AggregatorEndpoint::VegetableExport => {
+            if hour >= 20 {
+                day + 20 * 3_600_000
+            } else if hour >= 12 {
+                day + 12 * 3_600_000
+            } else {
+                day - 86_400_000 + 20 * 3_600_000
+            }
+        }
+        _ => return 0,
+    };
+    start - 8 * 3_600_000
+}
+fn window_error() -> AggregatorError {
+    AggregatorError {
+        code: "WINDOW_RESET".into(),
+        message: "Current window has no synchronized data; refresh required".into(),
+        retry_after_ms: 0,
+        status: 503,
+    }
+}
+fn item_timestamp(item: &Value) -> Option<i64> {
+    ["published_at", "created_at"]
+        .iter()
+        .filter_map(|key| item.get(key).and_then(Value::as_str))
+        .find_map(|s| {
+            DateTime::parse_from_rfc3339(s)
+                .ok()
+                .map(|d| d.timestamp_millis())
+                .or_else(|| {
+                    ["%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f"]
+                        .iter()
+                        .find_map(|fmt| {
+                            NaiveDateTime::parse_from_str(s, fmt)
+                                .ok()
+                                .map(|d| d.and_utc().timestamp_millis() - 8 * 3_600_000)
+                        })
+                })
+        })
+}
+fn filter_window_items(e: AggregatorEndpoint, data: &mut Value, now: i64) {
+    if !matches!(
+        e,
+        AggregatorEndpoint::VegetablePrices | AggregatorEndpoint::ShopItems
+    ) {
+        return;
+    }
+    let start = window_start_ms(e, now);
+    if let Some(items) = data.get_mut("items").and_then(Value::as_array_mut) {
+        let before = items.len();
+        items.retain(|v| item_timestamp(v).is_none_or(|t| t >= start));
+        let removed = before - items.len();
+        if removed > 0 {
+            if let Some(p) = data.get_mut("pagination").and_then(Value::as_object_mut) {
+                let total = p
+                    .get("total")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(before as u64)
+                    .saturating_sub(removed as u64);
+                p.insert("total".into(), json!(total));
+                if let Some(limit) = p.get("limit").and_then(Value::as_u64).filter(|v| *v > 0) {
+                    p.insert("totalPages".into(), json!(total.div_ceil(limit)));
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum AggregatorAction {
+    CreateShopItemsBatch,
+    CloseShopItem,
+    CreateVegetablePrice,
+    DeleteVegetablePrice,
+    CreateFeaturedFlowers,
+    CreateConsignmentItemsBatch,
+    DeleteConsignmentItem,
+    MarkConsignmentSoldOut,
+    CreateWantedItem,
+    CloseWantedItem,
+    OfferWantedHelp,
+    WithdrawWantedOffer,
+    ClaimWantedOffer,
+    LikeItem,
+    TrackShopHotKeyword,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AggregatorMutateRequest {
+    pub action: AggregatorAction,
+    pub id: Option<String>,
+    pub data: Value,
+}
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AggregatorMutateResponse {
+    pub action: AggregatorAction,
+    pub data: Value,
+    pub upstream_status: u16,
+    pub owner_token: Option<String>,
+}
+struct Mutation {
+    method: reqwest::Method,
+    path: String,
+    body: Value,
+    invalidate: Vec<AggregatorEndpoint>,
+    allow_owner_token: bool,
+}
+fn valid_id(id: &str) -> Result<&str, AggregatorError> {
+    if id.is_empty()
+        || id.len() > 64
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    {
+        return Err(AggregatorError::invalid("Invalid resource id"));
+    }
+    Ok(id)
+}
+fn field_text(
+    data: &Value,
+    key: &str,
+    max: usize,
+    required: bool,
+) -> Result<String, AggregatorError> {
+    let value = match data.get(key) {
+        Some(Value::String(s)) => s.trim(),
+        None | Some(Value::Null) if !required => "",
+        _ => return Err(AggregatorError::invalid("Invalid text field")),
+    };
+    if (required && value.is_empty()) || value.chars().count() > max {
+        return Err(AggregatorError::invalid("Text field out of bounds"));
+    }
+    Ok(value.into())
+}
+fn token(data: &Value, key: &str) -> Result<String, AggregatorError> {
+    field_text(data, key, 512, true)
+}
+fn star_code(data: &Value) -> Result<String, AggregatorError> {
+    let raw = field_text(data, "starCode", 128, true)?;
+    let code: String = raw
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .take(8)
+        .collect();
+    if code.len() != 8 || !code.bytes().any(|c| c.is_ascii_alphabetic()) {
+        return Err(AggregatorError::invalid("Invalid star code"));
+    }
+    Ok(code)
+}
+fn uid(data: &Value, key: &str) -> Result<String, AggregatorError> {
+    let uid = field_text(data, key, 9, false)?;
+    if !uid.is_empty() && (uid.len() != 9 || !uid.bytes().all(|c| c.is_ascii_digit())) {
+        return Err(AggregatorError::invalid("Invalid game UID"));
+    }
+    Ok(uid)
+}
+fn item_count(data: &Value) -> Result<u64, AggregatorError> {
+    data.get("itemCount")
+        .and_then(Value::as_u64)
+        .filter(|v| *v > 0)
+        .ok_or_else(|| AggregatorError::invalid("Invalid item count"))
+}
+fn crop_range(name: &str) -> (f64, f64) {
+    match name {
+        "小麦" | "辣椒" | "水稻" => (6.0, 24.0),
+        "番茄" | "菠萝" | "卷心菜" | "玉米" | "土豆" | "甜瓜" | "胡萝卜" | "茄子" | "黄瓜"
+        | "草莓" => (12.0, 48.0),
+        _ => (0.0, 48.0),
+    }
+}
+fn list<'a>(data: &'a Value, key: &str) -> Result<&'a Vec<Value>, AggregatorError> {
+    data.get(key)
+        .and_then(Value::as_array)
+        .filter(|v| !v.is_empty() && v.len() <= 50)
+        .ok_or_else(|| AggregatorError::invalid("Batch must contain 1 to 50 items"))
+}
+fn normalize_mutation(r: &AggregatorMutateRequest) -> Result<Mutation, AggregatorError> {
+    use AggregatorAction::*;
+    use AggregatorEndpoint::*;
+    if let Some(id) = &r.id {
+        valid_id(id)?;
+    }
+    if !r.data.is_object() {
+        return Err(AggregatorError::invalid("Mutation data must be an object"));
+    }
+    let d = &r.data;
+    let id = || valid_id(r.id.as_deref().unwrap_or(""));
+    let (method, path, body, invalidate, allow_owner_token) = match r.action {
+        CreateShopItemsBatch => {
+            let mut names = Vec::new();
+            for name in list(d, "itemNames")? {
+                let s = name
+                    .as_str()
+                    .ok_or_else(|| AggregatorError::invalid("Invalid item name"))?
+                    .trim();
+                if s.is_empty() || s.chars().count() > 15 {
+                    return Err(AggregatorError::invalid("Item name out of bounds"));
+                }
+                if !names.contains(&s) {
+                    names.push(s);
+                }
+            }
+            (
+                reqwest::Method::POST,
+                "/api/shop/shop/items/batch".into(),
+                json!({"starCode":star_code(d)?,"authorName":field_text(d,"authorName",15,false)?,"authorUid":uid(d,"authorUid")?,"itemNames":names,"authorClientToken":token(d,"authorClientToken")?}),
+                vec![ShopItems],
+                true,
+            )
+        }
+        CreateVegetablePrice => {
+            if d.get("type").and_then(Value::as_str) != Some("vegetable_price") {
+                return Err(AggregatorError::invalid("Invalid ticket type"));
+            }
+            let a = &d["additionalData"];
+            let crop = field_text(a, "cropName", 32, true)?;
+            let price = a
+                .get("price")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| AggregatorError::invalid("Invalid crop price"))?;
+            let (min, max) = crop_range(&crop);
+            if !price.is_finite()
+                || price < min
+                || price > max
+                || a.get("unit").and_then(Value::as_str) != Some("碎钱")
+            {
+                return Err(AggregatorError::invalid("Crop price out of range"));
+            }
+            (
+                reqwest::Method::POST,
+                "/api/tickets".into(),
+                json!({"type":"vegetable_price","title":field_text(d,"title",200,true)?,"content":field_text(d,"content",4000,false)?,"authorName":field_text(d,"authorName",15,false)?,"starCode":star_code(d)?,"gameUid":uid(d,"gameUid")?,"additionalData":{"cropName":crop,"price":price,"unit":"碎钱"},"authorClientToken":token(d,"authorClientToken")?}),
+                vec![VegetablePrices, VegetableExport],
+                true,
+            )
+        }
+        CreateFeaturedFlowers => {
+            let items=list(d,"items")?.iter().map(|item|Ok(json!({"flower":field_text(item,"flower",32,true)?,"starCode":star_code(item)?}))).collect::<Result<Vec<_>,AggregatorError>>()?;
+            (
+                reqwest::Method::POST,
+                "/api/featured-flowers".into(),
+                json!({"items":items}),
+                vec![FeaturedFlowers],
+                true,
+            )
+        }
+        CreateConsignmentItemsBatch => {
+            let items=list(d,"items")?.iter().map(|item|Ok(json!({"starCode":star_code(item)?,"authorUid":uid(item,"authorUid")?,"authorName":field_text(item,"authorName",15,false)?,"itemName":field_text(item,"itemName",15,true)?,"itemCount":item_count(item)?}))).collect::<Result<Vec<_>,AggregatorError>>()?;
+            (
+                reqwest::Method::POST,
+                "/api/shop/consignment/items/batch".into(),
+                json!({"items":items,"authorClientToken":token(d,"authorClientToken")?}),
+                vec![ConsignmentItems],
+                true,
+            )
+        }
+        CreateWantedItem => (
+            reqwest::Method::POST,
+            "/api/shop/wanted/items".into(),
+            json!({"starCode":star_code(d)?,"authorUid":uid(d,"authorUid")?,"authorName":field_text(d,"authorName",15,false)?,"itemName":field_text(d,"itemName",15,true)?,"itemCount":item_count(d)?,"miyoushePost":field_text(d,"miyoushePost",2048,false)?,"clientToken":token(d,"clientToken")?,"authorClientToken":token(d,"authorClientToken")?}),
+            vec![WantedItems],
+            true,
         ),
-        _ => String::new(),
+        CloseShopItem => (
+            reqwest::Method::POST,
+            format!("/api/shop/shop/items/{}/close", id()?),
+            json!({"ownerToken":token(d,"ownerToken")?}),
+            vec![ShopItems],
+            false,
+        ),
+        DeleteVegetablePrice => (
+            reqwest::Method::DELETE,
+            format!("/api/tickets/{}", id()?),
+            json!({"ownerToken":token(d,"ownerToken")?}),
+            vec![VegetablePrices, VegetableExport],
+            false,
+        ),
+        DeleteConsignmentItem => (
+            reqwest::Method::POST,
+            format!("/api/shop/consignment/items/{}/delete", id()?),
+            json!({"ownerToken":token(d,"ownerToken")?}),
+            vec![ConsignmentItems],
+            false,
+        ),
+        MarkConsignmentSoldOut => (
+            reqwest::Method::POST,
+            format!("/api/shop/consignment/items/{}/sold-out", id()?),
+            json!({"clientToken":token(d,"clientToken")?}),
+            vec![ConsignmentItems],
+            false,
+        ),
+        CloseWantedItem => (
+            reqwest::Method::POST,
+            format!("/api/shop/wanted/items/{}/close", id()?),
+            json!({"ownerToken":token(d,"ownerToken")?}),
+            vec![WantedItems],
+            false,
+        ),
+        OfferWantedHelp => (
+            reqwest::Method::POST,
+            format!("/api/shop/wanted/items/{}/offer", id()?),
+            json!({"starCode":star_code(d)?,"uid":uid(d,"uid")?,"name":field_text(d,"name",15,false)?,"note":field_text(d,"note",500,false)?,"clientToken":token(d,"clientToken")?}),
+            vec![WantedItems],
+            false,
+        ),
+        WithdrawWantedOffer => (
+            reqwest::Method::POST,
+            format!("/api/shop/wanted/items/{}/offer/withdraw", id()?),
+            json!({"clientToken":token(d,"clientToken")?}),
+            vec![WantedItems],
+            false,
+        ),
+        ClaimWantedOffer => {
+            let offer = field_text(d, "offerId", 64, true)?;
+            valid_id(&offer)?;
+            (
+                reqwest::Method::POST,
+                format!("/api/shop/wanted/items/{}/claim", id()?),
+                json!({"ownerToken":token(d,"ownerToken")?,"offerId":offer}),
+                vec![WantedItems],
+                false,
+            )
+        }
+        LikeItem => {
+            let target = field_text(d, "targetType", 20, true)?;
+            let item_id =
+                r.id.as_deref()
+                    .or_else(|| d.get("id").and_then(Value::as_str))
+                    .unwrap_or("");
+            valid_id(item_id)?;
+            let (path, endpoint) = match target.as_str() {
+                "shop" => (format!("/api/shop/items/shop/{item_id}/like"), ShopItems),
+                "consignment" => (
+                    format!("/api/shop/items/consignment/{item_id}/like"),
+                    ConsignmentItems,
+                ),
+                "wanted" => (
+                    format!("/api/shop/items/wanted/{item_id}/like"),
+                    WantedItems,
+                ),
+                "vegetable_price" => (format!("/api/tickets/{item_id}/like"), VegetablePrices),
+                _ => return Err(AggregatorError::invalid("Invalid like target")),
+            };
+            (
+                reqwest::Method::POST,
+                path,
+                json!({"likerToken":token(d,"likerToken")?}),
+                if endpoint == VegetablePrices {
+                    vec![endpoint, VegetableExport]
+                } else {
+                    vec![endpoint]
+                },
+                false,
+            )
+        }
+        TrackShopHotKeyword => {
+            if d.get("type").and_then(Value::as_str) != Some("search") {
+                return Err(AggregatorError::invalid("Invalid tracking type"));
+            }
+            (
+                reqwest::Method::POST,
+                "/api/shop/shop/items/hot/track".into(),
+                json!({"keyword":field_text(d,"keyword",64,true)?,"type":"search"}),
+                vec![],
+                false,
+            )
+        }
+    };
+    Ok(Mutation {
+        method,
+        path,
+        body,
+        invalidate,
+        allow_owner_token,
+    })
+}
+fn sanitize_write(value: &mut Value, allow_owner_token: bool) {
+    match value {
+        Value::Object(map) => {
+            map.retain(|key, _| {
+                !key.to_ascii_lowercase().ends_with("token")
+                    || (allow_owner_token && key == "ownerToken")
+            });
+            for child in map.values_mut() {
+                sanitize_write(child, allow_owner_token);
+            }
+        }
+        Value::Array(a) => {
+            for child in a {
+                sanitize_write(child, allow_owner_token);
+            }
+        }
+        _ => {}
+    }
+}
+fn export_text(body: &[u8]) -> Result<Value, AggregatorError> {
+    match serde_json::from_slice::<Value>(body) {
+        Ok(value) => {
+            if value.get("success").and_then(Value::as_bool) == Some(false) {
+                return Err(AggregatorError::upstream(502, 0));
+            }
+            value
+                .pointer("/data/text")
+                .or_else(|| value.get("text"))
+                .or_else(|| value.get("data").filter(|v| v.is_string()))
+                .and_then(Value::as_str)
+                .map(|s| json!({"text":s}))
+                .ok_or_else(|| AggregatorError::upstream(502, 0))
+        }
+        Err(_) => Ok(json!({"text":String::from_utf8_lossy(body)})),
     }
 }
 
@@ -289,7 +720,7 @@ fn sanitize(value: &mut Value) {
         Value::Object(map) => {
             map.retain(|k, _| {
                 let k = k.to_ascii_lowercase();
-                k != "owner_token" && !k.ends_with("_token")
+                k != "ownertoken" && !k.ends_with("_token") && !k.ends_with("token")
             });
             if let Some(p) = map.get_mut("pagination").and_then(Value::as_object_mut) {
                 let total = p
@@ -374,12 +805,51 @@ struct Inner {
     sequence: u64,
     generation: u64,
     endpoint_generations: HashMap<&'static str, u64>,
+    windows: HashMap<&'static str, String>,
     failures: u32,
     backoff_until: i64,
     backoff_status: u16,
     total_upstream_requests: u64,
     total_cache_hits: u64,
     total_not_modified_hits: u64,
+}
+fn purge_windows(inner: &mut Inner, now: i64) -> bool {
+    let mut dirty = false;
+    for endpoint in [
+        AggregatorEndpoint::ShopItems,
+        AggregatorEndpoint::VegetablePrices,
+        AggregatorEndpoint::VegetablePreset,
+        AggregatorEndpoint::VegetableExport,
+    ] {
+        let current = window_key(endpoint, now);
+        if inner
+            .windows
+            .get(endpoint.name())
+            .is_some_and(|previous| previous != &current)
+        {
+            *inner
+                .endpoint_generations
+                .entry(endpoint.name())
+                .or_default() += 1;
+            inner
+                .flights
+                .retain(|k, _| !k.starts_with(&format!("{}:", endpoint.name())));
+        }
+        inner.windows.insert(endpoint.name(), current.clone());
+        inner.entries.retain(|_, entry| {
+            let keep = entry.response.endpoint != endpoint || entry.response.window_key == current;
+            dirty |= !keep;
+            keep
+        });
+    }
+    // wanted_offers must never survive a snapshot, even if a file was hand-edited.
+    inner.entries.retain(|_, entry| {
+        let keep = entry.response.endpoint != AggregatorEndpoint::WantedOffers;
+        dirty |= !keep;
+        keep
+    });
+    inner.lru.retain(|k| inner.entries.contains_key(k));
+    dirty
 }
 pub struct AggregatorState {
     client: reqwest::Client,
@@ -400,12 +870,21 @@ impl AggregatorState {
             .build()
             .map_err(|e| e.to_string())?;
         let mut inner = Inner::default();
+        let mut dirty = false;
         if let Some(dir) = &directory {
             // Bounded, sanitized snapshots are cache only; corrupt files are ignored.
             if let Ok(bytes) = std::fs::read(dir.join("snapshot.json")) {
                 if let Ok(entries) = serde_json::from_slice::<Vec<CacheEntry>>(&bytes) {
                     for mut entry in entries.into_iter().rev().take(CAPACITY).rev() {
+                        let previous = entry.response.data.clone();
                         sanitize(&mut entry.response.data);
+                        dirty |= previous != entry.response.data;
+                        if window_start_ms(entry.response.endpoint, now_ms()) == 0
+                            && !entry.response.window_key.is_empty()
+                        {
+                            entry.response.window_key.clear();
+                            dirty = true;
+                        }
                         entry.disk = true;
                         let key = entry.response.cache_key.clone();
                         inner.lru.retain(|k| k != &key);
@@ -415,7 +894,8 @@ impl AggregatorState {
                 }
             }
         }
-        Ok(Self {
+        dirty |= purge_windows(&mut inner, now_ms());
+        let state = Self {
             client,
             directory,
             inner: Mutex::new(inner),
@@ -424,7 +904,13 @@ impl AggregatorState {
             origin: ORIGIN.into(),
             #[cfg(test)]
             clock: std::sync::atomic::AtomicI64::new(0),
-        })
+        };
+        if dirty {
+            if let Ok(inner) = state.inner.try_lock() {
+                state.persist(&inner);
+            }
+        }
+        Ok(state)
     }
     fn now(&self) -> i64 {
         #[cfg(test)]
@@ -466,7 +952,10 @@ impl AggregatorState {
         }
     }
     pub async fn status(&self) -> AggregatorCacheStatus {
-        let i = self.inner.lock().await;
+        let mut i = self.inner.lock().await;
+        if purge_windows(&mut i, self.now()) {
+            self.persist(&i);
+        }
         let disk_entries = self
             .directory
             .as_ref()
@@ -508,9 +997,121 @@ impl AggregatorState {
             .retain(|_, v| e.is_some_and(|e| v.response.endpoint != e));
         let keys: Vec<_> = i.entries.keys().cloned().collect();
         i.lru.retain(|k| keys.contains(k));
+        if let Some(e) = e {
+            i.flights
+                .retain(|k, _| !k.starts_with(&format!("{}:", e.name())));
+        } else {
+            i.flights.clear();
+        }
         self.persist(&i);
         drop(i);
         Ok(self.status().await)
+    }
+    pub async fn mutate(
+        &self,
+        request: AggregatorMutateRequest,
+    ) -> Result<AggregatorMutateResponse, AggregatorError> {
+        let mutation = normalize_mutation(&request)?;
+        // No automatic mutation retries. Never log bodies, tokens, or upstream URLs.
+        let response = self
+            .client
+            .request(
+                mutation.method,
+                format!("{}{}", self.origin(), mutation.path),
+            )
+            .json(&mutation.body)
+            .send()
+            .await
+            .map_err(|_| AggregatorError::upstream(503, 0))?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(AggregatorError {
+                code: "MUTATION_REJECTED".into(),
+                message: format!("Operation rejected ({status})"),
+                retry_after_ms: 0,
+                status: if (400..500).contains(&status) {
+                    status
+                } else {
+                    502
+                },
+            });
+        }
+        let bytes = read_bounded_body(response).await?;
+        let mut body = if bytes.is_empty() {
+            json!({"success":true})
+        } else {
+            serde_json::from_slice::<Value>(&bytes)
+                .map_err(|_| AggregatorError::upstream(502, 0))?
+        };
+        if body.get("success").and_then(Value::as_bool) == Some(false) {
+            return Err(AggregatorError::invalid("Operation rejected by upstream"));
+        }
+        sanitize_write(&mut body, mutation.allow_owner_token);
+        let owner_token = body
+            .get("ownerToken")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let data = body.get("data").cloned().unwrap_or(body);
+        // Removing entries also removes their cooldown and ETag. A follow-up fetch
+        // immediately observes the write instead of hitting an eight-second guard.
+        for endpoint in mutation.invalidate {
+            self.clear(Some(endpoint.name().into())).await?;
+        }
+        Ok(AggregatorMutateResponse {
+            action: request.action,
+            data,
+            upstream_status: status,
+            owner_token,
+        })
+    }
+    async fn fetch_offers(
+        &self,
+        request: AggregatorFetchRequest,
+        n: Normalized,
+    ) -> Result<AggregatorFetchResponse, AggregatorError> {
+        let id = valid_id(request.id.as_deref().unwrap_or(""))?;
+        let owner = request
+            .owner_token
+            .as_deref()
+            .filter(|s| !s.is_empty() && s.len() <= 512)
+            .ok_or_else(|| AggregatorError::invalid("Owner token required"))?;
+        {
+            self.inner.lock().await.total_upstream_requests += 1;
+        }
+        let response = self
+            .client
+            .get(format!(
+                "{}/api/shop/wanted/items/{id}/offers",
+                self.origin()
+            ))
+            .query(&[("ownerToken", owner)])
+            .send()
+            .await
+            .map_err(|_| AggregatorError::upstream(503, 0))?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(AggregatorError::upstream(status, 0));
+        }
+        let body = read_bounded_body(response).await?;
+        let data = normalize_body(
+            n.endpoint,
+            serde_json::from_slice(&body).map_err(|_| AggregatorError::upstream(502, 0))?,
+        )?;
+        let now = self.now();
+        Ok(AggregatorFetchResponse {
+            endpoint: n.endpoint,
+            cache_key: format!("wanted_offers:{id}"),
+            source: "network_fresh".into(),
+            stale: false,
+            degraded_reason: None,
+            fetched_at: now,
+            expires_at: now,
+            cooldown_until: now,
+            etag: None,
+            upstream_status: Some(status),
+            window_key: String::new(),
+            data,
+        })
     }
     pub async fn fetch(
         self: &Arc<Self>,
@@ -519,6 +1120,13 @@ impl AggregatorState {
         let n = normalize(&request)?;
         let now = self.now();
         let mut i = self.inner.lock().await;
+        if purge_windows(&mut i, now) {
+            self.persist(&i);
+        }
+        if n.endpoint == AggregatorEndpoint::WantedOffers {
+            drop(i);
+            return self.fetch_offers(request, n).await;
+        }
         let cached = i.entries.get(&n.key).cloned();
         if i.backoff_until > now {
             i.total_cache_hits += u64::from(cached.is_some());
@@ -529,21 +1137,8 @@ impl AggregatorState {
             .map(|r| present(r, &n));
         }
         if let Some(ref c) = cached {
-            let same_window = c.response.window_key == window_key(n.endpoint, now);
-            // Invalidate across windows while preserving the hard 8-second minimum
-            // between upstream requests. The old window is explicitly stale.
-            if !same_window && now < c.response.cooldown_until {
-                i.total_cache_hits += 1;
-                let mut r = c.response.clone();
-                r.source = "stale_fallback".into();
-                r.stale = true;
-                r.expires_at = r.expires_at.min(now);
-                r.degraded_reason = Some("Server window changed; refresh cooldown".into());
-                return Ok(present(r, &n));
-            }
-            if same_window
-                && ((request.force_refresh != Some(true) && now < c.response.expires_at)
-                    || now < c.response.cooldown_until)
+            if (request.force_refresh != Some(true) && now < c.response.expires_at)
+                || now < c.response.cooldown_until
             {
                 i.total_cache_hits += 1;
                 i.lru.retain(|k| k != &n.key);
@@ -597,7 +1192,13 @@ impl AggregatorState {
         };
         drop(i);
         let result = flight.await;
-        result.map(|r| present(r, &n))
+        result.and_then(|r| {
+            if r.window_key == window_key(n.endpoint, self.now()) {
+                Ok(present(r, &n))
+            } else {
+                Err(window_error())
+            }
+        })
     }
     async fn perform(
         &self,
@@ -606,6 +1207,8 @@ impl AggregatorState {
         generation: (u64, u64),
     ) -> Result<AggregatorFetchResponse, AggregatorError> {
         let n = normalize(&request)?;
+        let requested_window = window_key(n.endpoint, self.now());
+        let cached = cached.filter(|c| c.response.window_key == requested_window);
         self.active.fetch_add(1, Ordering::Relaxed);
         {
             self.inner.lock().await.total_upstream_requests += 1;
@@ -614,13 +1217,17 @@ impl AggregatorState {
             .client
             .get(format!("{}{}", self.origin(), n.endpoint.path()))
             .query(&n.query);
-        // ETag is only valid for the exact normalized query, across time windows too.
+        // ETag is valid only for the same normalized query AND reset window.
         if let Some(etag) = cached.as_ref().and_then(|c| c.response.etag.as_ref()) {
             req = req.header(reqwest::header::IF_NONE_MATCH, etag);
         }
         let result = self.read_response(req, cached.as_ref(), &n).await;
         self.active.fetch_sub(1, Ordering::Relaxed);
         let mut i = self.inner.lock().await;
+        if requested_window != window_key(n.endpoint, self.now()) {
+            return Err(window_error());
+        }
+        let cached = cached.filter(|c| c.response.window_key == requested_window);
         match result {
             Ok(r) => {
                 i.failures = 0;
@@ -674,7 +1281,7 @@ impl AggregatorState {
         cached: Option<&CacheEntry>,
         n: &Normalized,
     ) -> Result<AggregatorFetchResponse, AggregatorError> {
-        let mut resp = req
+        let resp = req
             .send()
             .await
             .map_err(|_| AggregatorError::upstream(503, 0))?;
@@ -713,21 +1320,16 @@ impl AggregatorState {
             return Err(AggregatorError::upstream(status, retry));
         }
         // Bound body size, including chunked responses, before JSON parsing.
-        let mut body = Vec::new();
-        while let Some(chunk) = resp
-            .chunk()
-            .await
-            .map_err(|_| AggregatorError::upstream(503, 0))?
-        {
-            if body.len() + chunk.len() > 16 * 1024 * 1024 {
-                return Err(AggregatorError::upstream(502, 0));
-            }
-            body.extend_from_slice(&chunk);
-        }
-        let data = normalize_body(
-            n.endpoint,
-            serde_json::from_slice(&body).map_err(|_| AggregatorError::upstream(502, 0))?,
-        )?;
+        let body = read_bounded_body(resp).await?;
+        let mut data = if n.endpoint == AggregatorEndpoint::VegetableExport {
+            export_text(&body)?
+        } else {
+            normalize_body(
+                n.endpoint,
+                serde_json::from_slice(&body).map_err(|_| AggregatorError::upstream(502, 0))?,
+            )?
+        };
+        filter_window_items(n.endpoint, &mut data, now);
         Ok(AggregatorFetchResponse {
             endpoint: n.endpoint,
             cache_key: n.key.clone(),
@@ -743,6 +1345,20 @@ impl AggregatorState {
             data,
         })
     }
+}
+async fn read_bounded_body(mut response: reqwest::Response) -> Result<Vec<u8>, AggregatorError> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| AggregatorError::upstream(503, 0))?
+    {
+        if body.len() + chunk.len() > 16 * 1024 * 1024 {
+            return Err(AggregatorError::upstream(502, 0));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 fn retry_after(s: &str, now: i64) -> i64 {
     s.parse::<i64>()
@@ -781,6 +1397,15 @@ pub async fn aggregator_fetch(
     })
 }
 #[tauri::command]
+pub async fn aggregator_mutate(
+    state: tauri::State<'_, Arc<AggregatorState>>,
+    request: AggregatorMutateRequest,
+) -> Result<AggregatorMutateResponse, String> {
+    state.mutate(request).await.map_err(|e| {
+        serde_json::to_string(&json!({"error":e})).unwrap_or_else(|_| "Aggregator error".into())
+    })
+}
+#[tauri::command]
 pub async fn aggregator_cache_status(
     state: tauri::State<'_, Arc<AggregatorState>>,
 ) -> Result<AggregatorCacheStatus, String> {
@@ -801,7 +1426,7 @@ mod tests {
         extract::State,
         http::{HeaderMap, StatusCode},
         response::IntoResponse,
-        routing::get,
+        routing::any,
         Json, Router,
     };
     use std::sync::{atomic::AtomicU16, Mutex as StdMutex};
@@ -812,12 +1437,24 @@ mod tests {
         status: AtomicU16,
         body: StdMutex<Value>,
         headers: StdMutex<Vec<HeaderMap>>,
+        requests: StdMutex<Vec<(String, String, Value)>>,
         retry: StdMutex<String>,
         blocked: std::sync::atomic::AtomicBool,
         release: tokio::sync::Notify,
     }
-    async fn handle(State(m): State<Arc<Mock>>, headers: HeaderMap) -> axum::response::Response {
+    async fn handle(
+        State(m): State<Arc<Mock>>,
+        method: axum::http::Method,
+        uri: axum::http::Uri,
+        headers: HeaderMap,
+        body: axum::body::Bytes,
+    ) -> axum::response::Response {
         m.calls.fetch_add(1, Ordering::Relaxed);
+        m.requests.lock().unwrap().push((
+            method.to_string(),
+            uri.to_string(),
+            serde_json::from_slice(&body).unwrap_or(Value::Null),
+        ));
         m.headers.lock().unwrap().push(headers.clone());
         if m.blocked.load(Ordering::Relaxed) {
             m.release.notified().await;
@@ -836,6 +1473,13 @@ mod tests {
             .is_some_and(|v| v == "\"fixture-v1\"")
         {
             return StatusCode::NOT_MODIFIED.into_response();
+        }
+        if uri.path() == "/api/tickets/vegetable-prices/export" {
+            return (
+                [("etag", "\"fixture-v1\"")],
+                Json(json!({"text":"fixture export"})),
+            )
+                .into_response();
         }
         (
             [("etag", "\"fixture-v1\"")],
@@ -861,7 +1505,7 @@ mod tests {
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
-        let app = Router::new().fallback(get(handle)).with_state(m.clone());
+        let app = Router::new().fallback(any(handle)).with_state(m.clone());
         tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         });
@@ -872,7 +1516,13 @@ mod tests {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap();
-        s.clock.store(1_796_690_000_000, Ordering::Relaxed);
+        // Keep generic TTL fixtures safely inside the current shop window. Dedicated
+        // boundary tests set exact reset instants themselves; wall-clock 05:59 must
+        // not accidentally turn an ETag/TTL test into a daily-reset test.
+        s.clock.store(
+            window_start_ms(AggregatorEndpoint::ShopItems, now_ms()) + 3_600_000,
+            Ordering::Relaxed,
+        );
         (Arc::new(s), m)
     }
     fn request(e: AggregatorEndpoint) -> AggregatorFetchRequest {
@@ -957,19 +1607,19 @@ mod tests {
         let time = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().timestamp_millis();
         assert_eq!(
             window_key(e, time("2026-12-08T05:59:59+08:00")),
-            "2026-12-07#evening"
+            "2026-12-07#20"
         );
         assert_eq!(
             window_key(e, time("2026-12-08T06:00:00+08:00")),
-            "2026-12-08#morning"
+            "2026-12-07#20"
         );
         assert_eq!(
             window_key(e, time("2026-12-08T12:00:00+08:00")),
-            "2026-12-08#midday"
+            "2026-12-08#12"
         );
         assert_eq!(
             window_key(e, time("2026-12-08T20:00:00+08:00")),
-            "2026-12-08#evening"
+            "2026-12-08#20"
         );
         assert_eq!(
             window_key(
@@ -1121,15 +1771,11 @@ mod tests {
             let r = request(AggregatorEndpoint::VegetablePrices);
             let old = s.fetch(r.clone()).await.unwrap();
             advance(&s, 1000);
-            let cooling = s.fetch(r.clone()).await.unwrap();
-            assert!(cooling.stale);
-            assert_eq!(cooling.source, "stale_fallback");
-            assert_eq!(m.calls.load(Ordering::Relaxed), 1);
-            advance(&s, 7000);
             let new = s.fetch(r).await.unwrap();
             assert_ne!(old.window_key, new.window_key);
-            assert_eq!(new.source, "network_304");
+            assert_eq!(new.source, "network_fresh");
             assert_eq!(m.calls.load(Ordering::Relaxed), 2);
+            assert!(m.headers.lock().unwrap()[1].get("if-none-match").is_none());
         });
     }
     #[test]
@@ -1214,6 +1860,495 @@ mod tests {
                     .key
             ));
             std::fs::remove_dir_all(dir).unwrap();
+        });
+    }
+
+    fn mutation_cases() -> Vec<(AggregatorAction, Value, &'static str, &'static str)> {
+        use AggregatorAction::*;
+        let identity = json!({"starCode":"ab12cd34","authorName":"fixture","authorUid":"123456789","authorClientToken":"fixture-client"});
+        vec![
+            (
+                CreateShopItemsBatch,
+                json!({"starCode":"ab12cd34","authorName":"fixture","authorUid":"123456789","itemNames":["one","two","one"],"authorClientToken":"fixture-client","ignored":"remove"}),
+                "POST",
+                "/api/shop/shop/items/batch",
+            ),
+            (
+                CloseShopItem,
+                json!({"ownerToken":"fixture-owner"}),
+                "POST",
+                "/api/shop/shop/items/item_1/close",
+            ),
+            (
+                CreateVegetablePrice,
+                json!({"type":"vegetable_price","title":"fixture","content":"","authorName":"fixture","starCode":"AB12CD34","gameUid":"123456789","additionalData":{"cropName":"小麦","price":24,"unit":"碎钱"},"authorClientToken":"fixture-client"}),
+                "POST",
+                "/api/tickets",
+            ),
+            (
+                DeleteVegetablePrice,
+                json!({"ownerToken":"fixture-owner"}),
+                "DELETE",
+                "/api/tickets/item_1",
+            ),
+            (
+                CreateFeaturedFlowers,
+                json!({"items":[{"flower":"rose","starCode":"AB12CD34"}]}),
+                "POST",
+                "/api/featured-flowers",
+            ),
+            (
+                CreateConsignmentItemsBatch,
+                json!({"items":[{"starCode":"AB12CD34","authorName":"fixture","authorUid":"123456789","itemName":"one","itemCount":2}],"authorClientToken":"fixture-client"}),
+                "POST",
+                "/api/shop/consignment/items/batch",
+            ),
+            (
+                DeleteConsignmentItem,
+                json!({"ownerToken":"fixture-owner"}),
+                "POST",
+                "/api/shop/consignment/items/item_1/delete",
+            ),
+            (
+                MarkConsignmentSoldOut,
+                json!({"clientToken":"fixture-client"}),
+                "POST",
+                "/api/shop/consignment/items/item_1/sold-out",
+            ),
+            (
+                CreateWantedItem,
+                {
+                    let mut d = identity.clone();
+                    d["itemName"] = json!("one");
+                    d["itemCount"] = json!(2);
+                    d["clientToken"] = json!("fixture-client");
+                    d
+                },
+                "POST",
+                "/api/shop/wanted/items",
+            ),
+            (
+                CloseWantedItem,
+                json!({"ownerToken":"fixture-owner"}),
+                "POST",
+                "/api/shop/wanted/items/item_1/close",
+            ),
+            (
+                OfferWantedHelp,
+                json!({"starCode":"AB12CD34","uid":"123456789","name":"fixture","note":"","clientToken":"fixture-client"}),
+                "POST",
+                "/api/shop/wanted/items/item_1/offer",
+            ),
+            (
+                WithdrawWantedOffer,
+                json!({"clientToken":"fixture-client"}),
+                "POST",
+                "/api/shop/wanted/items/item_1/offer/withdraw",
+            ),
+            (
+                ClaimWantedOffer,
+                json!({"ownerToken":"fixture-owner","offerId":"offer-1"}),
+                "POST",
+                "/api/shop/wanted/items/item_1/claim",
+            ),
+            (
+                LikeItem,
+                json!({"targetType":"shop","id":"item_1","likerToken":"fixture-like"}),
+                "POST",
+                "/api/shop/items/shop/item_1/like",
+            ),
+            (
+                TrackShopHotKeyword,
+                json!({"keyword":"fixture","type":"search"}),
+                "POST",
+                "/api/shop/shop/items/hot/track",
+            ),
+        ]
+    }
+    #[test]
+    fn all_fifteen_mutations_are_loopback_only_validated_and_invalidate_precisely() {
+        runtime(async {
+            let (s, m) = fixture(None).await;
+            let endpoints = [
+                AggregatorEndpoint::ShopItems,
+                AggregatorEndpoint::VegetablePrices,
+                AggregatorEndpoint::VegetableExport,
+                AggregatorEndpoint::FeaturedFlowers,
+                AggregatorEndpoint::ConsignmentItems,
+                AggregatorEndpoint::WantedItems,
+                AggregatorEndpoint::ShopHot,
+            ];
+            for (action, data, method, path) in mutation_cases() {
+                for endpoint in endpoints {
+                    s.fetch(request(endpoint)).await.unwrap();
+                }
+                let mutation_request = AggregatorMutateRequest {
+                    action,
+                    id: Some("item_1".into()),
+                    data,
+                };
+                let normalized = normalize_mutation(&mutation_request).unwrap();
+                *m.body.lock().unwrap() = json!({"success":true,"data":{"id":"new-id","ownerToken":"new-owner-fixture","owner_token":"never-read","nested":{"access_token":"secret","clientToken":"secret"}}});
+                let result = s.mutate(mutation_request).await.unwrap();
+                let last = m.requests.lock().unwrap().last().unwrap().clone();
+                assert_eq!(last.0, method);
+                assert_eq!(last.1, path);
+                assert!(last.2.get("ignored").is_none());
+                if action == AggregatorAction::CreateShopItemsBatch {
+                    assert_eq!(last.2["starCode"], "AB12CD34");
+                    assert_eq!(last.2["itemNames"], json!(["one", "two"]));
+                }
+                assert_eq!(
+                    result.data.get("ownerToken").is_some(),
+                    normalized.allow_owner_token
+                );
+                assert!(result.data.get("owner_token").is_none());
+                assert_eq!(result.data["nested"], json!({}));
+                let inner = s.inner.lock().await;
+                for endpoint in endpoints {
+                    assert_eq!(
+                        inner
+                            .entries
+                            .values()
+                            .any(|c| c.response.endpoint == endpoint),
+                        !normalized.invalidate.contains(&endpoint),
+                        "{action:?}/{endpoint:?}"
+                    );
+                }
+                drop(inner);
+                // Subsequent read is immediate despite the previous request's cooldown.
+                for endpoint in normalized.invalidate {
+                    assert_eq!(
+                        s.fetch(request(endpoint)).await.unwrap().source,
+                        "network_fresh"
+                    );
+                }
+            }
+            for target in ["consignment", "wanted", "vegetable_price"] {
+                let r = AggregatorMutateRequest {
+                    action: AggregatorAction::LikeItem,
+                    id: Some("item_1".into()),
+                    data: json!({"targetType":target,"likerToken":"fixture"}),
+                };
+                let expected = if target == "vegetable_price" {
+                    "/api/tickets/item_1/like".to_owned()
+                } else {
+                    format!("/api/shop/items/{target}/item_1/like")
+                };
+                s.mutate(r).await.unwrap();
+                assert_eq!(m.requests.lock().unwrap().last().unwrap().1, expected);
+            }
+        });
+    }
+    #[test]
+    fn mutations_reject_path_traversal_and_invalid_fields_before_network() {
+        runtime(async {
+            let (s, m) = fixture(None).await;
+            for id in [
+                "../item",
+                "a/b",
+                "a?x=1",
+                "a#x",
+                "%2f",
+                "..",
+                "",
+                &"x".repeat(65),
+            ] {
+                for (action, data, _, _) in mutation_cases() {
+                    assert!(s
+                        .mutate(AggregatorMutateRequest {
+                            action,
+                            id: Some(id.into()),
+                            data
+                        })
+                        .await
+                        .is_err());
+                }
+                assert!(s
+                    .fetch(AggregatorFetchRequest {
+                        endpoint: AggregatorEndpoint::WantedOffers,
+                        id: Some(id.into()),
+                        owner_token: Some("fixture".into()),
+                        ..Default::default()
+                    })
+                    .await
+                    .is_err());
+            }
+            for (field, value) in [
+                ("starCode", json!("12345678")),
+                ("authorUid", json!("123")),
+                ("authorName", json!("x".repeat(16))),
+                ("itemNames", json!([])),
+            ] {
+                let mut d = mutation_cases()[0].1.clone();
+                d[field] = value;
+                assert!(s
+                    .mutate(AggregatorMutateRequest {
+                        action: AggregatorAction::CreateShopItemsBatch,
+                        id: None,
+                        data: d
+                    })
+                    .await
+                    .is_err());
+            }
+            for (crop, min, max) in [
+                ("小麦", 6.0, 24.0),
+                ("辣椒", 6.0, 24.0),
+                ("水稻", 6.0, 24.0),
+                ("番茄", 12.0, 48.0),
+                ("未知", 0.0, 48.0),
+            ] {
+                for price in [min - 1.0, max + 1.0] {
+                    let mut d = mutation_cases()[2].1.clone();
+                    d["additionalData"]["cropName"] = json!(crop);
+                    d["additionalData"]["price"] = json!(price);
+                    assert!(normalize_mutation(&AggregatorMutateRequest {
+                        action: AggregatorAction::CreateVegetablePrice,
+                        id: None,
+                        data: d
+                    })
+                    .is_err());
+                }
+            }
+            assert_eq!(m.calls.load(Ordering::Relaxed), 0);
+        });
+    }
+    #[test]
+    fn wanted_offers_are_uncached_and_never_persist_tokens() {
+        runtime(async {
+            let dir = std::env::temp_dir().join(format!(
+                "aggregator-offers-test-{}-{}",
+                std::process::id(),
+                now_ms()
+            ));
+            let (s, m) = fixture(Some(dir.clone())).await;
+            *m.body.lock().unwrap() = json!({"data":{"offers":[{"id":"offer","owner_token":"secret","ownerToken":"secret","nested":{"clientToken":"secret"}}]}});
+            let r = AggregatorFetchRequest {
+                endpoint: AggregatorEndpoint::WantedOffers,
+                id: Some("safe-id".into()),
+                owner_token: Some("caller-fixture".into()),
+                ..Default::default()
+            };
+            for _ in 0..2 {
+                let result = s.fetch(r.clone()).await.unwrap();
+                assert_eq!(result.source, "network_fresh");
+                assert!(result.etag.is_none());
+                assert_eq!(result.cache_key, "wanted_offers:safe-id");
+                assert!(!serde_json::to_string(&result).unwrap().contains("secret"));
+            }
+            assert_eq!(m.calls.load(Ordering::Relaxed), 2);
+            assert_eq!(s.status().await.memory_entries, 0);
+            assert_eq!(s.status().await.disk_entries, 0);
+            assert!(!dir.join("snapshot.json").exists());
+            assert_eq!(
+                m.requests.lock().unwrap()[0].1,
+                "/api/shop/wanted/items/safe-id/offers?ownerToken=caller-fixture"
+            );
+        });
+    }
+    #[test]
+    fn reset_purges_disk_memory_and_denies_old_stale_under_backoff() {
+        runtime(async {
+            for boundary in [
+                "2026-12-08T12:00:00+08:00",
+                "2026-12-08T20:00:00+08:00",
+                "2026-12-08T06:00:00+08:00",
+            ] {
+                let endpoint = if boundary.contains("06:00") {
+                    AggregatorEndpoint::ShopItems
+                } else {
+                    AggregatorEndpoint::VegetablePrices
+                };
+                let dir = std::env::temp_dir().join(format!(
+                    "aggregator-reset-test-{}-{}",
+                    std::process::id(),
+                    now_ms()
+                ));
+                let (s, m) = fixture(Some(dir.clone())).await;
+                let time = DateTime::parse_from_rfc3339(boundary)
+                    .unwrap()
+                    .timestamp_millis();
+                s.clock.store(time - 1000, Ordering::Relaxed);
+                s.fetch(request(endpoint)).await.unwrap();
+                {
+                    let mut inner = s.inner.lock().await;
+                    inner.backoff_until = time + 60_000;
+                    inner.backoff_status = 429;
+                }
+                s.clock.store(time, Ordering::Relaxed);
+                assert_eq!(s.status().await.memory_entries, 0);
+                assert_eq!(s.status().await.disk_entries, 0);
+                assert!(s.fetch(request(endpoint)).await.is_err());
+                assert_eq!(m.calls.load(Ordering::Relaxed), 1);
+                {
+                    s.inner.lock().await.backoff_until = 0;
+                }
+                m.status.store(503, Ordering::Relaxed);
+                assert!(s.fetch(request(endpoint)).await.is_err());
+                assert!(m
+                    .headers
+                    .lock()
+                    .unwrap()
+                    .last()
+                    .unwrap()
+                    .get("if-none-match")
+                    .is_none());
+                std::fs::remove_dir_all(dir).unwrap();
+            }
+        });
+    }
+    #[test]
+    fn startup_rewrites_old_window_snapshots_but_preserves_rolling_channels() {
+        let dir = std::env::temp_dir().join(format!(
+            "aggregator-start-test-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let entries: Vec<_> = [
+            AggregatorEndpoint::ShopItems,
+            AggregatorEndpoint::VegetablePrices,
+            AggregatorEndpoint::VegetablePreset,
+            AggregatorEndpoint::VegetableExport,
+            AggregatorEndpoint::ConsignmentItems,
+            AggregatorEndpoint::WantedItems,
+            AggregatorEndpoint::FeaturedFlowers,
+        ]
+        .iter()
+        .map(|&endpoint| CacheEntry {
+            response: AggregatorFetchResponse {
+                endpoint,
+                cache_key: normalize(&request(endpoint)).unwrap().key,
+                source: "memory_cache".into(),
+                stale: false,
+                degraded_reason: None,
+                fetched_at: 0,
+                expires_at: i64::MAX,
+                cooldown_until: 0,
+                etag: Some("old-etag".into()),
+                upstream_status: Some(200),
+                window_key: if window_key(endpoint, now_ms()).is_empty() {
+                    String::new()
+                } else {
+                    "old".into()
+                },
+                data: json!({"items":[]}),
+            },
+            disk: false,
+        })
+        .collect();
+        std::fs::write(
+            dir.join("snapshot.json"),
+            serde_json::to_vec(&entries).unwrap(),
+        )
+        .unwrap();
+        let host = AggregatorState::new(Some(dir.clone())).unwrap();
+        assert_eq!(host.inner.try_lock().unwrap().entries.len(), 3);
+        let stored: Vec<CacheEntry> =
+            serde_json::from_slice(&std::fs::read(dir.join("snapshot.json")).unwrap()).unwrap();
+        assert_eq!(stored.len(), 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn window_timestamp_guard_filters_strictly_earlier_preserving_exact_boundary() {
+        let now = DateTime::parse_from_rfc3339("2026-12-08T12:00:00+08:00")
+            .unwrap()
+            .timestamp_millis();
+        let mut data = json!({"items":[{"id":1,"published_at":"2026-12-08T11:59:59+08:00"},{"id":2,"published_at":"2026-12-08T12:00:00+08:00"},{"id":3,"created_at":"2026-12-08 11:59:59"},{"id":4,"created_at":"2026-12-08 12:00:00"},{"id":5,"published_at":"bad","created_at":"2026-12-08T04:00:00Z"},{"id":6,"created_at":"bad"}],"pagination":{"total":6,"limit":30}});
+        filter_window_items(AggregatorEndpoint::VegetablePrices, &mut data, now);
+        assert_eq!(
+            data["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v["id"].as_i64().unwrap())
+                .collect::<Vec<_>>(),
+            vec![2, 4, 5, 6]
+        );
+        assert_eq!(data["pagination"]["total"], 4);
+        assert_eq!(window_key(AggregatorEndpoint::ConsignmentItems, now), "");
+        assert_eq!(window_key(AggregatorEndpoint::WantedItems, now), "");
+        assert_eq!(
+            normalize(&request(AggregatorEndpoint::VegetableExport))
+                .unwrap()
+                .ttl,
+            30_000
+        );
+    }
+    #[test]
+    fn export_shapes_do_not_echo_raw_sensitive_json() {
+        assert_eq!(
+            export_text(b"plain text").unwrap(),
+            json!({"text":"plain text"})
+        );
+        assert_eq!(
+            export_text(br#"{"success":true,"data":{"text":"share"},"owner_token":"secret"}"#)
+                .unwrap(),
+            json!({"text":"share"})
+        );
+        assert_eq!(
+            export_text(br#"{"data":"share"}"#).unwrap(),
+            json!({"text":"share"})
+        );
+        assert!(export_text(br#"{"owner_token":"secret"}"#).is_err());
+        assert!(export_text(br#"{"success":false,"text":"bad"}"#).is_err());
+    }
+    #[test]
+    fn top_level_created_token_is_returned_but_never_in_snapshot() {
+        runtime(async {
+            let dir = std::env::temp_dir().join(format!(
+                "aggregator-owner-test-{}-{}",
+                std::process::id(),
+                now_ms()
+            ));
+            let (s, m) = fixture(Some(dir.clone())).await;
+            s.fetch(request(AggregatorEndpoint::ShopItems))
+                .await
+                .unwrap();
+            *m.body.lock().unwrap() = json!({"success":true,"ownerToken":"new-caller-owner","owner_token":"never","data":[{"id":"created"}]});
+            let (action, data, _, _) = mutation_cases().remove(0);
+            let r = s
+                .mutate(AggregatorMutateRequest {
+                    action,
+                    id: None,
+                    data,
+                })
+                .await
+                .unwrap();
+            assert_eq!(r.owner_token.as_deref(), Some("new-caller-owner"));
+            let snapshot = std::fs::read_to_string(dir.join("snapshot.json")).unwrap();
+            assert!(!snapshot.contains("new-caller-owner"));
+            assert!(!snapshot.contains("never"));
+            assert_eq!(s.status().await.memory_entries, 0);
+            std::fs::remove_dir_all(dir).unwrap();
+        });
+    }
+    #[test]
+    fn in_flight_previous_window_is_never_returned_or_cached() {
+        runtime(async {
+            let (s, m) = fixture(None).await;
+            let boundary = DateTime::parse_from_rfc3339("2026-12-08T20:00:00+08:00")
+                .unwrap()
+                .timestamp_millis();
+            s.clock.store(boundary - 1, Ordering::Relaxed);
+            m.blocked.store(true, Ordering::Relaxed);
+            let host = s.clone();
+            let call = tokio::spawn(async move {
+                host.fetch(request(AggregatorEndpoint::VegetablePrices))
+                    .await
+            });
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while m.calls.load(Ordering::Relaxed) == 0 {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            s.clock.store(boundary, Ordering::Relaxed);
+            assert_eq!(s.status().await.memory_entries, 0);
+            m.release.notify_one();
+            assert_eq!(call.await.unwrap().unwrap_err().code, "WINDOW_RESET");
+            assert_eq!(s.status().await.memory_entries, 0);
         });
     }
 }

@@ -22,7 +22,7 @@ use tower_http::cors::Any;
 use tower_http::cors::CorsLayer;
 
 use crate::commands::{
-    aggregator::{AggregatorError, AggregatorFetchRequest, AggregatorState},
+    aggregator::{AggregatorError, AggregatorFetchRequest, AggregatorMutateRequest, AggregatorState},
     app_config::AppConfigState,
     maa_agent::{start_tasks_impl, stop_agent_impl},
     maa_core::{
@@ -211,6 +211,7 @@ pub async fn start_web_server(
     // API 路由
     let api_routes = Router::new()
         .route("/aggregator/fetch", post(handle_aggregator_fetch))
+        .route("/aggregator/mutate", post(handle_aggregator_mutate))
         .route("/aggregator/status", get(handle_aggregator_status))
         .route("/aggregator/cache/clear", post(handle_aggregator_clear))
         // 配置 & 接口
@@ -1355,6 +1356,42 @@ async fn handle_aggregator_fetch(
 }
 async fn handle_aggregator_status(State(state): State<WebState>) -> impl IntoResponse {
     Json(state.aggregator.status().await)
+}
+async fn handle_aggregator_mutate(
+    State(state):State<WebState>,headers:HeaderMap,payload:Result<Json<AggregatorMutateRequest>,axum::extract::rejection::JsonRejection>
+)->axum::response::Response {
+    if !aggregator_mutation_origin_allowed(&headers) {
+        return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":{"code":"INVALID_ORIGIN","message":"Cross-origin mutation rejected","retryAfterMs":0}}))).into_response();
+    }
+    let request=match payload {Ok(Json(r))=>r,Err(_)=>return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":{"code":"INVALID_REQUEST","message":"Invalid mutation request","retryAfterMs":0}}))).into_response()};
+    match state.aggregator.mutate(request).await {Ok(r)=>Json(r).into_response(),Err(e)=>aggregator_http_error(e)}
+}
+fn aggregator_mutation_origin_allowed(headers:&HeaderMap)->bool {
+    let Some(origin)=headers.get(header::ORIGIN).and_then(|v|v.to_str().ok()) else{return true;};
+    let Some(host)=headers.get(header::HOST).and_then(|v|v.to_str().ok()) else{return false;};
+    let Ok(uri)=origin.parse::<axum::http::Uri>() else{return false;};
+    if !matches!(uri.scheme_str(),Some("http"|"https")) {return false;}
+    if uri.authority().is_some_and(|a|a.as_str().eq_ignore_ascii_case(host)) {return true;}
+    #[cfg(debug_assertions)]
+    if uri.scheme_str()==Some("http") && uri.port_u16()==Some(1420) {
+        return host.parse::<axum::http::uri::Authority>().ok().is_some_and(|backend|uri.host().is_some_and(|h|h.eq_ignore_ascii_case(backend.host())));
+    }
+    false
+}
+
+#[cfg(test)]
+mod aggregator_route_tests {
+    use super::*;
+    #[test]
+    fn new_mutation_route_rejects_unrelated_browser_origins() {
+        let mut headers=HeaderMap::new();headers.insert(header::HOST,"localhost:12701".parse().unwrap());
+        assert!(aggregator_mutation_origin_allowed(&headers));
+        for origin in ["https://evil.example","null","file://","http://localhost.evil:12701"] {
+            headers.insert(header::ORIGIN,origin.parse().unwrap());assert!(!aggregator_mutation_origin_allowed(&headers));
+        }
+        headers.insert(header::ORIGIN,"http://localhost:12701".parse().unwrap());assert!(aggregator_mutation_origin_allowed(&headers));
+        #[cfg(debug_assertions)] {headers.insert(header::ORIGIN,"http://localhost:1420".parse().unwrap());assert!(aggregator_mutation_origin_allowed(&headers));}
+    }
 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

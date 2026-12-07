@@ -1,11 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import { apiGet, apiPost } from '@/utils/backendApi';
 import { isTauri } from '@/utils/paths';
-import type { AggregatorCacheStatus, AggregatorEndpoint, AggregatorFetchRequest, AggregatorFetchResponse, AggregatorItem } from '@/types/aggregator';
+import type { AggregatorCacheStatus, AggregatorEndpoint, AggregatorFetchRequest, AggregatorFetchResponse, AggregatorItem, AggregatorIdentity, AggregatorMutateRequest, AggregatorMutateResponse } from '@/types/aggregator';
 
 const paths: Record<AggregatorEndpoint, string> = {
   shop_items: '/shop/shop/items', shop_hot: '/shop/shop/items/hot',
   vegetable_preset: '/admin/vegetable-preset/public', vegetable_prices: '/tickets',
+  vegetable_export: '/tickets/vegetable-prices/export', wanted_offers: '/shop/wanted/items',
   featured_flowers: '/featured-flowers', consignment_items: '/shop/consignment/items', wanted_items: '/shop/wanted/items',
 };
 const clamp = (value: number | undefined, fallback: number, max: number) =>
@@ -18,7 +19,7 @@ export function normalizeAggregatorRequest(r: AggregatorFetchRequest) {
   const limit = clamp(r.limit, e === 'shop_hot' ? 10 : ['vegetable_prices', 'featured_flowers'].includes(e) ? 30 : 24, e === 'shop_hot' ? 20 : 50);
   const habitat = e === 'shop_items' && r.habitat === true;
   const query: Record<string, string> = {};
-  if (e !== 'vegetable_preset' && e !== 'shop_hot') {
+  if (!['vegetable_preset', 'shop_hot', 'vegetable_export', 'wanted_offers'].includes(e)) {
     query.page = String(habitat ? 1 : page); query.limit = String(habitat ? 50 : limit);
   }
   if (['shop_items', 'wanted_items', 'consignment_items'].includes(e) && text(r.search, 64)) query.search = text(r.search, 64);
@@ -32,27 +33,42 @@ export function normalizeAggregatorRequest(r: AggregatorFetchRequest) {
     if (text(r.crop, 32)) query.crop = text(r.crop, 32);
   }
   const sorted = Object.fromEntries(Object.entries(query).sort(([a], [b]) => a.localeCompare(b)));
-  const ttl = e === 'vegetable_preset' ? 600_000 : e === 'shop_hot' ? 300_000 : e === 'featured_flowers' || habitat ? 180_000 : 60_000;
-  return { endpoint: e, query: sorted, key: `${e}:${JSON.stringify(sorted)}`, page, limit, habitat, ttl };
+  const ttl = e === 'wanted_offers' ? 0 : e === 'vegetable_export' ? 30_000 : e === 'vegetable_preset' ? 600_000 : e === 'shop_hot' ? 300_000 : e === 'featured_flowers' || habitat ? 180_000 : 60_000;
+  if (e === 'wanted_offers') {
+    validateAggregatorId(r.id ?? '');
+    if (!r.ownerToken || r.ownerToken.length > 512) throw new Error('Owner token required');
+    return { endpoint: e, path: `${paths[e]}/${r.id}/offers`, query: { ownerToken: r.ownerToken }, key: `wanted_offers:${r.id}`, page, limit, habitat, ttl };
+  }
+  return { endpoint: e, path: paths[e], query: sorted, key: `${e}:${JSON.stringify(sorted)}`, page, limit, habitat, ttl };
 }
 
 /** UTC+8 server clock; before 06:00 belongs to the previous evening/day. */
 export function aggregatorWindowKey(endpoint: AggregatorEndpoint, now = Date.now()): string {
-  if (!['shop_items', 'consignment_items', 'vegetable_prices', 'vegetable_preset'].includes(endpoint)) return '';
-  const shifted = now + 8 * 3_600_000;
-  const hour = new Date(shifted).getUTCHours();
-  const day = new Date(shifted - (hour < 6 ? 86_400_000 : 0)).toISOString().slice(0, 10);
-  return endpoint === 'shop_items' || endpoint === 'consignment_items' ? day : `${day}#${hour >= 6 && hour < 12 ? 'morning' : hour >= 12 && hour < 20 ? 'midday' : 'evening'}`;
+  const start = aggregatorWindowStartMs(endpoint, now);
+  if (!start) return '';
+  const local = new Date(start + 8 * 3_600_000).toISOString();
+  return endpoint === 'shop_items' ? local.slice(0, 10) : `${local.slice(0, 10)}#${local.slice(11, 13)}`;
+}
+export function aggregatorWindowStartMs(endpoint: AggregatorEndpoint, now = Date.now()): number {
+  const local = now + 8 * 3_600_000, day = Math.floor(local / 86_400_000) * 86_400_000, hour = new Date(local).getUTCHours();
+  if (endpoint === 'shop_items') return day + 6 * 3_600_000 - (hour < 6 ? 86_400_000 : 0) - 8 * 3_600_000;
+  if (['vegetable_prices', 'vegetable_preset', 'vegetable_export'].includes(endpoint)) return day + (hour >= 20 ? 20 : hour >= 12 ? 12 : -4) * 3_600_000 - 8 * 3_600_000;
+  return 0;
+}
+/** Absolute Unix ms of the next 12:00/20:00 reset, not a duration. */
+export function nextVegetableResetMs(now = Date.now()): number {
+  const start = aggregatorWindowStartMs('vegetable_prices', now);
+  return start + (aggregatorWindowKey('vegetable_prices', now).endsWith('#12') ? 8 : 16) * 3_600_000;
 }
 /** UI owner may use this when scheduling a detected window rollover. No timer starts here. */
-export const aggregatorWindowJitter = () => 3000 + Math.floor(Math.random() * 12_001);
+export const aggregatorWindowJitter = () => 3000 + Math.floor(Math.random() * 9001);
 
 export function sanitizeAggregatorData(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitizeAggregatorData);
   if (value && typeof value === 'object') {
-    const result: Record<string, unknown> = {};
+    const result: Record<string, unknown> = Object.create(null);
     for (const [key, child] of Object.entries(value)) {
-      if (key.toLowerCase().endsWith('_token')) continue;
+      if (key.toLowerCase().endsWith('token')) continue;
       result[key] = sanitizeAggregatorData(child);
     }
     if (result.pagination && typeof result.pagination === 'object') {
@@ -64,16 +80,39 @@ export function sanitizeAggregatorData(value: unknown): unknown {
   }
   return value;
 }
-function normalizeBody(endpoint: AggregatorEndpoint, raw: unknown): unknown {
+function normalizeBody(endpoint: AggregatorEndpoint, raw: unknown, now = Date.now()): unknown {
   const body = sanitizeAggregatorData(raw) as Record<string, unknown>;
   if (body?.success === false) throw new Error('Upstream rejected the request');
   const data = body?.data ?? body;
   if (endpoint === 'vegetable_preset') return { crops: Array.isArray(data) ? data : (data as Record<string, unknown>)?.crops ?? [], locked: body?.locked ?? (data as Record<string, unknown>)?.locked ?? false };
   if (endpoint === 'vegetable_prices' && data && typeof data === 'object') {
     const result = { ...data as Record<string, unknown> };
-    result.items ??= result.tickets; delete result.tickets; return result;
+    result.items ??= result.tickets; delete result.tickets; return filterAggregatorWindowItems(endpoint, result, now);
   }
-  return data;
+  return filterAggregatorWindowItems(endpoint, data, now);
+}
+function parseItemTime(value: unknown): number | null {
+  if (typeof value !== 'string' || !value) return null;
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  const normalized = value.replace(' ', 'T') + (hasZone ? '' : '+08:00');
+  const timestamp = Date.parse(normalized); return Number.isFinite(timestamp) ? timestamp : null;
+}
+/** Also exported for UI-side filtering before rendering responses received near reset. */
+export function filterAggregatorWindowItems(endpoint: AggregatorEndpoint, data: unknown, now = Date.now()): unknown {
+  if (!['vegetable_prices', 'shop_items'].includes(endpoint) || !data || typeof data !== 'object') return data;
+  const record = data as Record<string, unknown>;
+  if (!Array.isArray(record.items)) return data;
+  const start = aggregatorWindowStartMs(endpoint, now);
+  const items = record.items.filter(item => {
+    const timestamp = parseItemTime(item?.published_at) ?? parseItemTime(item?.created_at);
+    return timestamp === null || timestamp >= start;
+  });
+  const removed = record.items.length - items.length;
+  if (!removed) return data;
+  const pagination = { ...record.pagination as Record<string, number> };
+  pagination.total = Math.max(0, Number(pagination.total ?? record.items.length) - removed);
+  if (pagination.limit > 0) pagination.totalPages = Math.ceil(pagination.total / pagination.limit);
+  return { ...record, items, pagination };
 }
 function present(r: AggregatorFetchResponse, n: ReturnType<typeof normalizeAggregatorRequest>): AggregatorFetchResponse {
   const data = r.data as Record<string, unknown>;
@@ -87,11 +126,23 @@ export function createAggregatorDevClient(fetcher: typeof fetch = (...args) => f
   const cache = new Map<string, AggregatorFetchResponse>();
   const flights = new Map<string, Promise<AggregatorFetchResponse>>();
   const endpointGenerations = new Map<AggregatorEndpoint, number>();
+  const windows = new Map<AggregatorEndpoint, string>();
   let backoffUntil = 0, backoffStatus: number | null = null, failures = 0, requests = 0, hits = 0, notModified = 0, generation = 0;
-  const status = (): AggregatorCacheStatus => ({ memoryEntries: cache.size, diskEntries: 0, inFlightRequests: flights.size, backoffUntil: backoffUntil > clock() ? backoffUntil : null, totalUpstreamRequests: requests, totalCacheHits: hits, totalNotModifiedHits: notModified });
+  const purge = () => {
+    for (const endpoint of ['shop_items', 'vegetable_prices', 'vegetable_preset', 'vegetable_export'] as const) {
+      const current = aggregatorWindowKey(endpoint, clock());
+      if (windows.has(endpoint) && windows.get(endpoint) !== current) {
+        endpointGenerations.set(endpoint, (endpointGenerations.get(endpoint) ?? 0) + 1);
+        for (const key of flights.keys()) if (key.startsWith(`${endpoint}:`)) flights.delete(key);
+      }
+      windows.set(endpoint, current);
+    }
+    for (const [key, value] of cache) if (value.windowKey !== aggregatorWindowKey(value.endpoint, clock())) cache.delete(key);
+  };
+  const status = (): AggregatorCacheStatus => { purge(); return { memoryEntries: cache.size, diskEntries: 0, inFlightRequests: flights.size, backoffUntil: backoffUntil > clock() ? backoffUntil : null, totalUpstreamRequests: requests, totalCacheHits: hits, totalNotModifiedHits: notModified }; };
   const touch = (key: string, value: AggregatorFetchResponse) => { cache.delete(key); cache.set(key, value); while (cache.size > 120) cache.delete(cache.keys().next().value!); };
   const stale = (old: AggregatorFetchResponse | undefined, error: unknown, upstreamStatus: number | null): AggregatorFetchResponse => {
-    if (!old) throw error;
+    if (!old || old.windowKey !== aggregatorWindowKey(old.endpoint, clock())) throw error;
     return { ...old, source: 'stale_fallback', stale: true, degradedReason: error instanceof Error ? error.message : String(error), upstreamStatus };
   };
   return {
@@ -101,20 +152,33 @@ export function createAggregatorDevClient(fetcher: typeof fetch = (...args) => f
       if (endpoint) endpointGenerations.set(endpoint, (endpointGenerations.get(endpoint) ?? 0) + 1);
       else generation++;
       for (const [key, value] of cache) if (!endpoint || value.endpoint === endpoint) cache.delete(key);
+      for (const key of flights.keys()) if (!endpoint || key.startsWith(`${endpoint}:`)) flights.delete(key);
       return status();
     },
-    async fetch<T = unknown>(request: AggregatorFetchRequest): Promise<AggregatorFetchResponse<T>> {
-      const n = normalizeAggregatorRequest(request), now = clock(), old = cache.get(n.key);
-      if (backoffUntil > now) { if (old) hits++; return present(stale(old, new Error(`Upstream backoff until ${backoffUntil}`), backoffStatus), n) as AggregatorFetchResponse<T>; }
-      if (old && old.windowKey !== aggregatorWindowKey(n.endpoint, now) && now < old.cooldownUntil) {
-        hits++;
-        return present({ ...old, source: 'stale_fallback', stale: true, expiresAt: Math.min(old.expiresAt, now), degradedReason: 'Server window changed; refresh cooldown' }, n) as AggregatorFetchResponse<T>;
+    async mutate<T = unknown>(request: AggregatorMutateRequest): Promise<AggregatorMutateResponse<T>> {
+      const n = normalizeAggregatorMutation(request);
+      const response = await fetcher(`/xbgd-dev-api${n.path}`, { method: n.method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(n.body), redirect: 'error', signal: AbortSignal.timeout(20_000) });
+      if (!response.ok) throw new Error(`Operation rejected (${response.status})`);
+      const raw: unknown = response.status === 204 ? { success: true } : await response.json();
+      if ((raw as Record<string, unknown>)?.success === false) throw new Error('Operation rejected by upstream');
+      const sanitized = sanitizeMutationResponse(raw, n.allowOwnerToken) as Record<string, unknown>;
+      for (const endpoint of n.invalidate) {
+        endpointGenerations.set(endpoint, (endpointGenerations.get(endpoint) ?? 0) + 1);
+        for (const [key, value] of cache) if (value.endpoint === endpoint) cache.delete(key);
+        for (const key of flights.keys()) if (key.startsWith(`${endpoint}:`)) flights.delete(key);
       }
+      return { action: request.action, data: (sanitized?.data ?? sanitized) as T, upstreamStatus: response.status, ownerToken: typeof sanitized?.ownerToken === 'string' ? sanitized.ownerToken : null };
+    },
+    async fetch<T = unknown>(request: AggregatorFetchRequest): Promise<AggregatorFetchResponse<T>> {
+      purge();
+      const n = normalizeAggregatorRequest(request), now = clock(), old = cache.get(n.key);
+      const requestedWindow = aggregatorWindowKey(n.endpoint, now);
+      if (backoffUntil > now) { if (old) hits++; return present(stale(old, new Error(`Upstream backoff until ${backoffUntil}`), backoffStatus), n) as AggregatorFetchResponse<T>; }
       if (old && old.windowKey === aggregatorWindowKey(n.endpoint, now) && ((!request.forceRefresh && now < old.expiresAt) || now < old.cooldownUntil)) {
         hits++; touch(n.key, old);
         return present({ ...old, source: 'memory_cache', stale: now >= old.expiresAt }, n) as AggregatorFetchResponse<T>;
       }
-      let flight = flights.get(n.key);
+      let flight = n.ttl ? flights.get(n.key) : undefined;
       if (!flight) {
         const startedGeneration = generation;
         const startedEndpointGeneration = endpointGenerations.get(n.endpoint) ?? 0;
@@ -122,7 +186,7 @@ export function createAggregatorDevClient(fetcher: typeof fetch = (...args) => f
           requests++;
           let statusCode: number | null = null;
           try {
-            const resp = await fetcher(`/xbgd-dev-api${paths[n.endpoint]}?${new URLSearchParams(n.query)}`, { headers: old?.etag ? { 'If-None-Match': old.etag } : {}, redirect: 'error', signal: AbortSignal.timeout(20_000) });
+            const resp = await fetcher(`/xbgd-dev-api${n.path}?${new URLSearchParams(n.query)}`, { headers: old?.etag ? { 'If-None-Match': old.etag } : {}, redirect: 'error', signal: AbortSignal.timeout(20_000) });
             statusCode = resp.status;
             backoffStatus = statusCode;
             if (!resp.ok && resp.status !== 304) {
@@ -133,22 +197,34 @@ export function createAggregatorDevClient(fetcher: typeof fetch = (...args) => f
               throw new Error(`Aggregator upstream unavailable (${resp.status})`);
             }
             const timestamp = clock();
-            const data = resp.status === 304 && old ? old.data : normalizeBody(n.endpoint, await resp.json());
+            if (requestedWindow !== aggregatorWindowKey(n.endpoint, timestamp)) throw new Error('Server window reset; refresh required');
+            let raw: unknown;
+            if (n.endpoint === 'vegetable_export' && resp.status !== 304) {
+              const exported = await resp.text();
+              let parsed: Record<string, unknown>;
+              try { parsed = JSON.parse(exported); } catch { parsed = { text: exported }; }
+              const value = (parsed?.data as Record<string, unknown>)?.text ?? parsed?.text ?? (typeof parsed?.data === 'string' ? parsed.data : undefined);
+              if (parsed?.success === false || typeof value !== 'string') throw new Error('Invalid export response');
+              raw = { text: value };
+            }
+            const data = resp.status === 304 && old ? old.data : normalizeBody(n.endpoint, raw ?? await resp.json(), timestamp);
             if (resp.status === 304) notModified++;
-            const result: AggregatorFetchResponse = { endpoint: n.endpoint, cacheKey: n.key, source: resp.status === 304 ? 'network_304' : 'network_fresh', stale: false, degradedReason: null, fetchedAt: timestamp, expiresAt: timestamp + n.ttl, cooldownUntil: timestamp + 8000, etag: resp.headers.get('ETag') ?? (resp.status === 304 ? old?.etag ?? null : null), upstreamStatus: resp.status, windowKey: aggregatorWindowKey(n.endpoint, timestamp), data };
+            const result: AggregatorFetchResponse = { endpoint: n.endpoint, cacheKey: n.key, source: resp.status === 304 ? 'network_304' : 'network_fresh', stale: false, degradedReason: null, fetchedAt: timestamp, expiresAt: timestamp + n.ttl, cooldownUntil: timestamp + (n.ttl ? 8000 : 0), etag: n.ttl ? resp.headers.get('ETag') ?? (resp.status === 304 ? old?.etag ?? null : null) : null, upstreamStatus: resp.status, windowKey: aggregatorWindowKey(n.endpoint, timestamp), data };
             failures = 0; backoffUntil = 0;
-            if (generation === startedGeneration && (endpointGenerations.get(n.endpoint) ?? 0) === startedEndpointGeneration) touch(n.key, result);
+            if (n.ttl && generation === startedGeneration && (endpointGenerations.get(n.endpoint) ?? 0) === startedEndpointGeneration) touch(n.key, result);
             return result;
           } catch (error) {
             if (backoffUntil <= clock()) backoffUntil = clock() + 15_000 * 2 ** Math.min(failures++, 3);
             return stale(old, error, statusCode);
           }
         })();
-        flights.set(n.key, flight);
+        if (n.ttl) flights.set(n.key, flight);
         const pending = flight;
         void flight.finally(() => { if (flights.get(n.key) === pending) flights.delete(n.key); }).catch(() => {});
       }
-      return present(await flight, n) as AggregatorFetchResponse<T>;
+      const result = await flight;
+      if (result.windowKey !== aggregatorWindowKey(n.endpoint, clock())) throw new Error('Server window reset; refresh required');
+      return present(result, n) as AggregatorFetchResponse<T>;
     },
   };
 }
@@ -186,6 +262,169 @@ export async function aggregatorClearCache(endpoint?: AggregatorEndpoint): Promi
     if (!import.meta.env.DEV || !backendUnavailable(error)) throw error;
     devFallback = true; return devClient.clear(endpoint);
   }
+}
+export async function aggregatorMutate<T = unknown>(request: AggregatorMutateRequest): Promise<AggregatorMutateResponse<T>> {
+  normalizeAggregatorMutation(request);
+  if (isTauri()) return invoke('aggregator_mutate', { request });
+  if (import.meta.env.DEV && devFallback) return devClient.mutate<T>(request);
+  // Probe availability with a read before a write: never retry a possibly accepted
+  // mutation through another transport after a network failure.
+  if (import.meta.env.DEV) {
+    try { await apiGet('/aggregator/status'); }
+    catch (error) {
+      if (!backendUnavailable(error)) throw error;
+      devFallback = true; return devClient.mutate<T>(request);
+    }
+  }
+  return apiPost('/aggregator/mutate', request);
+}
+
+export const normalizeStarCode = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+export const isValidStarCode = (value: string) => /^[A-Z0-9]{8}$/.test(value) && /[A-Z]/.test(value);
+export const isValidGameUid = (value: string) => value === '' || /^\d{9}$/.test(value);
+export const CROP_PRICE_RANGES: Readonly<Record<string, readonly [number, number]>> = {
+  '小麦': [6, 24], '辣椒': [6, 24], '水稻': [6, 24],
+  '番茄': [12, 48], '菠萝': [12, 48], '卷心菜': [12, 48], '玉米': [12, 48], '土豆': [12, 48],
+  '甜瓜': [12, 48], '胡萝卜': [12, 48], '茄子': [12, 48], '黄瓜': [12, 48], '草莓': [12, 48],
+};
+export function isValidCropPrice(crop: string, price: number) {
+  const [min, max] = Object.prototype.hasOwnProperty.call(CROP_PRICE_RANGES, crop) ? CROP_PRICE_RANGES[crop] : [0, 48];
+  return Number.isFinite(price) && price >= min && price <= max;
+}
+export function validateAggregatorId(id: string): string {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('Invalid resource id');
+  return id;
+}
+export const splitShopItemNames = (value: string) => [...new Set(value.split(/[\n,，]+/).map(v => v.trim()).filter(Boolean))];
+function requiredText(data: Record<string, unknown>, key: string, max: number, required = true): string {
+  const raw = data[key];
+  if (raw != null && typeof raw !== 'string') throw new Error(`Invalid ${key}`);
+  const value = (raw as string | undefined)?.trim() ?? '';
+  if (required && !value || Array.from(value).length > max) throw new Error(`Invalid ${key}`);
+  return value;
+}
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected an object');
+  return value as Record<string, unknown>;
+}
+function identityFields(data: Record<string, unknown>, uidKey = 'authorUid') {
+  const starCode = normalizeStarCode(requiredText(data, 'starCode', 128));
+  const authorName = requiredText(data, 'authorName', 15, false), authorUid = requiredText(data, uidKey, 9, false);
+  if (!isValidStarCode(starCode) || !isValidGameUid(authorUid)) throw new Error('Invalid identity');
+  return { starCode, authorName, [uidKey]: authorUid };
+}
+function batch(data: Record<string, unknown>, key = 'items'): unknown[] {
+  const items = data[key];
+  if (!Array.isArray(items) || items.length < 1 || items.length > 50) throw new Error('Batch must contain 1 to 50 items');
+  return items;
+}
+function count(data: Record<string, unknown>): number {
+  if (!Number.isSafeInteger(data.itemCount) || Number(data.itemCount) <= 0) throw new Error('Invalid item count');
+  return data.itemCount as number;
+}
+/** Mirrors Rust's fixed action/path/field mapping. Never accepts a caller URL. */
+export function normalizeAggregatorMutation(request: AggregatorMutateRequest) {
+  if (request.id !== undefined) validateAggregatorId(request.id);
+  const d = object(request.data), action = request.action;
+  const id = () => validateAggregatorId(request.id ?? '');
+  const token = (key: string) => requiredText(d, key, 512);
+  const owner = () => ({ ownerToken: token('ownerToken') });
+  let method = 'POST', path: string, body: Record<string, unknown>, invalidate: AggregatorEndpoint[] = [], allowOwnerToken = false;
+  switch (action) {
+    case 'create_shop_items_batch': {
+      const itemNames = [...new Set(batch(d, 'itemNames').map(name => requiredText({ name }, 'name', 15)))];
+      path = '/shop/shop/items/batch'; body = { ...identityFields(d), itemNames, authorClientToken: token('authorClientToken') }; invalidate = ['shop_items']; allowOwnerToken = true; break;
+    }
+    case 'create_vegetable_price': {
+      const a = object(d.additionalData), cropName = requiredText(a, 'cropName', 32), price = a.price;
+      if (d.type !== 'vegetable_price' || a.unit !== '碎钱' || typeof price !== 'number' || !isValidCropPrice(cropName, price)) throw new Error('Invalid crop price');
+      path = '/tickets'; body = { ...identityFields(d, 'gameUid'), type: 'vegetable_price', title: requiredText(d, 'title', 200), content: requiredText(d, 'content', 4000, false), additionalData: { cropName, price, unit: '碎钱' }, authorClientToken: token('authorClientToken') }; invalidate = ['vegetable_prices', 'vegetable_export']; allowOwnerToken = true; break;
+    }
+    case 'create_featured_flowers': {
+      const items = batch(d).map(item => { const v = object(item); const starCode = normalizeStarCode(requiredText(v, 'starCode', 128)); if (!isValidStarCode(starCode)) throw new Error('Invalid star code'); return { flower: requiredText(v, 'flower', 32), starCode }; });
+      path = '/featured-flowers'; body = { items }; invalidate = ['featured_flowers']; allowOwnerToken = true; break;
+    }
+    case 'create_consignment_items_batch': {
+      const items = batch(d).map(item => { const v = object(item); return { ...identityFields(v), itemName: requiredText(v, 'itemName', 15), itemCount: count(v) }; });
+      path = '/shop/consignment/items/batch'; body = { items, authorClientToken: token('authorClientToken') }; invalidate = ['consignment_items']; allowOwnerToken = true; break;
+    }
+    case 'create_wanted_item':
+      path = '/shop/wanted/items'; body = { ...identityFields(d), itemName: requiredText(d, 'itemName', 15), itemCount: count(d), miyoushePost: requiredText(d, 'miyoushePost', 2048, false), clientToken: token('clientToken'), authorClientToken: token('authorClientToken') }; invalidate = ['wanted_items']; allowOwnerToken = true; break;
+    case 'close_shop_item': path = `/shop/shop/items/${id()}/close`; body = owner(); invalidate = ['shop_items']; break;
+    case 'delete_vegetable_price': path = `/tickets/${id()}`; method = 'DELETE'; body = owner(); invalidate = ['vegetable_prices', 'vegetable_export']; break;
+    case 'delete_consignment_item': path = `/shop/consignment/items/${id()}/delete`; body = owner(); invalidate = ['consignment_items']; break;
+    case 'mark_consignment_sold_out': path = `/shop/consignment/items/${id()}/sold-out`; body = { clientToken: token('clientToken') }; invalidate = ['consignment_items']; break;
+    case 'close_wanted_item': path = `/shop/wanted/items/${id()}/close`; body = owner(); invalidate = ['wanted_items']; break;
+    case 'offer_wanted_help': {
+      const starCode = normalizeStarCode(requiredText(d, 'starCode', 128)), uid = requiredText(d, 'uid', 9, false);
+      if (!isValidStarCode(starCode) || !isValidGameUid(uid)) throw new Error('Invalid identity');
+      path = `/shop/wanted/items/${id()}/offer`; body = { starCode, uid, name: requiredText(d, 'name', 15, false), note: requiredText(d, 'note', 500, false), clientToken: token('clientToken') }; invalidate = ['wanted_items']; break;
+    }
+    case 'withdraw_wanted_offer': path = `/shop/wanted/items/${id()}/offer/withdraw`; body = { clientToken: token('clientToken') }; invalidate = ['wanted_items']; break;
+    case 'claim_wanted_offer': path = `/shop/wanted/items/${id()}/claim`; body = { ...owner(), offerId: validateAggregatorId(requiredText(d, 'offerId', 64)) }; invalidate = ['wanted_items']; break;
+    case 'like_item': {
+      const target = requiredText(d, 'targetType', 20), itemId = validateAggregatorId(request.id ?? requiredText(d, 'id', 64));
+      const targets: Record<string, AggregatorEndpoint> = { shop: 'shop_items', consignment: 'consignment_items', wanted: 'wanted_items', vegetable_price: 'vegetable_prices' };
+      if (!Object.prototype.hasOwnProperty.call(targets, target)) throw new Error('Invalid like target');
+      path = target === 'vegetable_price' ? `/tickets/${itemId}/like` : `/shop/items/${target}/${itemId}/like`;
+      body = { likerToken: token('likerToken') }; invalidate = target === 'vegetable_price' ? ['vegetable_prices', 'vegetable_export'] : [targets[target]]; break;
+    }
+    case 'track_shop_hot_keyword':
+      if (d.type !== 'search') throw new Error('Invalid tracking type');
+      path = '/shop/shop/items/hot/track'; body = { keyword: requiredText(d, 'keyword', 64), type: 'search' }; break;
+    default: throw new Error('Unknown mutation action');
+  }
+  return { method, path, body, invalidate, allowOwnerToken };
+}
+function sanitizeMutationResponse(value: unknown, allowOwnerToken: boolean): unknown {
+  if (Array.isArray(value)) return value.map(v => sanitizeMutationResponse(v, allowOwnerToken));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !key.toLowerCase().endsWith('token') || allowOwnerToken && key === 'ownerToken').map(([key, child]) => [key, sanitizeMutationResponse(child, allowOwnerToken)]));
+}
+
+const STORAGE_PREFIX = 'maapetit.aggregator.';
+function readLocal<T>(key: string, fallback: T): T {
+  try { const value = localStorage.getItem(STORAGE_PREFIX + key); return value ? JSON.parse(value) as T : fallback; } catch { return fallback; }
+}
+function writeLocal(key: string, value: unknown): void { try { localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value)); } catch { /* private mode/full storage: identity remains optional */ } }
+let transientClientToken: string | undefined;
+export function getAggregatorClientToken(): string {
+  const existing = readLocal<unknown>('clientToken', null);
+  if (typeof existing === 'string' && existing.length > 0 && existing.length <= 512) return existing;
+  transientClientToken ??= typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(24)), byte => byte.toString(16).padStart(2, '0')).join('');
+  writeLocal('clientToken', transientClientToken); return transientClientToken;
+}
+export function getAggregatorIdentity(): AggregatorIdentity {
+  const raw = readLocal<unknown>('identity', {});
+  if (!raw || typeof raw !== 'object') return { starCode: '', authorName: '', authorUid: '' };
+  const v = raw as Record<string, unknown>;
+  return { starCode: typeof v.starCode === 'string' ? normalizeStarCode(v.starCode) : '', authorName: typeof v.authorName === 'string' ? Array.from(v.authorName).slice(0, 15).join('') : '', authorUid: typeof v.authorUid === 'string' && isValidGameUid(v.authorUid) ? v.authorUid : '' };
+}
+export function setAggregatorIdentity(identity: AggregatorIdentity): AggregatorIdentity {
+  const normalized = { starCode: normalizeStarCode(identity.starCode), authorName: identity.authorName.trim(), authorUid: identity.authorUid.trim() };
+  if (normalized.starCode && !isValidStarCode(normalized.starCode) || !isValidGameUid(normalized.authorUid) || Array.from(normalized.authorName).length > 15) throw new Error('Invalid identity');
+  writeLocal('identity', normalized); return normalized;
+}
+type OwnerChannel = Exclude<AggregatorEndpoint, 'shop_hot' | 'vegetable_preset' | 'vegetable_export' | 'wanted_offers'>;
+/** Periodic channels discard previous-window ownership as soon as read or written. */
+export function getAggregatorOwnerTokens(endpoint: OwnerChannel, now = Date.now()): Record<string, string> {
+  const stored = readLocal<{ windowKey?: string; tokens?: Record<string, unknown> } | null>(`owners.${endpoint}`, null);
+  if (!stored || stored.windowKey !== aggregatorWindowKey(endpoint, now)) { writeLocal(`owners.${endpoint}`, { windowKey: aggregatorWindowKey(endpoint, now), tokens: {} }); return {}; }
+  return Object.fromEntries(Object.entries(stored.tokens ?? {}).filter(([id, value]) => /^[A-Za-z0-9_-]{1,64}$/.test(id) && typeof value === 'string' && value.length > 0 && value.length <= 512)) as Record<string, string>;
+}
+export function setAggregatorOwnerToken(endpoint: OwnerChannel, id: string, ownerToken: string | null, now = Date.now()): void {
+  validateAggregatorId(id); const tokens = getAggregatorOwnerTokens(endpoint, now);
+  if (ownerToken === null) delete tokens[id];
+  else { if (!ownerToken || ownerToken.length > 512) throw new Error('Invalid owner token'); Object.defineProperty(tokens, id, { value: ownerToken, enumerable: true, configurable: true, writable: true }); }
+  writeLocal(`owners.${endpoint}`, { windowKey: aggregatorWindowKey(endpoint, now), tokens });
+}
+export function clearAggregatorOwnerTokens(endpoint: OwnerChannel, now = Date.now()): void { writeLocal(`owners.${endpoint}`, { windowKey: aggregatorWindowKey(endpoint, now), tokens: {} }); }
+export function getHiddenConsignmentIds(): string[] {
+  const values = readLocal<unknown>('hiddenConsignmentIds', []);
+  return Array.isArray(values) ? values.filter(v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v)) : [];
+}
+export function setConsignmentHidden(id: string, hidden: boolean): void {
+  validateAggregatorId(id); const ids = new Set(getHiddenConsignmentIds()); if (hidden) ids.add(id); else ids.delete(id); writeLocal('hiddenConsignmentIds', [...ids]);
 }
 
 export interface CropPrice { crop: string; price: number }
