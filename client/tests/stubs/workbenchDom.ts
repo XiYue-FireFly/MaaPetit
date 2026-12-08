@@ -92,6 +92,7 @@ export class WorkbenchElement extends WorkbenchNode {
   readonly tagName: string;
   readonly style: Record<string, string> = {};
   readonly attributes = new Map<string, string>();
+  private inputValue = '';
 
   constructor(readonly localName: string, document: WorkbenchDocument, namespace = 'http://www.w3.org/1999/xhtml') {
     super(1, document);
@@ -99,6 +100,8 @@ export class WorkbenchElement extends WorkbenchNode {
     this.nodeName = this.tagName = localName.toUpperCase();
   }
 
+  get value() { return this.inputValue; }
+  set value(value: string) { this.inputValue = String(value); }
   get options() { return this.elements('option'); }
   get className() { return this.getAttribute('class') ?? ''; }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
@@ -119,10 +122,19 @@ export class WorkbenchElement extends WorkbenchNode {
   }
 
   click() { this.dispatchEvent(new WorkbenchEvent('click')); }
+
+  input(value: string) {
+    // An input event changes the native value before React sees it.
+    this.inputValue = value;
+    this.dispatchEvent(new WorkbenchEvent('input'));
+  }
 }
 
 class WorkbenchDocument extends WorkbenchNode {
-  readonly defaultView = Object.assign(new EventTarget(), { HTMLIFrameElement: class {}, setInterval, clearInterval });
+  readonly oninput = null;
+  readonly defaultView = Object.assign(new EventTarget(), {
+    document: this, HTMLIFrameElement: class {}, setInterval, clearInterval,
+  });
   readonly documentElement = this.createElement('html');
   readonly body = this.createElement('body');
   activeElement = this.body;

@@ -65,7 +65,8 @@ export function HandbookBack({ onBack }: { onBack: () => void }) {
 export function HandbookSearch({ value, onChange }: { value: string; onChange: (query: string) => void }) {
   const { t } = useTranslation();
   return <input type="search" aria-label={t('handbook.search')} placeholder={t('handbook.search')}
-    className={clsx(handbookControl, 'min-w-0 flex-1')} value={value} onChange={(event) => onChange(event.target.value)} />;
+    className={clsx(handbookControl, 'min-w-0 flex-1 placeholder:text-text-secondary placeholder:opacity-100')}
+    value={value} onChange={(event) => onChange(event.target.value)} />;
 }
 
 export function HandbookChoice<T extends string>({ value, options, onChange, label }: {

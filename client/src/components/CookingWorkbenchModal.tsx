@@ -614,7 +614,7 @@ export function CookingWorkbenchModal({ open, onClose, initialRecipeId, onJumpTo
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder={t('cookingWorkbench.searchPlaceholder')}
-                      className="w-full rounded-xl border border-border bg-bg-secondary py-2 pl-9 pr-8 text-sm text-text-primary placeholder:text-text-secondary focus:border-accent focus:outline-none"
+                      className="w-full rounded-xl border border-border bg-bg-secondary py-2 pl-9 pr-8 text-sm text-text-primary placeholder:text-text-secondary placeholder:opacity-100 focus:border-accent focus:outline-none"
                     />
                     {query && (
                       <button

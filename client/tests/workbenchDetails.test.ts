@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CookingWorkbenchModal } from '@/components/CookingWorkbenchModal';
 import { CropWorkbenchModal } from '@/components/CropWorkbenchModal';
@@ -19,10 +19,10 @@ vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () 
 
 const BACK = '返回列表';
 let dom: ReturnType<typeof makeWorkbenchDom>;
-let root: ReturnType<typeof createRoot>;
+let root: Root;
 let onClose: ReturnType<typeof vi.fn>;
 
-beforeEach(() => {
+beforeEach(async () => {
   dom = makeWorkbenchDom();
   vi.stubGlobal('React', React);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -32,6 +32,8 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', dom.cancelFrame);
   onClose = vi.fn();
   const container = dom.document.body.appendChild(dom.document.createElement('div'));
+  // React detects native input-event support on initial import.
+  const { createRoot } = await import('react-dom/client');
   root = createRoot(container as unknown as HTMLElement);
 });
 
@@ -164,5 +166,53 @@ describe('workbench detail navigation', () => {
     await escape();
     expectBackCount(0);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+function searchInput(placeholder: string): WorkbenchElement {
+  const input = dom.document.body.elements('input').find((element) => element.getAttribute('placeholder') === placeholder);
+  expect(input, placeholder).toBeDefined();
+  return input!;
+}
+
+function expectReadablePlaceholder(input: WorkbenchElement) {
+  expect(input.className.split(/\s+/)).toEqual(expect.arrayContaining([
+    'placeholder:text-text-secondary',
+    'placeholder:opacity-100',
+  ]));
+}
+
+describe('workbench search', () => {
+  it('filters and clears the shared search with a readable placeholder', async () => {
+    await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose }));
+    const input = searchInput('handbook.search');
+    const cards = () => dom.document.body.elements('article');
+    expect(cards()).toHaveLength(10);
+
+    await React.act(async () => input.input('manna'));
+    expect(cards().map(text)).toEqual([expect.stringContaining('蛮蛮')]);
+    expect(input.value).toBe('manna');
+
+    await React.act(async () => input.input(''));
+    expect(cards()).toHaveLength(10);
+    expect(input.value).toBe('');
+    expectReadablePlaceholder(input);
+  });
+
+  it('filters recipes and resets the search with the clear button', async () => {
+    await render(React.createElement(CookingWorkbenchModal, { open: true, onClose }));
+    const input = searchInput('cookingWorkbench.searchPlaceholder');
+    const cards = () => dom.document.body.elements('article');
+    expect(cards()).toHaveLength(165);
+
+    await React.act(async () => input.input('和煦花果茶'));
+    expect(cards().map(text)).toEqual([expect.stringContaining('和煦花果茶')]);
+
+    const clear = buttons().find((element) => element.getAttribute('aria-label') === 'cookingWorkbench.clearSearch');
+    expect(clear).toBeDefined();
+    await click(clear!);
+    expect(input.value).toBe('');
+    expect(cards()).toHaveLength(165);
+    expectReadablePlaceholder(input);
   });
 });
