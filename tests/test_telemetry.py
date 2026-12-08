@@ -59,6 +59,11 @@ class TestStructuredTelemetry(unittest.TestCase):
         self.assertEqual(tm._classify_aspect(1720, 720), "21:9+")
         self.assertEqual(tm._classify_aspect(960, 720), "4:3")
 
+        with tm._PERF_LOCK:
+            tm._CAPTURE_MS.clear()
+            tm._OCR_MS.clear()
+            tm._LAST_FRAME_WH = None
+
         for ms in (12.0, 15.0, 18.0, 22.0, 40.0):
             tm.record_perf_sample("capture", ms, frame_wh=(1280, 720))
         tm.record_perf_sample("ocr", 85.0)
