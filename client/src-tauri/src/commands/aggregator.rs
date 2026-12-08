@@ -16,6 +16,10 @@ use std::{
 };
 use tokio::sync::{Mutex, Semaphore};
 
+#[path = "aggregator_auto_report.rs"]
+pub mod auto_report;
+pub use auto_report::{AggregatorAutoReport, AggregatorAutoReportAck, valid_auto_report_id};
+
 const ORIGIN: &str = "https://xbgd.sanha2333.cn";
 const CAPACITY: usize = 120;
 const COOLDOWN: i64 = 8_000;
@@ -1530,6 +1534,16 @@ pub async fn aggregator_fetch(
     })
 }
 #[tauri::command]
+pub async fn aggregator_read_auto_report(
+    state: tauri::State<'_, Arc<AggregatorState>>,
+) -> Result<Option<AggregatorAutoReport>, String> {
+    state.read_auto_report(super::utils::get_app_data_dir()?).await
+}
+#[tauri::command]
+pub async fn aggregator_ack_auto_report(report_id: String) -> Result<AggregatorAutoReportAck, String> {
+    auto_report::ack_auto_report(super::utils::get_app_data_dir()?, report_id).await
+}
+#[tauri::command]
 pub async fn aggregator_mutate(
     state: tauri::State<'_, Arc<AggregatorState>>,
     request: AggregatorMutateRequest,
@@ -1563,6 +1577,48 @@ pub async fn aggregator_clear_cache(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn auto_report_ack_id_validation() {
+        assert!(valid_auto_report_id("a_1-B"));
+        for id in ["", "../bad", "非ASCII", "a b"] {
+            assert!(!valid_auto_report_id(id));
+        }
+    }
+    #[test]
+    fn auto_report_selective_cache_invalidation_bypasses_cooldown_and_old_flights() {
+        runtime(async {
+            let (s,m)=fixture(None).await;
+            for endpoint in [AggregatorEndpoint::ShopItems,AggregatorEndpoint::VegetablePrices,AggregatorEndpoint::VegetableExport,AggregatorEndpoint::FeaturedFlowers] {
+                s.fetch(request(endpoint)).await.unwrap();
+            }
+            let root=std::env::temp_dir().join(format!("maapetit-report-cache-{}",std::process::id()));
+            std::fs::create_dir_all(root.join("config")).unwrap();
+            let channel=json!({"window_key":"synthetic","status":"published","published":[{"id":"synthetic-post","owner_token":"synthetic-owner"}]});
+            let mut disk=json!({"schema_version":1,"report_id":"cache-v1","updated_at":"synthetic","mode":"auto_publish","identity":{"star_code":"SYNTHA01"},"vegetable_price":channel,"shop":channel,"consumed_by_ui_report_id":null});
+            let path=root.join("config/aggregator_auto_report.json");
+            std::fs::write(&path,serde_json::to_vec(&disk).unwrap()).unwrap();
+            s.read_auto_report(root.clone()).await.unwrap();
+            let count=m.calls.load(Ordering::Relaxed);
+            s.fetch(request(AggregatorEndpoint::FeaturedFlowers)).await.unwrap();
+            assert_eq!(count,m.calls.load(Ordering::Relaxed));
+            for endpoint in [AggregatorEndpoint::ShopItems,AggregatorEndpoint::VegetablePrices,AggregatorEndpoint::VegetableExport] {
+                let result=s.fetch(request(endpoint)).await.unwrap();assert_eq!(result.source,"network_fresh");
+            }
+            assert_eq!(count+3,m.calls.load(Ordering::Relaxed));
+            let generations=s.inner.lock().await.endpoint_generations.clone();
+            disk["consumed_by_ui_report_id"]=json!("cache-v1");
+            std::fs::write(&path,serde_json::to_vec(&disk).unwrap()).unwrap();
+            s.read_auto_report(root.clone()).await.unwrap();
+            assert_eq!(generations,s.inner.lock().await.endpoint_generations);
+            // Generation advances invalidate the existing shared in-flight key,
+            // so a late completion cannot overwrite the post-report response.
+            disk["report_id"]=json!("cache-v2");disk["consumed_by_ui_report_id"]=Value::Null;
+            std::fs::write(&path,serde_json::to_vec(&disk).unwrap()).unwrap();
+            s.read_auto_report(root.clone()).await.unwrap();
+            assert!(s.inner.lock().await.endpoint_generations["shop_items"]>generations["shop_items"]);
+            std::fs::remove_dir_all(root).unwrap();
+        });
+    }
     use axum::{
         extract::State,
         http::{HeaderMap, StatusCode},

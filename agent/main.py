@@ -30,6 +30,7 @@ import agent.action.daily_tasks
 import agent.action.exploration
 import agent.action.fishing
 import agent.action.game_key
+import agent.action.glen_shop_publish
 import agent.action.start_game
 import agent.recognition.ui_template
 

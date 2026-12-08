@@ -257,7 +257,7 @@ pub fn restart_as_admin(app_handle: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn maa_set_save_draw(state: State<'_, Arc<MaaState>>, enabled: bool) -> Result<bool, String> {
     super::maa_library::ensure_loaded(&state)?;
-    maa_framework::set_save_draw(enabled)
+    super::glen_privacy::set_desired_draw(enabled)
         .map(|_| {
             info!("保存调试图像: {}", if enabled { "启用" } else { "禁用" });
             true

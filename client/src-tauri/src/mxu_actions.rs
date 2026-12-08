@@ -982,6 +982,7 @@ pub fn register_all_mxu_actions(
     app_handle: &AppHandle,
     instance_id: &str,
 ) -> Result<(), String> {
+    crate::commands::glen_privacy::register(resource, instance_id)?;
     let mut failed_count = 0;
 
     // 定义一个局部宏打印日志并统计失败

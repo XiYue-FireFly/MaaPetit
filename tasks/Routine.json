@@ -138,6 +138,132 @@
           }
         }
       }
+    },
+    "GlenShop_Scope": {
+      "type": "select",
+      "label": "$option.GlenShop_Scope.label",
+      "description": "$option.GlenShop_Scope.description",
+      "default_case": "all",
+      "cases": [
+        {
+          "name": "all",
+          "label": "$option.GlenShop_Scope.case.all",
+          "pipeline_override": {
+            "MaaPetit_GlenShopPublish": {
+              "custom_action_param": {
+                "scope": "all"
+              }
+            }
+          }
+        },
+        {
+          "name": "vegetable_only",
+          "label": "$option.GlenShop_Scope.case.vegetable_only",
+          "pipeline_override": {
+            "MaaPetit_GlenShopPublish": {
+              "custom_action_param": {
+                "scope": "vegetable_only"
+              }
+            }
+          }
+        },
+        {
+          "name": "shop_only",
+          "label": "$option.GlenShop_Scope.case.shop_only",
+          "pipeline_override": {
+            "MaaPetit_GlenShopPublish": {
+              "custom_action_param": {
+                "scope": "shop_only"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "GlenShop_PublishMode": {
+      "type": "select",
+      "label": "$option.GlenShop_PublishMode.label",
+      "description": "$option.GlenShop_PublishMode.description",
+      "default_case": "auto_publish",
+      "cases": [
+        {
+          "name": "auto_publish",
+          "label": "$option.GlenShop_PublishMode.case.auto_publish",
+          "pipeline_override": {
+            "MaaPetit_GlenShopPublish": {
+              "custom_action_param": {
+                "mode": "auto_publish"
+              }
+            }
+          }
+        },
+        {
+          "name": "draft_only",
+          "label": "$option.GlenShop_PublishMode.case.draft_only",
+          "pipeline_override": {
+            "MaaPetit_GlenShopPublish": {
+              "custom_action_param": {
+                "mode": "draft_only"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "GlenShop_AutoEnableStarCode": {
+      "type": "switch",
+      "label": "$option.GlenShop_AutoEnableStarCode.label",
+      "description": "$option.GlenShop_AutoEnableStarCode.description",
+      "default_case": "Yes",
+      "cases": [
+        {
+          "name": "Yes",
+          "label": "$option.GlenShop_AutoEnableStarCode.case.Yes",
+          "pipeline_override": {
+            "MaaPetit_GlenShopPublish": {
+              "custom_action_param": {
+                "auto_enable_star_code": true
+              }
+            }
+          }
+        },
+        {
+          "name": "No",
+          "label": "$option.GlenShop_AutoEnableStarCode.case.No",
+          "pipeline_override": {
+            "MaaPetit_GlenShopPublish": {
+              "custom_action_param": {
+                "auto_enable_star_code": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    "GlenShop_Identity": {
+      "type": "input",
+      "label": "$option.GlenShop_Identity.label",
+      "description": "$option.GlenShop_Identity.description",
+      "inputs": [
+        {
+          "name": "author_name",
+          "label": "$option.GlenShop_Identity.input.author_name.label",
+          "default": ""
+        },
+        {
+          "name": "author_uid",
+          "label": "$option.GlenShop_Identity.input.author_uid.label",
+          "default": ""
+        }
+      ],
+      "pipeline_override": {
+        "MaaPetit_GlenShopPublish": {
+          "custom_action_param": {
+            "author_name": "{author_name}",
+            "author_uid": "{author_uid}"
+          }
+        }
+      }
     }
   },
   "task": [
@@ -241,6 +367,25 @@
       "option": [
         "Redeem_UseBuiltin",
         "Redeem_Codes"
+      ]
+    },
+    {
+      "name": "glen_shop_publish",
+      "label": "$task.glen_shop_publish.label",
+      "description": "$task.glen_shop_publish.description",
+      "group": [
+        "routine"
+      ],
+      "default_check": false,
+      "entry": "MaaPetit_GlenShopPublish",
+      "controller": [
+        "petit_windows"
+      ],
+      "option": [
+        "GlenShop_Scope",
+        "GlenShop_PublishMode",
+        "GlenShop_AutoEnableStarCode",
+        "GlenShop_Identity"
       ]
     }
   ]

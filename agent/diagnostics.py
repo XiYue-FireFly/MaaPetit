@@ -15,6 +15,7 @@ import numpy as np
 
 from file_io import write_json
 from message_log import write_message
+from glen_shop_privacy import sensitive_active, redact
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,7 +82,7 @@ def brief(value, depth=0):
         import math
         return round(value, 5) if math.isfinite(value) else str(value)
     if isinstance(value, str):
-        return value[:600]
+        return redact(value)[:600]
     if isinstance(value, dict):
         return {str(key)[:80]: brief(item, depth+1) for key, item in list(value.items())[:24]}
     if isinstance(value, (list, tuple)):
@@ -101,11 +102,16 @@ class FailureEvidence:
 
     def remember_frame(self, image, generation):
         # One shared reference; never copy screenshots or queue native captures.
+        if sensitive_active():
+            self.release_frame()
+            return
         self.frame = image
         self.frame_at = time.monotonic()
         self.generation = generation
 
     def observe(self, kind, **detail):
+        if sensitive_active():
+            return
         try:
             self.observations.append({"time": datetime.now().astimezone().isoformat(timespec="milliseconds"),
                                       "kind": kind, **brief(detail)})
@@ -118,6 +124,10 @@ class FailureEvidence:
 
     def save(self, stage, reason, *, image=None, details=None, generation=None):
         """Never capture, send input, or raise over the original task failure."""
+        if sensitive_active():
+            self.release_frame()
+            return {"image_status": "privacy_suppressed"}
+        reason = redact(str(reason))
         try:
             frame = self.frame if image is None else image
             key = (stage, str(reason), id(frame), self.frame_at)

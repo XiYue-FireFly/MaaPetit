@@ -1228,8 +1228,13 @@ pub async fn start_tasks_impl(
                 task.entry,
                 task.pipeline_override.len()
             );
-            match tasker.post_task(&task.entry, &task.pipeline_override) {
+            let pipeline_override = super::glen_privacy::pipeline_override(&task.entry, &task.pipeline_override)?;
+            let privacy = if task.entry == "MaaPetit_GlenShopPublish" {
+                Some(super::glen_privacy::GlenPrivacyLease::acquire()?)
+            } else { None };
+            match tasker.post_task(&task.entry, &pipeline_override) {
                 Ok(job) => {
+                    if let Some(privacy) = privacy { privacy.track(&instance_id, job.id); }
                     info!("[start_tasks] post_task returned task_id: {}", job.id);
                     task_id_pairs.push((job.id, task.selected_task_id.clone()));
                     // 立即登记，保证回调不会先于状态

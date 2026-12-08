@@ -296,5 +296,24 @@
       "tag": "screen"
     },
     "timeout": 30000
+  },
+  "MaaPetit_GlenPrivacy": {
+    "recognition": "DirectHit",
+    "action": "Custom",
+    "custom_action": "MaaPetit_GlenPrivacy"
+  },
+  "MaaPetit_GlenShopPublish": {
+    "recognition": "DirectHit",
+    "action": "Custom",
+    "custom_action": "maapetit.glen_shop_publish",
+    "timeout": 300000,
+    "custom_action_param": {
+      "scope": "all",
+      "mode": "auto_publish",
+      "auto_enable_star_code": true,
+      "author_name": "",
+      "author_uid": "",
+      "native_privacy_guard": false
+    }
   }
 }

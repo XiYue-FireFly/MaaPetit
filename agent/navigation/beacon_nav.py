@@ -63,6 +63,7 @@ VK_LSHIFT = 160
 
 _NPC_TEMPLATES: dict[str, str] = {
     "艾莎莎尼": "nav/npc_aisashani.png",
+    "格连": "nav/npc_gelian.png",
 }
 
 
@@ -232,7 +233,7 @@ def _select_map_target(runtime: Runtime, target_name: str, *, category: str = "�
             runtime.click(hit[0], hit[1], post_delay=0.6)
             check = runtime.capture()
             # 严格校验右侧已选名称命中 target_name，防止模板误点邻近居民槽位却因出现「寻找友邻」误判选中。
-            if runtime.find_text(target_name, roi=MAP_SELECTED_NAME_ROI, frame=check) is not None:
+            if runtime.find_text(target_name, roi=MAP_SELECTED_NAME_ROI, frame=check, **({"exact": True} if target_name == "格连" else {})) is not None:
                 return True
 
     frame = runtime.capture()
@@ -243,7 +244,7 @@ def _select_map_target(runtime: Runtime, target_name: str, *, category: str = "�
             continue
         runtime.click(sx, MAP_PORTRAIT_Y, post_delay=0.45)
         check = runtime.capture()
-        if runtime.find_text(target_name, roi=MAP_SELECTED_NAME_ROI, frame=check) is not None:
+        if runtime.find_text(target_name, roi=MAP_SELECTED_NAME_ROI, frame=check, **({"exact": True} if target_name == "格连" else {})) is not None:
             return True
     return False
 

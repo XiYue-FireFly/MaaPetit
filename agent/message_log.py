@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from threading import Lock
+from glen_shop_privacy import redact
 
 
 _ACTION = ContextVar("maapetit_message_action", default=None)
@@ -29,6 +30,7 @@ def write_message(text, display):
     Return False on an IO failure so the caller can keep detail visible rather
     than silently discarding the only human-readable copy.
     """
+    text, display = redact(text), redact(display)
     now = datetime.now().astimezone()
     record = {"timestamp": now.isoformat(timespec="milliseconds"), "pid": os.getpid(),
               "action": _ACTION.get(), "message": text, "display": display}

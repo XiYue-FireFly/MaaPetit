@@ -79,6 +79,10 @@ pub fn handle_task_callback(
         None => return,
     };
 
+    if is_succeeded || is_failed {
+        super::glen_privacy::task_finished(instance_id, task_id);
+    }
+
     let all_done = {
         let mut instances = match maa_state.instances.lock() {
             Ok(g) => g,

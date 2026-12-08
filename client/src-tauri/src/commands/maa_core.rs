@@ -2108,10 +2108,15 @@ pub fn run_task_impl(
             return Err("Tasker not initialized even after rebuild".to_string());
         }
 
+        let pipeline_override = super::glen_privacy::pipeline_override(entry, pipeline_override)?;
+        let privacy = if entry == "MaaPetit_GlenShopPublish" {
+            Some(super::glen_privacy::GlenPrivacyLease::acquire()?)
+        } else {None};
         let job = tasker
-            .post_task(entry, pipeline_override)
+            .post_task(entry, &pipeline_override)
             .map_err(|e| e.to_string())?;
         let task_id = job.id;
+        if let Some(privacy) = privacy {privacy.track(instance_id, task_id);}
 
         if !instance.task_ids.contains(&task_id) {
             instance.task_ids.push(task_id);

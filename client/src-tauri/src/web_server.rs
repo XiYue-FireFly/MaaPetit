@@ -447,8 +447,11 @@ fn is_api_request_origin_allowed(
     true
 }
 
+#[derive(Clone)]
+struct ApiOriginPolicy { actual_port: u16, allow_lan_access: bool }
+
 async fn enforce_api_origin(
-    State(state): State<WebState>,
+    State(state): State<ApiOriginPolicy>,
     req: Request,
     next: Next,
 ) -> axum::response::Response {
@@ -693,6 +696,9 @@ pub async fn start_web_server(
 
     // API 路由（统一附加来源白名单校验，拦截跨站请求与简单 POST CSRF）
     let api_routes = Router::new()
+        .merge(aggregator_auto_report_routes(AutoReportRouteState {
+            aggregator: state.aggregator.clone(), root: crate::commands::utils::get_app_data_dir(),
+        }))
         .route("/aggregator/fetch", post(handle_aggregator_fetch))
         .route("/aggregator/icon", get(handle_aggregator_icon))
         .route("/aggregator/mutate", post(handle_aggregator_mutate))
@@ -791,7 +797,7 @@ pub async fn start_web_server(
         // 本地文件代理（浏览器通过此端点访问 exe 目录下的资源文件）
         .route("/local-file", get(handle_serve_local_file))
         .layer(middleware::from_fn_with_state(
-            state.clone(),
+            ApiOriginPolicy {actual_port: state.actual_port, allow_lan_access: state.allow_lan_access},
             enforce_api_origin,
         ))
         .with_state(state);
@@ -1826,6 +1832,53 @@ fn aggregator_http_error(error: AggregatorError) -> axum::response::Response {
     )
         .into_response()
 }
+
+#[derive(Clone)]
+struct AutoReportRouteState {
+    aggregator: Arc<AggregatorState>,
+    root: Result<std::path::PathBuf, String>,
+}
+// The same route factory is mounted below enforce_api_origin and exercised by
+// real loopback HTTP tests. No Tauri AppHandle/test-only replacement is needed.
+fn aggregator_auto_report_routes<S: Clone + Send + Sync + 'static>(state: AutoReportRouteState) -> Router<S> {
+    Router::new()
+        .route("/aggregator/auto-report", get(handle_aggregator_auto_report))
+        .route("/aggregator/auto-report/ack", post(handle_aggregator_auto_report_ack))
+        .with_state(state)
+}
+fn auto_report_error(message: &str) -> axum::response::Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, [(header::CACHE_CONTROL,"no-store")],
+        Json(serde_json::json!({"error":{"code":"AUTO_REPORT_IO","message":message}}))).into_response()
+}
+async fn handle_aggregator_auto_report(State(state): State<AutoReportRouteState>) -> axum::response::Response {
+    let Ok(root) = state.root else {return auto_report_error("Automatic report directory unavailable");};
+    match state.aggregator.read_auto_report(root).await {
+        Ok(report) => ([(header::CACHE_CONTROL,"no-store")],Json(report)).into_response(),
+        Err(_) => auto_report_error("Automatic report could not be read"),
+    }
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all="camelCase",deny_unknown_fields)]
+struct AutoReportAckRequest { report_id: String }
+async fn handle_aggregator_auto_report_ack(
+    State(state):State<AutoReportRouteState>,headers:HeaderMap,
+    payload:Result<Json<AutoReportAckRequest>,axum::extract::rejection::JsonRejection>,
+) -> axum::response::Response {
+    let cross_site = headers.get("sec-fetch-site").and_then(|v|v.to_str().ok())
+        .is_some_and(|v|v.eq_ignore_ascii_case("cross-site"));
+    if !aggregator_mutation_origin_allowed(&headers) || (!headers.contains_key(header::ORIGIN) && cross_site) {
+        return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":"Invalid automatic report origin"}))).into_response();
+    }
+    let request = match payload {
+        Ok(Json(r)) if crate::commands::aggregator::valid_auto_report_id(&r.report_id) => r,
+        _ => return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":"Invalid automatic report ID"}))).into_response(),
+    };
+    let Ok(root) = state.root else {return auto_report_error("Automatic report directory unavailable");};
+    match crate::commands::aggregator::auto_report::ack_auto_report(root,request.report_id).await {
+        Ok(result) => ([(header::CACHE_CONTROL,"no-store")],Json(result)).into_response(),
+        Err(_) => auto_report_error("Automatic report acknowledgement could not be persisted"),
+    }
+}
 async fn handle_aggregator_fetch(
     State(state): State<WebState>,
     payload: Result<Json<AggregatorFetchRequest>, axum::extract::rejection::JsonRejection>,
@@ -1873,6 +1926,49 @@ fn aggregator_mutation_origin_allowed(headers:&HeaderMap)->bool {
 #[cfg(test)]
 mod aggregator_route_tests {
     use super::*;
+    #[test]
+    fn auto_report_real_routes_origin_dto_no_store_and_ack() {
+        tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(async {
+            let root=std::env::temp_dir().join(format!("maapetit-report-http-{}",std::process::id()));
+            std::fs::create_dir_all(root.join("config")).unwrap();
+            let path=root.join("config/aggregator_auto_report.json");
+            let channel=serde_json::json!({"window_key":"synthetic","status":"partial","published":[{"id":"s1","item_name":"fixture","owner_token":"synthetic-owner","star_code":"SYNTHA01"}],"error":null});
+            let disk=serde_json::json!({"schema_version":1,"report_id":"fixture-http","updated_at":"synthetic","mode":"auto_publish","identity":{"star_code":"SYNTHB02"},"shop":channel,"vegetable_price":{"window_key":"synthetic","status":"skipped"},"consumed_by_ui_report_id":null});
+            std::fs::write(&path,serde_json::to_vec(&disk).unwrap()).unwrap();
+            let original=std::fs::read(&path).unwrap();
+            let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port=listener.local_addr().unwrap().port();
+            let routes:Router=aggregator_auto_report_routes(AutoReportRouteState{aggregator:Arc::new(AggregatorState::new(None).unwrap()),root:Ok(root.clone())})
+                .layer(middleware::from_fn_with_state(ApiOriginPolicy{actual_port:port,allow_lan_access:false},enforce_api_origin));
+            let server=tokio::spawn(async move {axum::serve(listener,Router::new().nest("/api",routes)).await.unwrap();});
+            let client=reqwest::Client::builder().no_proxy().build().unwrap();
+            let url=format!("http://127.0.0.1:{port}/api/aggregator/auto-report");
+            for origin in ["https://evil.example".to_owned(),"null".into(),"file://".into(),format!("http://127.0.0.1:{}",if port==65535 {port-1} else {port+1}),format!("http://localhost.evil:{port}")] {
+                assert_eq!(client.get(&url).header("Origin",&origin).send().await.unwrap().status(),StatusCode::FORBIDDEN);
+                assert_eq!(client.post(format!("{url}/ack")).header("Origin",&origin).json(&serde_json::json!({"reportId":"fixture-http"})).send().await.unwrap().status(),StatusCode::FORBIDDEN);
+                assert_eq!(original,std::fs::read(&path).unwrap());
+            }
+            assert_eq!(client.post(format!("{url}/ack")).header("Sec-Fetch-Site","cross-site").json(&serde_json::json!({"reportId":"fixture-http"})).send().await.unwrap().status(),StatusCode::FORBIDDEN);
+            // This origin passes the general Tauri whitelist and must still fail mutation validation.
+            assert_eq!(client.post(format!("{url}/ack")).header("Origin","http://tauri.localhost").json(&serde_json::json!({"reportId":"fixture-http"})).send().await.unwrap().status(),StatusCode::FORBIDDEN);
+            let response=client.get(&url).header("Origin",format!("http://127.0.0.1:{port}")).send().await.unwrap();
+            assert_eq!(response.status(),StatusCode::OK);assert_eq!(response.headers()["cache-control"],"no-store");
+            let dto:serde_json::Value=response.json().await.unwrap();
+            assert_eq!(dto["shop"]["published"][0]["starCode"],"SYNTHA01");
+            for bad in ["", "../x", "a b", "非ASCII"] {
+                assert_eq!(client.post(format!("{url}/ack")).json(&serde_json::json!({"reportId":bad})).send().await.unwrap().status(),StatusCode::BAD_REQUEST);
+                assert_eq!(original,std::fs::read(&path).unwrap());
+            }
+            let result:serde_json::Value=client.post(format!("{url}/ack")).header("Origin",format!("http://127.0.0.1:{port}")).json(&serde_json::json!({"reportId":"fixture-http"})).send().await.unwrap().json().await.unwrap();
+            assert_eq!(result,serde_json::json!({"ok":true,"matched":true}));
+            let consumed:serde_json::Value=serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            assert!(consumed["shop"]["published"][0]["owner_token"].is_null());
+            std::fs::remove_file(&path).unwrap();
+            let response=client.get(&url).send().await.unwrap();assert_eq!(response.headers()["cache-control"],"no-store");
+            assert_eq!(response.text().await.unwrap(),"null");
+            server.abort();let _=server.await;std::fs::remove_dir_all(root).unwrap();
+        });
+    }
     #[test]
     fn new_mutation_route_rejects_unrelated_browser_origins() {
         let mut headers=HeaderMap::new();headers.insert(header::HOST,"localhost:12701".parse().unwrap());

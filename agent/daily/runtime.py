@@ -50,11 +50,11 @@ def _extract_ocr_hits(detail) -> list[OCRHit]:
         for item in candidates:
             text = getattr(item, "text", None)
             box = _normalize_box(getattr(item, "box", None))
-            score = float(getattr(item, "score", 1.0) or 1.0)
+            score = float(getattr(item, "score", 1.0) or 0.0)
             if isinstance(item, dict):
                 text = item.get("text", text)
                 box = _normalize_box(item.get("box")) or box
-                score = float(item.get("score", score) or 1.0)
+                score = float(item.get("score", score) or 0.0)
             if text and box and box[2] > 0 and box[3] > 0:
                 hits.append(OCRHit(text=str(text).strip(), box=box, score=score))
         if hits:
@@ -63,7 +63,7 @@ def _extract_ocr_hits(detail) -> list[OCRHit]:
     if best is not None:
         text = getattr(best, "text", None)
         box = _normalize_box(getattr(best, "box", None))
-        score = float(getattr(best, "score", 1.0) or 1.0)
+        score = float(getattr(best, "score", 1.0) or 0.0)
         if text and box and box[2] > 0 and box[3] > 0:
             hits.append(OCRHit(text=str(text).strip(), box=box, score=score))
             return hits
@@ -77,7 +77,7 @@ def _extract_ocr_hits(detail) -> list[OCRHit]:
                         continue
                     text = item.get("text")
                     box = _normalize_box(item.get("box"))
-                    score = float(item.get("score", 1.0) or 1.0)
+                    score = float(item.get("score", 1.0) or 0.0)
                     if text and box and box[2] > 0 and box[3] > 0:
                         hits.append(OCRHit(text=str(text).strip(), box=box, score=score))
                 if hits:
