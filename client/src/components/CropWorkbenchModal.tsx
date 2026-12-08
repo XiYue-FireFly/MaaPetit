@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useModalFocusTrap } from './ui/Modal';
+import { CropHandbookDetail } from './handbook/CropHandbookDetail';
+import { HandbookBack, HandbookCard, HandbookChoice, HandbookLayoutToggle, HandbookSearch,
+  handbookControl, handbookGrid, type HandbookLayout, type ProgressFilter } from './handbook/HandbookUI';
+import { HandbookItemIcon } from './handbook/HandbookItemIcon';
+import { cropDetails } from '@/utils/handbookCrops';
+import { matchesHandbookQuery, matchesProgress, readKnownProgress } from '@/utils/handbook';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
@@ -53,13 +60,15 @@ import {
 const CROP_OWNED_KEY = 'maapetit-crop-owned-v1';
 const CROP_META_KEY = 'maapetit-crop-meta-v1';
 
-export type CropWorkbenchTab = 'radiant' | 'fertilizer' | 'market' | 'progress';
+export type CropWorkbenchTab = 'handbook' | 'radiant' | 'fertilizer' | 'market' | 'progress';
 type FormationId = 'giant' | 'alien' | 'king' | 'radiant';
 
 export interface CropWorkbenchModalProps {
   open: boolean;
   onClose: () => void;
   initialTab?: CropWorkbenchTab;
+  initialCropSeedId?: number | null;
+  onJumpToRecipe?: (id: string) => void;
   onJumpToFlower?: (family: FlowerFamilyId, color: FlowerColorId) => void;
 }
 
@@ -68,20 +77,8 @@ interface StoredCropMeta {
   pityCount: number;
 }
 
-function loadOwnedFruits(): Set<number> {
-  try {
-    const raw = localStorage.getItem(CROP_OWNED_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return new Set(parsed.filter((v): v is number => typeof v === 'number'));
-      }
-    }
-  } catch {
-    // 忽略损坏缓存
-  }
-  return new Set();
-}
+const KNOWN_FRUIT_IDS = new Set(CROP_CATALOG.flatMap((crop) => crop.fruits.map((fruit) => fruit.id)));
+const CROP_BY_SEED = new Map(CROP_CATALOG.map((crop) => [crop.seedId, crop]));
 
 function loadCropMeta(): StoredCropMeta {
   try {
@@ -89,8 +86,8 @@ function loadCropMeta(): StoredCropMeta {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<StoredCropMeta>;
       return {
-        plantingLevel: Math.max(1, Math.min(12, Number(parsed.plantingLevel) || 6)),
-        pityCount: Math.max(0, Math.min(4, Number(parsed.pityCount) || 0)),
+        plantingLevel: Math.max(1, Math.min(12, typeof parsed?.plantingLevel === 'number' ? Math.trunc(parsed.plantingLevel) : 6)),
+        pityCount: Math.max(0, Math.min(4, typeof parsed?.pityCount === 'number' ? Math.trunc(parsed.pityCount) : 0)),
       };
     }
   } catch {
@@ -117,16 +114,25 @@ export function CropWorkbenchModal({
   open,
   onClose,
   initialTab = 'radiant',
+  initialCropSeedId,
   onJumpToFlower,
+  onJumpToRecipe,
 }: CropWorkbenchModalProps) {
   const { t, i18n } = useTranslation();
   const isZh = (i18n.language || 'zh-CN').toLowerCase().startsWith('zh');
 
+  const dialog = useRef<HTMLDivElement>(null);
+  const [detailSeed, setDetailSeed] = useState(initialCropSeedId ?? null);
+  const [query, setQuery] = useState('');
+  const [layout, setLayout] = useState<HandbookLayout>('grid');
+  const [progressFilter, setProgressFilter] = useState<ProgressFilter>('all');
+  const detailCrop = detailSeed == null ? undefined : CROP_BY_SEED.get(detailSeed);
+  useModalFocusTrap({ active: open, containerRef: dialog, onEscape: detailCrop ? () => setDetailSeed(null) : onClose });
   const [tab, setTab] = useState<CropWorkbenchTab>(initialTab);
   const [now, setNow] = useState(() => Date.now());
 
   // 持久化状态：种植等级、梦幻果王保底计数、153 种果实图鉴
-  const [ownedFruits, setOwnedFruits] = useState<Set<number>>(() => loadOwnedFruits());
+  const [ownedFruits, setOwnedFruits] = useState<Set<number>>(() => readKnownProgress(CROP_OWNED_KEY, KNOWN_FRUIT_IDS));
   const [meta, setMeta] = useState<StoredCropMeta>(() => loadCropMeta());
   const plantingLevel = meta.plantingLevel;
   const pityCount = meta.pityCount;
@@ -164,33 +170,20 @@ export function CropWorkbenchModal({
 
   useEffect(() => {
     if (open) {
-      setTab(initialTab);
+      setDetailSeed(initialCropSeedId ?? null);
+      setTab(initialCropSeedId && CROP_BY_SEED.has(initialCropSeedId) ? 'handbook' : initialTab);
       setNow(Date.now());
     }
-  }, [open, initialTab]);
+  }, [open, initialTab, initialCropSeedId]);
 
   useEffect(() => {
     if (!open) return;
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open, onClose]);
+    return () => window.clearInterval(timer);
+  }, [open]);
 
   const saveFailed = useSaveWorkbenchProgress(CROP_OWNED_KEY, ownedFruits, open);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(CROP_META_KEY, JSON.stringify(meta));
-    } catch {
-      // 忽略存储限制
-    }
-  }, [meta]);
+  const metaSaveFailed = useSaveWorkbenchProgress(CROP_META_KEY, meta, open, JSON.stringify);
 
   const selectedCrop = useMemo(
     () => CROP_CATALOG.find((c) => c.seedId === selectedSeedId) ?? CROP_CATALOG[0],
@@ -317,6 +310,12 @@ export function CropWorkbenchModal({
     });
   };
 
+  const visibleCrops = CROP_CATALOG.filter((crop) => {
+    const detail = cropDetails[crop.seedId];
+    return matchesHandbookQuery(query, crop.name, detail?.enName, detail?.twName) &&
+      matchesProgress(progressFilter, detail?.fruits.normal !== undefined && ownedFruits.has(detail.fruits.normal));
+  });
+
   if (!open) return null;
 
   const rankLabels = isZh ? ['普通', '良', '特优(紫)', '特等(金)'] : ['Normal', 'Good', 'Purple', 'Gold'];
@@ -328,8 +327,8 @@ export function CropWorkbenchModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-border bg-bg-secondary shadow-2xl">
-        {saveFailed && (
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('cropWorkbench.title')} tabIndex={-1} className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-border bg-bg-secondary shadow-2xl">
+        {(saveFailed || metaSaveFailed) && (
           <p role="alert" className="border-b border-warning/30 bg-warning/10 px-6 py-2 text-sm text-warning">
             {t('common.workbenchSaveFailed')}
           </p>
@@ -354,6 +353,7 @@ export function CropWorkbenchModal({
             <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border/80 bg-bg-tertiary/70 p-1">
               {(
                 [
+                  { id: 'handbook', label: t('handbook.crops'), icon: Sprout },
                   { id: 'radiant', label: t('cropWorkbench.tabRadiant'), icon: Sparkles },
                   { id: 'fertilizer', label: t('cropWorkbench.tabFertilizer'), icon: FlaskConical },
                   { id: 'market', label: t('cropWorkbench.tabMarket'), icon: Store },
@@ -371,7 +371,7 @@ export function CropWorkbenchModal({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setTab(item.id)}
+                    onClick={() => { setDetailSeed(null); setTab(item.id); }}
                     className={clsx(
                       'inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs sm:text-sm font-semibold transition-all',
                       active
@@ -410,6 +410,36 @@ export function CropWorkbenchModal({
 
         {/* 主体内容区 */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {detailCrop ? <>
+            <HandbookBack onBack={() => setDetailSeed(null)} />
+            <CropHandbookDetail key={detailCrop.seedId} crop={detailCrop} owned={ownedFruits} onToggle={toggleOwnedFruit} onRecipe={onJumpToRecipe}
+              onRadiant={() => {
+                setSelectedSeedId(detailCrop.seedId);
+                setSelectedMutantIdx(0);
+                setDetailSeed(null);
+                setTab('radiant');
+              }} />
+          </> : <>
+          {tab === 'handbook' && <div className="space-y-4">
+            <div className="flex flex-wrap gap-2">
+              <HandbookSearch value={query} onChange={setQuery} />
+              <HandbookLayoutToggle value={layout} onChange={setLayout} />
+            </div>
+            <HandbookChoice value={progressFilter} onChange={setProgressFilter} label={t('handbook.progress')}
+              options={(['all', 'missing', 'owned'] as const).map((id) => ({ id, label: t(`handbook.labels.${id}`) }))} />
+            {visibleCrops.length ? <div className={layout === 'grid' ? handbookGrid : 'space-y-2'}>
+              {visibleCrops.map((crop) => {
+                const detail = cropDetails[crop.seedId];
+                const fruitId = detail?.fruits.normal;
+                const planted = fruitId !== undefined && ownedFruits.has(fruitId);
+                const name = isZh ? crop.name : detail?.enName || crop.name;
+                return <HandbookCard key={crop.seedId} name={name} icon={crop.name} layout={layout}
+                  subtitle={t('handbook.price', { price: crop.basePrice })} onOpen={() => setDetailSeed(crop.seedId)}
+                  mark={fruitId !== undefined ? { checked: planted, label: `${t('handbook.markPlanted')} · ${name}`, onToggle: () => toggleOwnedFruit(fruitId) } : undefined} />;
+              })}
+            </div> : <p className="text-sm text-text-secondary">{t('handbook.noResults')}</p>}
+          </div>}
+
           {/* ── Tab 1: 农作物阵型 & 68 种焕彩果王诱变 ── */}
           {tab === 'radiant' && (
             <div className="space-y-5">
@@ -419,6 +449,9 @@ export function CropWorkbenchModal({
                   <span className="text-sm font-semibold text-text-primary">
                     {t('cropWorkbench.selectCropTitle')}
                   </span>
+                  <button type="button" className={handbookControl} onClick={() => setDetailSeed(selectedCrop.seedId)}>
+                    <span className="inline-flex items-center gap-2"><HandbookItemIcon name={selectedCrop.name} size={24} />{t('handbook.viewDetails')}</span>
+                  </button>
                   <span className="text-xs text-text-secondary">
                     {t('cropWorkbench.cropSummaryMeta', {
                       name: selectedCrop.name,
@@ -450,6 +483,7 @@ export function CropWorkbenchModal({
                             : 'border-border bg-bg-secondary text-text-primary hover:border-accent/45 hover:bg-bg-hover',
                         )}
                       >
+                        <HandbookItemIcon name={crop.name} size={24} />
                         <span>{crop.name}</span>
                         <span
                           className={clsx(
@@ -1659,6 +1693,7 @@ export function CropWorkbenchModal({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
+                          <HandbookItemIcon name={crop.name} size={28} />
                           <span className="text-sm font-bold text-text-primary">{crop.name}</span>
                           <span className="rounded-full bg-bg-tertiary px-2 py-0.5 text-xs font-mono text-text-secondary">
                             {cnt}/{crop.fruits.length}
@@ -1693,6 +1728,7 @@ export function CropWorkbenchModal({
                               )}
                             >
                               {checked && <Check className="h-3 w-3" />}
+                              <HandbookItemIcon name={f.name} size={23} />
                               <span>{f.name}</span>
                             </button>
                           );
@@ -1704,6 +1740,7 @@ export function CropWorkbenchModal({
               </div>
             </div>
           )}
+          </>}
         </div>
       </div>
     </div>,

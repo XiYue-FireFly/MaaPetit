@@ -1,3 +1,9 @@
+import { useRef } from 'react';
+import { useModalFocusTrap } from './ui/Modal';
+import { CookingHandbookDetail } from './handbook/CookingHandbookDetail';
+import { HandbookBack, HandbookCard, HandbookLayoutToggle, handbookControl, handbookGrid, type HandbookLayout } from './handbook/HandbookUI';
+import { HandbookItemIcon } from './handbook/HandbookItemIcon';
+import { cookingDetails, cookingItems, cuisineById, recipeUsesItem } from '@/utils/handbookCooking';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -183,11 +189,13 @@ function RecipeCard({
   isOwned,
   onToggleOwned,
   missingSlots,
+  onOpen,
 }: {
   recipe: CuisineRecipe;
   isOwned: boolean;
   onToggleOwned: (id: string) => void;
   missingSlots?: IngredientSlot[];
+  onOpen: () => void;
 }) {
   const { t } = useTranslation();
   const ratio = getStaminaPerIngredient(recipe);
@@ -196,15 +204,15 @@ function RecipeCard({
   const displayNote = getRecipeNote(recipe);
 
   return (
-    <div className="flex flex-col justify-between gap-3 rounded-2xl border border-border bg-bg-primary p-4 transition-colors hover:border-accent/40">
+    <div className="relative flex flex-col justify-between gap-3 rounded-2xl border border-border bg-bg-primary p-4 transition-colors hover:border-accent/40">
       <div className="space-y-2.5">
         {/* 顶行：菜名、品质、厨具、回复力气 */}
         <div className="flex items-start justify-between gap-2.5">
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
-              <h4 className="text-[15px] font-bold text-text-primary leading-snug">
-                {displayName}
-              </h4>
+              <button type="button" onClick={onOpen} className="inline-flex items-center gap-2 text-left text-[15px] font-bold text-text-primary hover:text-accent after:absolute after:inset-0 after:rounded-2xl">
+                <HandbookItemIcon name={recipe.name} size={36} rounded />{displayName}
+              </button>
               <QualityBadge quality={recipe.quality} />
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-secondary">
@@ -252,7 +260,7 @@ function RecipeCard({
               type="button"
               onClick={() => onToggleOwned(recipe.id)}
               className={clsx(
-                'flex h-8 w-8 items-center justify-center rounded-lg border transition-colors',
+                'relative z-10 flex h-8 w-8 items-center justify-center rounded-lg border transition-colors',
                 isOwned
                   ? 'border-success/50 bg-success/15 text-success hover:bg-success/25'
                   : 'border-border bg-bg-secondary text-text-muted hover:border-accent/40 hover:text-text-primary',
@@ -304,11 +312,19 @@ function RecipeCard({
 interface CookingWorkbenchModalProps {
   open: boolean;
   onClose: () => void;
+  initialRecipeId?: string | null;
+  onJumpToNeighbor?: (id: string) => void;
 }
 
-export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalProps) {
+export function CookingWorkbenchModal({ open, onClose, initialRecipeId, onJumpToNeighbor }: CookingWorkbenchModalProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<'catalog' | 'pantry' | 'collection'>('catalog');
+
+  const dialog = useRef<HTMLDivElement>(null);
+  const [detailId, setDetailId] = useState(initialRecipeId ?? null);
+  const [itemId, setItemId] = useState<string | null>(null);
+  const [layout, setLayout] = useState<HandbookLayout>('grid');
+  const detailRecipe = detailId ? cuisineById.get(detailId) : undefined;
 
   // Tab 1: 食谱与 Buff 速查状态
   const [query, setQuery] = useState('');
@@ -337,13 +353,13 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
   const saveFailed = useSaveWorkbenchProgress(OWNED_STORAGE_KEY, owned, open);
 
   useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+    if (open) {
+      setDetailId(initialRecipeId ?? null);
+      if (initialRecipeId) setTab('catalog');
+    }
+  }, [open, initialRecipeId]);
+
+  useModalFocusTrap({ active: open, containerRef: dialog, onEscape: detailRecipe ? () => setDetailId(null) : onClose });
 
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -363,10 +379,11 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
       zeroRareOnly,
       sortBy,
     });
-    return unownedOnly ? base.filter((r) => !owned.has(r.id)) : base;
-  }, [query, appliance, category, buffFamily, quality, zeroRareOnly, unownedOnly, sortBy, owned]);
+    return base.filter((recipe) => (!unownedOnly || !owned.has(recipe.id)) && (!itemId || recipeUsesItem(recipe, itemId)));
+  }, [query, appliance, category, buffFamily, quality, zeroRareOnly, unownedOnly, sortBy, owned, itemId]);
 
   const hasActiveCatalogFilter =
+    Boolean(itemId) ||
     query.trim().length > 0 ||
     appliance !== 'all' ||
     category !== 'all' ||
@@ -378,6 +395,7 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
 
   const resetCatalogFilters = () => {
     setQuery('');
+    setItemId(null);
     setAppliance('all');
     setCategory('all');
     setBuffFamily('all');
@@ -484,7 +502,7 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-border bg-bg-secondary shadow-2xl">
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('cookingWorkbench.title')} tabIndex={-1} className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-border bg-bg-secondary shadow-2xl">
         {saveFailed && (
           <p role="alert" className="border-b border-warning/30 bg-warning/10 px-6 py-2 text-sm text-warning">
             {t('common.workbenchSaveFailed')}
@@ -531,7 +549,7 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setTab(item.id)}
+                    onClick={() => { setDetailId(null); setTab(item.id); }}
                     className={clsx(
                       'inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-all',
                       active
@@ -570,6 +588,18 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
 
         {/* 主体滚动区 */}
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {detailRecipe ? <>
+            <HandbookBack key={detailRecipe.id} onBack={() => setDetailId(null)} />
+            <CookingHandbookDetail key={detailRecipe.id} recipe={detailRecipe} owned={owned} buff={<BuffBadge recipe={detailRecipe} />}
+              onToggleOwned={() => toggleOwned(detailRecipe.id)} onRecipe={setDetailId} onNeighbor={onJumpToNeighbor}
+              onIngredient={(id) => {
+                resetCatalogFilters();
+                setItemId(id);
+                setTab('catalog');
+                setDetailId(null);
+              }} />
+          </> : <>
+
           {/* ── Tab 1: 食谱与 Buff 速查 ── */}
           {tab === 'catalog' && (
             <div className="space-y-5">
@@ -833,16 +863,26 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
               </div>
 
               {/* 菜谱网格 */}
+              <div className="flex flex-wrap items-center gap-2">
+                <HandbookLayoutToggle value={layout} onChange={setLayout} />
+                {itemId && <button type="button" onClick={() => setItemId(null)} className={handbookControl}>
+                  {cookingItems[itemId]?.name} ×
+                </button>}
+              </div>
               {filteredRecipes.length > 0 ? (
-                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                  {filteredRecipes.map((recipe) => (
-                    <RecipeCard
-                      key={recipe.id}
-                      recipe={recipe}
-                      isOwned={owned.has(recipe.id)}
-                      onToggleOwned={toggleOwned}
-                    />
-                  ))}
+                <div className={layout === 'grid' ? handbookGrid : 'space-y-2'}>
+                  {filteredRecipes.map((recipe) => layout === 'grid' ? (
+                    <HandbookCard key={recipe.id} name={getRecipeName(recipe)} icon={recipe.name}
+                      badge={`${getCategoryLabel(recipe.category)} · ${getQualityLabel(recipe.quality)}`}
+                      subtitle={<>
+                        {cookingDetails[recipe.name]?.level ? t('handbook.cookingLevel', { level: cookingDetails[recipe.name].level }) + ' · ' : ''}
+                        {recipe.stamina !== null ? t('handbook.stamina', { value: recipe.stamina }) + ' · ' : ''}
+                        {t('handbook.price', { price: recipe.price })}<br /><BuffBadge recipe={recipe} />
+                      </>}
+                      onOpen={() => setDetailId(recipe.id)} mark={{ checked: owned.has(recipe.id),
+                        label: t('cookingWorkbench.markOwnedAria', { name: getRecipeName(recipe) }), onToggle: () => toggleOwned(recipe.id) }} />
+                  ) : <RecipeCard key={recipe.id} recipe={recipe} isOwned={owned.has(recipe.id)} onToggleOwned={toggleOwned}
+                    onOpen={() => setDetailId(recipe.id)} />)}
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-bg-primary py-12 text-center">
@@ -1063,6 +1103,7 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
                             recipe={recipe}
                             isOwned={owned.has(recipe.id)}
                             onToggleOwned={toggleOwned}
+                            onOpen={() => setDetailId(recipe.id)}
                           />
                         ))}
                       </div>
@@ -1109,6 +1150,7 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
                             recipe={recipe}
                             isOwned={owned.has(recipe.id)}
                             onToggleOwned={toggleOwned}
+                            onOpen={() => setDetailId(recipe.id)}
                             missingSlots={missingSlots}
                           />
                         ))}
@@ -1353,6 +1395,7 @@ export function CookingWorkbenchModal({ open, onClose }: CookingWorkbenchModalPr
               </div>
             </div>
           )}
+          </>}
         </div>
       </div>
     </div>,
