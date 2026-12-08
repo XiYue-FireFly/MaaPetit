@@ -953,13 +953,15 @@ function App() {
         const pending = peekUpdateCompleteInfo(), lastSeen = getLastSeenAppVersion();
         let changelog = '';
         if (isTauri() && (!pending?.releaseNote || lastSeen !== currentVersionNow)) {
-          try { changelog = await invoke<string>('read_local_file', { filename: `${useAppStore.getState().basePath}/CHANGELOG.md` }); } catch { /* notes are optional */ }
+          try { changelog = await invoke<string>('read_local_file', { filename: 'CHANGELOG.md' }); } catch { /* notes are optional */ }
         }
         const complete = resolveUpdateCompletion(currentVersionNow, lastSeen, pending, changelog, false);
         if (complete) {
           setJustUpdatedInfo(complete); setShowInstallConfirmModal(true);
           clearPendingUpdateInfo();
-        } else setLastSeenAppVersion(currentVersionNow);
+        } else if (currentVersionNow && !isDebugVersion(currentVersionNow)) {
+          setLastSeenAppVersion(currentVersionNow);
+        }
       }
 
       // 检查是否有待安装的更新（上次下载完成但未安装）

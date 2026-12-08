@@ -353,15 +353,21 @@ pub fn apply_full_update(extract_dir: String, target_dir: String) -> Result<(), 
         info!("apply_full_update success");
     }
     if let Ok(content) = std::fs::read_to_string(target_path.join("interface.json")) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&content) {
-            if let Some(version) = value.get("version").and_then(|v| v.as_str()) {
-                if let Err(error) = sync_windows_uninstall_version(target_path, version) {
-                    warn!("Unable to synchronize installer version: {error}");
-                }
+        if let Some(version) = installed_interface_version(&content) {
+            if let Err(error) = sync_windows_uninstall_version(target_path, &version) {
+                warn!("Unable to synchronize installer version: {error}");
             }
         }
     }
     Ok(())
+}
+
+fn installed_interface_version(content: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(content.trim_start_matches('\u{feff}'))
+        .ok()?
+        .get("version")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 fn uninstall_location_matches(location: &std::path::Path, target: &std::path::Path) -> bool {
@@ -424,6 +430,21 @@ pub(crate) fn sync_windows_uninstall_version(
 #[cfg(test)]
 mod installer_version_tests {
     use super::*;
+    #[test]
+    fn installed_version_accepts_utf8_bom_and_plain_json() {
+        for content in [
+            r#"{"version":"0.2.2"}"#,
+            "\u{feff}{\"version\":\"0.2.2\"}\r\n",
+        ] {
+            assert_eq!(
+                installed_interface_version(content).as_deref(),
+                Some("0.2.2")
+            );
+        }
+        for content in ["not-json", r#"{"version":null}"#, r#"{"version":123}"#] {
+            assert_eq!(installed_interface_version(content), None);
+        }
+    }
     #[test]
     fn registry_location_requires_the_same_existing_installation() {
         let base = std::env::temp_dir();

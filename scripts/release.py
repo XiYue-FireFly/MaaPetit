@@ -518,14 +518,18 @@ def build_installer(stage_dir: Path, version: str, output_exe: Path, *, makensis
         clean = Path(temp) / "runtime"
         files = installer_files(stage_dir)
         install_lines, uninstall_lines, directories = [], [], set()
+        previous_parent = None
         for source in files:
             rel = source.relative_to(stage_dir)
             destination = clean / rel
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
-            parent = str(rel.parent).replace("/", "\\")
-            install_lines.extend([f'SetOutPath "$INSTDIR\\{nsis_string(parent)}"',
-                                  f'File "/oname={nsis_string(rel.name)}" "{nsis_string(str(destination))}"'])
+            parent = "" if rel.parent == Path(".") else str(rel.parent).replace("/", "\\")
+            if parent != previous_parent:
+                output_path = "$INSTDIR" + ("\\" + nsis_string(parent) if parent else "")
+                install_lines.append(f'SetOutPath "{output_path}"')
+                previous_parent = parent
+            install_lines.append(f'File "/oname={nsis_string(rel.name)}" "{nsis_string(str(destination))}"')
             uninstall_lines.append(f'Delete "$INSTDIR\\{nsis_string(str(rel).replace(chr(47), chr(92)))}"')
             directories.update(p for p in rel.parents if p != Path("."))
         uninstall_lines.extend(f'RMDir "$INSTDIR\\{nsis_string(str(p).replace(chr(47), chr(92)))}"'

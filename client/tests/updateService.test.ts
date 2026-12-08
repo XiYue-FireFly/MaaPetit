@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 const state = vi.hoisted(() => ({ backendOS: 'windows', backendArch: 'x86_64' }));
 vi.mock('@/stores/appStore', () => ({ useAppStore: { getState: () => state } }));
 vi.mock('@/services/configService', () => ({ backupConfigBeforeUpdate: vi.fn() }));
@@ -22,6 +23,11 @@ describe('runtime package selection', () => {
   });
 });
 describe('post-upgrade release notes', () => {
+  it('keeps startup IPC paths relative and guards empty/debug version recording', () => {
+    const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+    expect(app).toMatch(/invoke<string>\('read_local_file', \{ filename: 'CHANGELOG\.md' \}\)/);
+    expect(app).toMatch(/else if \(currentVersionNow && !isDebugVersion\(currentVersionNow\)\)\s*\{\s*setLastSeenAppVersion\(currentVersionNow\)/);
+  });
   const changelog = '\uFEFF# Changes\r\n\r\n## [v0.2.2] - today\r\n### Added\r\n- **Silent** updates\r\n\r\n## [0.2.1]\r\n- old\r\n';
   it('extracts only the matching version with BOM, CRLF and v prefix support', () => {
     expect(extractChangelogForVersion(changelog, '0.2.2')).toBe('### Added\n- **Silent** updates');

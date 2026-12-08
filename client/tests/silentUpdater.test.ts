@@ -58,14 +58,40 @@ describe('indicator states and exclusive placement', () => {
     const ring = renderToStaticMarkup(createElement(TopBarUpdateIndicator, { placement: 'titlebar' }));
     expect(ring).toContain('stroke-dashoffset'); expect(ring).toContain('data-update-state="downloading"'); expect(ring).not.toContain('role="dialog"');
     fixture.state.downloadStatus = 'completed';
-    expect(renderToStaticMarkup(createElement(TopBarUpdateIndicator, { placement: 'titlebar' }))).toContain('arrow-down-to-line');
+    const ready = renderToStaticMarkup(createElement(TopBarUpdateIndicator, { placement: 'titlebar' }));
+    expect(ready).toContain('arrow-down-to-line');
+    expect(ready).toContain('w-7 h-7 mx-0.5');
+    expect(ready).toContain('focus-visible:outline-offset-[-2px]');
+    expect(ready).toContain('style="outline-offset:-2px"');
+    expect(ready).toContain('bg-accent/15 ring-1 ring-accent/30');
     expect(renderToStaticMarkup(createElement(TopBarUpdateIndicator, { placement: 'tabbar' }))).toBe('');
     fixture.desktop = false;
-    expect(renderToStaticMarkup(createElement(TopBarUpdateIndicator, { placement: 'tabbar' }))).toContain('data-testid="topbar-update"');
+    const fallback = renderToStaticMarkup(createElement(TopBarUpdateIndicator, { placement: 'tabbar' }));
+    expect(fallback).toContain('data-testid="topbar-update"'); expect(fallback).toContain('w-8 h-8');
     expect(updateIndicatorState('idle', 'idle')).toBe('hidden'); expect(updateIndicatorState('completed', 'installing')).toBe('applying');
   });
 });
 describe('background scheduler', () => {
+  it.each([15, 30, 60, 360])('focus/visibility wait for the configured %s-minute period; online may retry after 60s', async minutes => {
+    vi.useFakeTimers(); const start = 1_000_000; vi.setSystemTime(start);
+    const target = Object.assign(new EventTarget(), { setInterval, clearInterval }) as unknown as Window;
+    const visibility = Object.assign(new EventTarget(), { visibilityState: 'visible' }) as unknown as Document;
+    const check = vi.fn(async () => {}), stop = scheduleAutoUpdateChecks(check, minutes, target, visibility);
+    await vi.advanceTimersByTimeAsync(0); expect(check).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(start + 60_000);
+    target.dispatchEvent(new Event('focus')); visibility.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0); expect(check).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(start + minutes * 60_000 - 1); target.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(0); expect(check).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(start + minutes * 60_000); visibility.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0); expect(check).toHaveBeenCalledTimes(2);
+    target.dispatchEvent(new Event('online')); expect(check).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(start + minutes * 60_000 + 60_000); target.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0); expect(check).toHaveBeenCalledTimes(3);
+    stop(); vi.setSystemTime(start + minutes * 120_000);
+    target.dispatchEvent(new Event('focus')); target.dispatchEvent(new Event('online')); visibility.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0); expect(check).toHaveBeenCalledTimes(3);
+  });
   it('keeps periodic background checks active when the app is in the tray', async () => {
     vi.useFakeTimers(); vi.setSystemTime(1_000_000);
     const target = Object.assign(new EventTarget(), { setInterval, clearInterval }) as unknown as Window;

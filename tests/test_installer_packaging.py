@@ -20,7 +20,7 @@ class InstallerPackagingTests(unittest.TestCase):
         stage = root / "stage"
         stage.mkdir()
         for name, content in {"MaaPetit.exe": b"MZ-runtime", "interface.json": b'{"version":"0.2.2"}',
-                              "python/python.exe": b"runtime", "python/__pycache__/bad.pyc": b"bad",
+                              "python/python.exe": b"runtime", "python/module.py": b"pass", "python/__pycache__/bad.pyc": b"bad",
                               "debug/old.log": b"bad", "cache/image.png": b"bad", "config/user.json": b"bad",
                               "logs/old.log": b"bad", "client.pdb": b"bad"}.items():
             path = stage / name
@@ -54,6 +54,14 @@ class InstallerPackagingTests(unittest.TestCase):
                 install = Path(definitions["INSTALL_FILES"]).read_text(encoding="utf-8-sig")
                 uninstall = Path(definitions["UNINSTALL_FILES"]).read_text(encoding="utf-8-sig")
                 self.assertIn('File "/oname=MaaPetit.exe"', install)
+                self.assertNotIn('$INSTDIR\\.', install)
+                self.assertTrue(install.startswith('SetOutPath "$INSTDIR"\nFile '))
+                root_block = install.split('SetOutPath "$INSTDIR\\python"')[0]
+                self.assertIn('File "/oname=MaaPetit.exe"', root_block)
+                self.assertIn('File "/oname=interface.json"', root_block)
+                self.assertEqual(install.count('SetOutPath "$INSTDIR"'), 1)
+                self.assertEqual(install.count('SetOutPath "$INSTDIR\\python"'), 1)
+                self.assertEqual(install.count('SetOutPath '), 2)
                 self.assertIn('Delete "$INSTDIR\\python\\python.exe"', uninstall)
                 self.assertIn('RMDir "$INSTDIR\\python"', uninstall)
                 self.assertNotIn('RMDir /r', uninstall)

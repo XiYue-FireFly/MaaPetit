@@ -29,7 +29,8 @@ export function TopBarUpdateIndicator({ placement }: { placement: 'titlebar' | '
     + (state === 'downloading' && (progress?.speed ?? 0) > 0 ? ` · ${((progress?.speed ?? 0) / 1024 / 1024).toFixed(1)} MiB/s` : '');
   return <>
     <button ref={anchor} type="button" data-testid="topbar-update" data-update-state={state}
-      className="w-8 h-8 shrink-0 flex items-center justify-center rounded-full text-accent hover:bg-accent/10 transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+      className={`${placement === 'titlebar' ? 'w-7 h-7 mx-0.5' : 'w-8 h-8'} shrink-0 flex items-center justify-center rounded-full text-accent hover:bg-accent/10 transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-[-2px] disabled:opacity-60 ${state === 'ready' ? 'bg-accent/15 ring-1 ring-accent/30' : ''}`}
+      style={{ outlineOffset: -2 }}
       disabled={state === 'applying'} title={label} aria-label={label} aria-expanded={open}
       onClick={() => {
         if (state === 'ready' || install === 'failed') { setOpen(false); void applyUpdateAndRestart(); }

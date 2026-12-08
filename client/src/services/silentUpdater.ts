@@ -88,19 +88,23 @@ export async function applyUpdateAndRestart(): Promise<void> {
   } finally { applying = false; }
 }
 
-/** No automatic installation. Wake events share a minimum one-minute cooldown. */
+/** Focus/visibility respect the configured period; reconnect may retry after one minute. */
 export function scheduleAutoUpdateChecks(check: () => Promise<void>, minutes: number,
   target: Window = window, visibility: Document = document, clock = () => Date.now()): () => void {
   let last = Number.NEGATIVE_INFINITY, pending = false, disposed = false;
+  const intervalMs = normalizeAutoUpdateInterval(minutes) * 60_000;
   const run = async () => {
     if (disposed || pending || clock() - last < 60_000) return;
     pending = true; last = clock();
     try { await check(); } catch { /* a later wake can retry */ } finally { pending = false; }
   };
-  const timer = target.setInterval(() => { void run(); }, normalizeAutoUpdateInterval(minutes) * 60_000);
-  const wake = () => { if (visibility.visibilityState !== 'hidden') void run(); };
-  target.addEventListener('focus', wake); target.addEventListener('online', wake);
+  const timer = target.setInterval(() => { void run(); }, intervalMs);
+  const wake = () => {
+    if (visibility.visibilityState !== 'hidden' && clock() - last >= intervalMs) void run();
+  };
+  const reconnect = () => { void run(); };
+  target.addEventListener('focus', wake); target.addEventListener('online', reconnect);
   visibility.addEventListener('visibilitychange', wake); void run();
   return () => { disposed = true; target.clearInterval(timer); target.removeEventListener('focus', wake);
-    target.removeEventListener('online', wake); visibility.removeEventListener('visibilitychange', wake); };
+    target.removeEventListener('online', reconnect); visibility.removeEventListener('visibilitychange', wake); };
 }
