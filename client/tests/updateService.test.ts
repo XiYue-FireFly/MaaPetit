@@ -26,9 +26,40 @@ describe('post-upgrade release notes', () => {
   it('keeps startup IPC paths relative and guards empty/debug version recording', () => {
     const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
     expect(app).toMatch(/invoke<string>\('read_local_file', \{ filename: 'CHANGELOG\.md' \}\)/);
+    expect(app).toMatch(/if \(!autoStart && currentVersionNow && !isDebugVersion\(currentVersionNow\)\)\s*\{\s*const pending = peekUpdateCompleteInfo/);
     expect(app).toMatch(/else if \(currentVersionNow && !isDebugVersion\(currentVersionNow\)\)\s*\{\s*setLastSeenAppVersion\(currentVersionNow\)/);
   });
   const changelog = '\uFEFF# Changes\r\n\r\n## [v0.2.2] - today\r\n### Added\r\n- **Silent** updates\r\n\r\n## [0.2.1]\r\n- old\r\n';
+  it.each(['DEBUG_VERSION', '0.3.0-ci.123', ''])('rejects current version %j with or without pending notes and preserves the stable upgrade cursor', version => {
+    setLastSeenAppVersion('0.2.1');
+    for (const pending of [null, info, { ...info, newVersion: version }, { ...info, requireVersionCheck: true }]) {
+      if (pending) saveUpdateCompleteInfo(pending); else clearUpdateCompleteInfo();
+      const complete = resolveUpdateCompletion(version, getLastSeenAppVersion(), peekUpdateCompleteInfo(), changelog, false);
+      expect(complete).toBeNull();
+      if (complete) setLastSeenAppVersion(complete.newVersion);
+      expect(getLastSeenAppVersion()).toBe('0.2.1');
+      expect(peekUpdateCompleteInfo()).toEqual(pending);
+    }
+    clearUpdateCompleteInfo();
+    const stable = resolveUpdateCompletion('0.2.2', getLastSeenAppVersion(), null, changelog, false);
+    expect(stable).toMatchObject({ previousVersion: '0.2.1', newVersion: '0.2.2', releaseNote: '### Added\n- **Silent** updates' });
+    setLastSeenAppVersion(stable!.newVersion);
+    expect(getLastSeenAppVersion()).toBe('0.2.2');
+  });
+  it.each(['DEBUG_VERSION', '0.3.0-ci.123', ''])('refuses direct storage writes of %j from any caller', version => {
+    setLastSeenAppVersion('0.2.1');
+    setLastSeenAppVersion(version);
+    expect(getLastSeenAppVersion()).toBe('0.2.1');
+  });
+  it('keeps first install silent after a debug launch and preserves unattended upgrade notes', () => {
+    setLastSeenAppVersion('DEBUG_VERSION');
+    expect(getLastSeenAppVersion()).toBeNull();
+    expect(resolveUpdateCompletion('0.2.2', getLastSeenAppVersion(), null, changelog, false)).toBeNull();
+    setLastSeenAppVersion('0.2.1'); saveUpdateCompleteInfo(info);
+    expect(resolveUpdateCompletion('0.2.2', getLastSeenAppVersion(), peekUpdateCompleteInfo(), changelog, true)).toBeNull();
+    expect(getLastSeenAppVersion()).toBe('0.2.1'); expect(peekUpdateCompleteInfo()).toEqual(info);
+    expect(resolveUpdateCompletion('0.2.2', getLastSeenAppVersion(), peekUpdateCompleteInfo(), changelog, false)?.releaseNote).toContain('Silent');
+  });
   it('extracts only the matching version with BOM, CRLF and v prefix support', () => {
     expect(extractChangelogForVersion(changelog, '0.2.2')).toBe('### Added\n- **Silent** updates');
     expect(extractChangelogForVersion(changelog, 'v0.2.1')).toBe('- old');

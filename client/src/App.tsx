@@ -949,7 +949,7 @@ function App() {
       // Interactive startup alone consumes update notes. Unattended startup preserves them.
       const autoStart = useAppStore.getState().isAutoStartMode;
       const currentVersionNow = result.interface.version || '';
-      if (!autoStart) {
+      if (!autoStart && currentVersionNow && !isDebugVersion(currentVersionNow)) {
         const pending = peekUpdateCompleteInfo(), lastSeen = getLastSeenAppVersion();
         let changelog = '';
         if (isTauri() && (!pending?.releaseNote || lastSeen !== currentVersionNow)) {

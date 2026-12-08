@@ -1393,6 +1393,7 @@ export function getLastSeenAppVersion(): string | null {
   try { return localStorage.getItem('mxu-last-seen-version'); } catch { return null; }
 }
 export function setLastSeenAppVersion(version: string): void {
+  if (!version || isDebugVersion(version)) return;
   try { localStorage.setItem('mxu-last-seen-version', version); } catch { /* storage may be disabled */ }
 }
 export function extractChangelogForVersion(markdown: string, version: string): string {
@@ -1406,7 +1407,7 @@ export function extractChangelogForVersion(markdown: string, version: string): s
 }
 export function resolveUpdateCompletion(currentVersion: string, lastSeenVersion: string | null,
   pending: UpdateCompleteInfo | null, changelog: string, autoStart: boolean): UpdateCompleteInfo | null {
-  if (autoStart) return null;
+  if (autoStart || !currentVersion || isDebugVersion(currentVersion)) return null;
   if (pending && (!pending.requireVersionCheck || compareVersions(currentVersion, pending.newVersion) === 0)) {
     return { ...pending, releaseNote: pending.releaseNote || extractChangelogForVersion(changelog, currentVersion) };
   }
