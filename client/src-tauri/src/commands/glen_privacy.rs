@@ -3,7 +3,7 @@
 //! reference counted for multiple instances. OCR of the private panel is local
 //! to Python and never enters native recognition details/notifications.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Mutex, OnceLock},
 };
 
@@ -11,7 +11,23 @@ use std::{
 struct PrivacyState {
     leases: usize,
     desired_draw: bool,
-    quarantined: bool,
+    quarantined_instances: HashSet<String>,
+}
+impl PrivacyState {
+    fn can_restore(&self) -> bool {
+        self.leases == 0 && self.quarantined_instances.is_empty()
+    }
+    fn release(&mut self, instance: Option<&str>, safe: bool) {
+        self.leases = self.leases.saturating_sub(1);
+        if !safe {
+            if let Some(instance) = instance {
+                self.quarantined_instances.insert(instance.to_owned());
+            }
+        }
+    }
+    fn confirmed_safe(&mut self, instance: &str) {
+        self.quarantined_instances.remove(instance);
+    }
 }
 fn state() -> &'static Mutex<PrivacyState> {
     static S: OnceLock<Mutex<PrivacyState>> = OnceLock::new();
@@ -19,6 +35,7 @@ fn state() -> &'static Mutex<PrivacyState> {
 }
 pub struct GlenPrivacyLease {
     safe: bool,
+    instance: Option<String>,
 }
 pub fn pipeline_override(entry: &str, input: &str) -> Result<String, String> {
     if entry != "MaaPetit_GlenShopPublish" {
@@ -57,13 +74,17 @@ impl GlenPrivacyLease {
         maa_framework::set_save_draw(false)
             .map_err(|_| "Cannot suppress native recognition images")?;
         if maa_framework::set_save_on_error(false).is_err() {
-            let _ = maa_framework::set_save_draw(s.desired_draw);
+            let _ = maa_framework::set_save_draw(s.desired_draw && s.can_restore());
             return Err("Cannot suppress native error screenshots".into());
         }
         s.leases += 1;
-        Ok(Self { safe: true })
+        Ok(Self {
+            safe: true,
+            instance: None,
+        })
     }
-    pub fn track(self, instance: &str, id: i64) {
+    pub fn track(mut self, instance: &str, id: i64) {
+        self.instance = Some(instance.to_owned());
         tasks()
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -73,11 +94,8 @@ impl GlenPrivacyLease {
 impl Drop for GlenPrivacyLease {
     fn drop(&mut self) {
         let mut s = state().lock().unwrap_or_else(|e| e.into_inner());
-        s.leases = s.leases.saturating_sub(1);
-        if !self.safe {
-            s.quarantined = true;
-        }
-        if s.leases == 0 && !s.quarantined {
+        s.release(self.instance.as_deref(), self.safe);
+        if s.can_restore() {
             let _ = maa_framework::set_save_draw(s.desired_draw);
             let _ = maa_framework::set_save_on_error(true);
         }
@@ -123,7 +141,7 @@ pub fn register(
                         state()
                             .lock()
                             .unwrap_or_else(|e| e.into_inner())
-                            .quarantined = false;
+                            .confirmed_safe(&instance);
                     }
                     true
                 },
@@ -136,13 +154,49 @@ pub fn set_desired_draw(enabled: bool) -> Result<(), String> {
         .lock()
         .map_err(|_| "Native privacy state unavailable")?;
     s.desired_draw = enabled;
-    maa_framework::set_save_draw(enabled && s.leases == 0 && !s.quarantined)
+    maa_framework::set_save_draw(enabled && s.can_restore())
         .map_err(|_| "Cannot update recognition image setting".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn glen_privacy_quarantine_is_scoped_to_the_confirmed_instance() {
+        let mut s = PrivacyState::default();
+        s.leases = 1;
+        s.release(Some("A"), false); // cancellation with the sensitive panel open
+        assert!(!s.can_restore());
+        s.leases += 1;
+        s.confirmed_safe("B");
+        s.release(Some("B"), true);
+        assert!(!s.can_restore(), "B's HUD cannot clear A's quarantine");
+        s.leases += 2;
+        s.release(Some("C"), false); // a second failed/aborted instance
+        s.confirmed_safe("A");
+        s.release(Some("A"), true);
+        assert!(!s.can_restore(), "C still needs its own confirmation");
+        assert_eq!(s.quarantined_instances, HashSet::from(["C".into()]));
+        s.leases += 1;
+        s.confirmed_safe("C");
+        assert!(!s.can_restore(), "active leases still suppress capture");
+        s.release(Some("C"), true);
+        assert!(s.can_restore());
+    }
+    #[test]
+    fn glen_privacy_failure_after_confirmation_requarantines_only_that_instance() {
+        let mut s = PrivacyState::default();
+        s.leases = 2;
+        s.release(Some("A"), false);
+        s.confirmed_safe("A");
+        s.release(Some("A"), false); // re-entered sensitive state, then exception
+        s.confirmed_safe("B");
+        assert!(!s.can_restore());
+        s.leases = 1;
+        s.confirmed_safe("A");
+        s.release(Some("A"), true);
+        assert!(s.can_restore());
+    }
     #[test]
     fn glen_privacy_override_is_limited_and_preserves_selected_options() {
         assert_eq!(pipeline_override("Other", "{}").unwrap(), "{}");
@@ -163,7 +217,11 @@ mod tests {
             true
         );
         assert!(pipeline_override("MaaPetit_GlenShopPublish", "[]").is_err());
-        assert!(pipeline_override("MaaPetit_GlenShopPublish", r#"{"MaaPetit_GlenShopPublish":1}"#).is_err());
+        assert!(pipeline_override(
+            "MaaPetit_GlenShopPublish",
+            r#"{"MaaPetit_GlenShopPublish":1}"#
+        )
+        .is_err());
     }
 
     #[cfg(windows)]
@@ -268,10 +326,40 @@ mod tests {
             images(&root.join("debug/on_error")) > 0,
             "control capture after lease drop must prove native restoration"
         );
+        let before_quarantine = images(&root.join("debug/on_error"));
+        let mut a = GlenPrivacyLease::acquire().unwrap();
+        a.instance = Some("synthetic-A".into());
+        a.safe = false;
+        drop(a); // cancelled without confirmation that the panel closed
+        let b = GlenPrivacyLease::acquire().unwrap();
+        state().lock().unwrap().confirmed_safe("synthetic-B");
+        drop(b);
+        assert!(!tasker
+            .post_task("SyntheticFail", "{}")
+            .unwrap()
+            .wait()
+            .succeeded());
+        assert_eq!(
+            images(&root.join("debug/on_error")),
+            before_quarantine,
+            "B finishing safely must not re-enable native capture for A"
+        );
+        let a = GlenPrivacyLease::acquire().unwrap();
+        state().lock().unwrap().confirmed_safe("synthetic-A");
+        drop(a);
+        assert!(!tasker
+            .post_task("SyntheticFail", "{}")
+            .unwrap()
+            .wait()
+            .succeeded());
+        assert!(
+            images(&root.join("debug/on_error")) > before_quarantine,
+            "A's own later safe confirmation restores native capture"
+        );
         drop(tasker);
         drop(controller);
         drop(resource);
-        println!("Real locked MaaFramework: error image absent under privacy lease and present after restoration (synthetic controller only)");
+        println!("Real locked MaaFramework: capture suppressed under lease and A quarantine despite B confirmation; restored only after A confirmation (synthetic controller only)");
         // Native logger may retain its log handle until exit. Test-only output
         // is under a unique temporary directory, never real game/config data.
         let _ = std::fs::remove_dir_all(root);

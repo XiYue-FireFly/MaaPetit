@@ -79,7 +79,9 @@ export function buildAutoPublishDrafts(
     if (!postedCrops.has(key) && !uncertainCrops.has(key)) pendingCrops.push({ item, review: 'lowConfidence' });
   }
   for (const [key, item] of uncertainCrops) {
-    if (!postedCrops.has(key)) pendingCrops.push({ item, review: 'uncertain' });
+    // A reset crossed in flight leaves window ownership uncertain even when
+    // the response returned a usable management credential.
+    if (!postedCrops.has(key) || item.reason === 'window_rollover') pendingCrops.push({ item, review: 'uncertain' });
   }
   const vegetables = pendingCrops.map(({ item, review }) => {
     const name = (item.cropName ?? item.candidate ?? item.rawText ?? '').trim();
@@ -99,6 +101,7 @@ export function buildAutoPublishDrafts(
   const shop = report.shop;
   const postedNames = new Set(publishedForDraft(shop, identity).map(item => item.itemName?.trim()));
   const uncertainNames = new Set(shop.uncertainItems.map(observationName));
+  const rolloverNames = new Set(shop.uncertainItems.filter(item => item.reason === 'window_rollover').map(observationName));
   const names = new Set<string>();
   const shopNames = [...new Set(shop.itemNames.map(name => name.trim()).filter(Boolean))];
   const additionalNames = [...new Set(shop.items.map(observationName))].filter(name => !shopNames.includes(name));
@@ -117,7 +120,7 @@ export function buildAutoPublishDrafts(
     else names.add(name);
   }
   const reviewNotes = [
-    ...[...uncertainNames].filter(name => !postedNames.has(name)).map(name => limitNote(note('uncertain', name))),
+    ...[...uncertainNames].filter(name => !postedNames.has(name) || rolloverNames.has(name)).map(name => limitNote(note('uncertain', name))),
     ...shop.lowConfidenceItems
       .filter(item => !postedNames.has(observationName(item)) && !uncertainNames.has(observationName(item)))
       .map(item => limitNote(note('lowConfidence', (item.rawText ?? observationName(item)).trim()))),

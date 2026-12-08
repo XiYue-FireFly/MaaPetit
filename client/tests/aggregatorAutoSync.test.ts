@@ -72,6 +72,25 @@ function deferred<T>() {
 }
 
 describe('automatic report consumption', () => {
+  it.each([6, 12, 20])('FQ9-F03 rollover at %s preserves current credentials and an explicit review reminder', async hour => {
+    const clock = Date.parse(`2026-12-09T${String(hour).padStart(2, '0')}:00:01+08:00`);
+    const dto = report({ mode: 'auto_publish' });
+    const channel = hour === 6 ? dto.shop : dto.vegetablePrice;
+    channel.status = 'partial';
+    channel.windowKey = hour === 6 ? '2026-12-09' : `2026-12-09#${hour}`;
+    const item = hour === 6 ? { itemName: '旋律音响桌' } : { cropName: '小麦', price: 18 };
+    channel.items.push(observation({ ...item, reason: 'publication_uncertain' }));
+    channel.uncertainItems.push(observation({ ...item, reason: 'window_rollover' }));
+    channel.published.push(published('rollover', { ...item, starCode: identity.starCode }));
+    if (hour === 6) channel.itemNames.push('旋律音响桌');
+    const sync = await setup(dto, { clock });
+    await sync.sync();
+    expect(service.getAggregatorOwnerTokens(hour === 6 ? 'shop_items' : 'vegetable_prices', clock).rollover).toBe('fixture-token-rollover');
+    const draft = loadPublishDraft(hour === 6 ? 'shop' : 'vegetable_price');
+    if (hour === 6) expect(draft).toMatchObject({ names: '', auto: { reviewNotes: [expect.stringContaining('请先核对是否已发布')] } });
+    else expect(draft).toMatchObject({ vegetables: [{ cropName: '小麦', price: '', note: expect.stringContaining('请先核对是否已发布') }] });
+    expect(sync.ack).toHaveBeenCalledExactlyOnceWith(dto.reportId);
+  });
   it('integration distinguishes historical, pending and confirmed-unsent outcomes without guessing', async () => {
     const dto = report({ mode: 'auto_publish' });
     dto.vegetablePrice.status = 'partial';

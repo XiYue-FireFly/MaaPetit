@@ -165,21 +165,38 @@ class Publisher:
         self.http = build_opener(ProxyHandler({}), NoRedirect())
         self.state_path = self.root / 'config/aggregator_publish_state.json'
         self.report_path = self.root / 'config/aggregator_auto_report.json'
+        # A response is durably staged here before replacing the UI snapshot.
+        # This is a private report journal, never the token-free dedup ledger.
+        self.recovery_path = self.root / 'config/aggregator_auto_report_recovery.json'
 
     def _state(self):
         state = _read(self.state_path, RESPONSE_LIMIT)
         if state is None:
-            return dict(schema_version=1, client_token=str(uuid4()), entries={})
+            return dict(schema_version=1, client_token=str(uuid4()), entries={}, reservations={})
         try:
-            if set(state) != {'schema_version','client_token','entries'}:
+            if set(state) not in ({'schema_version','client_token','entries'},
+                                  {'schema_version','client_token','entries','reservations'}):
                 raise ValueError()
+            state.setdefault('reservations', {})
             UUID(state['client_token'])
             if len(state['client_token']) > 512 or not isinstance(state['entries'], dict):
                 raise ValueError()
             for entry in state['entries'].values():
                 if not isinstance(entry, dict) or entry.get('state') not in {'pending','uncertain','published'}:
                     raise ValueError()
-                if set(entry) != {'state','channel','window_key'}:
+                if (not {'state','channel','window_key'} <= set(entry)
+                        or set(entry) - {'state','channel','window_key','reservation_id','reason'}
+                        or 'reason' in entry and entry['reason'] != 'window_rollover'):
+                    raise ValueError()
+                if (entry['channel'] not in {'shop','vegetable_price'}
+                        or not isinstance(entry['window_key'],str) or not 1 <= len(entry['window_key']) <= 64):
+                    raise ValueError()
+                if 'reservation_id' in entry and entry['reservation_id'] not in state['reservations']:
+                    raise ValueError()
+            for key, reservation in state['reservations'].items():
+                UUID(key)
+                if (set(reservation) != {'reserved_bytes'} or type(reservation['reserved_bytes']) is not int
+                        or not 0 < reservation['reserved_bytes'] <= REPORT_LIMIT):
                     raise ValueError()
         except (ValueError, KeyError, TypeError, AttributeError):
             raise PublishError('Publishing ledger invalid; automatic writes blocked') from None
@@ -191,14 +208,109 @@ class Publisher:
         canonical = json.dumps([ident['star_code'],channel,window,content],ensure_ascii=False,sort_keys=True)
         return hashlib.sha256(canonical.encode()).hexdigest()
 
-    def _write_report(self, report, keys):
+    def _prior(self, state, ident, channel, window, item, reservation_id=None):
+        prior = state['entries'].get(self._item_key(ident,channel,window,item))
+        if prior:
+            return prior
+        # A request issued in the previous window can still be in flight. A
+        # second process must not resend it before the first response arrives.
+        pending_windows = {e['window_key'] for e in state['entries'].values()
+                           if e['channel']==channel and e['state']=='pending'
+                           and (reservation_id is None or e.get('reservation_id') != reservation_id)}
+        for previous in pending_windows:
+            prior = state['entries'].get(self._item_key(ident,channel,previous,item))
+            if prior and prior['state']=='pending':
+                return dict(prior,reason='window_rollover')
+        return None
+
+    @staticmethod
+    def _size(value):
+        text = json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + '\n'
+        # file_io.write_json uses text-mode newline translation on Windows.
+        return len(text.replace('\n', os.linesep).encode('utf-8'))
+
+    def _reserved(self, state, excluding=None):
+        total = sum(r['reserved_bytes'] for key, r in state['reservations'].items() if key != excluding)
+        # Pre-patch pending entries have no explicit allocation. Never silently
+        # assume a possibly running legacy writer needs zero response space.
+        total += sum(4096 for e in state['entries'].values() if e['state']=='pending' and 'reservation_id' not in e)
+        return total
+
+    def _reservation_bytes(self, report, plans):
+        future = deepcopy(report)
+        for channel in (future['shop'], future['vegetable_price']):
+            channel['published'] = []
+            channel['status'] = 'skipped_duplicate'
+            channel['error'] = 'Publication crossed a reset; check whether items were published'
+        for index, (name, item, _) in enumerate(plans):
+            channel = future[name]
+            fields = dict(item_name=item) if name=='shop' else {k:item[k] for k in ('crop_name','price')}
+            channel['published'].append(dict(id=f'{index:064d}', owner_token='\0'*512,
+                                              star_code=report['identity']['star_code'], **fields))
+            channel['uncertain_items'].append(dict(reason='publication_uncertain', **fields))
+        # Reserve the complete producer fragment, not only credential deltas:
+        # another writer can replace its drafts while this request is in flight.
+        # NUL is the worst legal JSON escaping (6 bytes per token character).
+        return self._size(future)
+
+    def _store_report(self, report, keys, reservation_id=None):
         old = _read(self.report_path, REPORT_LIMIT)
         result = merge_report(old, report, keys)
-        encoded = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + '\n'
-        if len(encoded.encode('utf-8')) > REPORT_LIMIT:
+        for name in ('shop','vegetable_price'):
+            channel = result[name]
+            if channel['status']=='failed' and channel['published']:
+                channel['status']='partial'
+        if self._size(result) + self._reserved(self._state(), reservation_id) > REPORT_LIMIT:
             raise PublishError('Automatic report capacity reached; consume existing report first')
         write_json(self.report_path, result)
         return result
+
+    def _release_reservation(self, state, reservation_id):
+        state['reservations'].pop(reservation_id, None)
+        for entry in state['entries'].values():
+            if entry.get('reservation_id') == reservation_id:
+                entry.pop('reservation_id')
+                if entry['state']=='pending': entry['state']='uncertain'
+
+    def _recover(self):
+        journal = _read(self.recovery_path, REPORT_LIMIT)
+        if journal is None:
+            return
+        try:
+            report, keys, updates, reservation_id = (journal[k] for k in ('report','windows','updates','reservation_id'))
+            UUID(reservation_id)
+            if not isinstance(updates, dict) or not isinstance(report, dict) or set(keys) != {'shop','vegetable_price'}:
+                raise ValueError()
+            state = self._state()
+            self._store_report(report, keys, reservation_id)
+            for key, value in updates.items():
+                if value is None: state['entries'].pop(key, None)
+                else: state['entries'][key] = value
+            self._release_reservation(state, reservation_id)
+            write_json(self.state_path, state)
+            self.recovery_path.unlink()
+        except (KeyError, TypeError, ValueError):
+            raise PublishError('Automatic report recovery data invalid; manual review required') from None
+
+    def _write_report(self, report, keys, reservation_id=None):
+        self._recover()
+        return self._store_report(report, keys, reservation_id)
+
+    def _persist_response(self, report, keys, updates, reservation_id):
+        # Caller holds the shared lock. On a failed snapshot replacement the
+        # old report is intact and the new credentials remain in this journal.
+        self._recover()
+        journal = dict(schema_version=1, report=report, windows=keys, updates=updates, reservation_id=reservation_id)
+        if self._size(journal) > REPORT_LIMIT:
+            raise PublishError('Automatic response recovery capacity reached')
+        write_json(self.recovery_path, journal)
+        self._store_report(report, keys, reservation_id)
+        state = self._state()
+        for key, value in updates.items():
+            if value is None: state['entries'].pop(key, None)
+            else: state['entries'][key] = value
+        write_json(self.state_path, state)
+        self.recovery_path.unlink()
 
     def save_report(self, report, now=None):
         try:
@@ -242,7 +354,7 @@ class Publisher:
             raise PostError('Unconfirmed upstream records')
         records, ids, invalid = [], set(), len(value) != len(items)
         remaining = list(items)
-        for row in value:
+        for row in value[:len(items)]:
             if not isinstance(row, dict):
                 invalid = True
                 continue
@@ -278,8 +390,9 @@ class Publisher:
         ident = identity(**ident)
         if scope not in {'all','vegetable_only','shop_only'} or mode not in {'auto_publish','draft_only'}:
             raise PublishError('Invalid collector options')
-        keys = windows(now)
-        report = dict(schema_version=1, updated_at=(now or datetime.now(CST)).astimezone(CST).isoformat(),
+        clock = lambda: now or datetime.now(CST)
+        keys = windows(clock())
+        report = dict(schema_version=1, updated_at=clock().astimezone(CST).isoformat(),
                       report_id=str(uuid4()), consumed_by_ui_report_id=None, mode=mode, identity=ident,
                       vegetable_price=_channel(keys['vegetable_price']), shop=_channel(keys['shop'], True))
         if scope != 'shop_only' and crops is not None:
@@ -290,114 +403,150 @@ class Publisher:
             report['shop'].update(item_names=names, low_confidence_items=low, status='draft')
             if len(names) > 50:
                 report['shop']['error'] = 'Only first 50 items submitted; remainder retained for review'
-        # Validate existing ledger/report before *any* network operation.
+        reservation_id = str(uuid4())
+        plans = []
+
+        def observation(name, item):
+            return next(o for o in report[name]['items'] if o.get('item_name')==item) if name=='shop' else item
+
+        def uncertain(name, item, reason):
+            fields = dict(item_name=item) if name=='shop' else {k:item[k] for k in ('crop_name','price')}
+            record = dict(reason=reason, **fields)
+            if record not in report[name]['uncertain_items']:
+                report[name]['uncertain_items'].append(record)
+            observation(name, item)['reason'] = 'publication_uncertain'
+
+        def entry(name, window, outcome, reason=None):
+            value = dict(state=outcome, channel=name, window_key=window, reservation_id=reservation_id)
+            if reason: value['reason'] = reason
+            return value
+
         try:
             with auto_report_lock(self.root):
+                self._recover()
                 state = self._state()
                 for name in ('vegetable_price','shop'):
                     channel = report[name]
-                    values = channel.get('items',channel.get('item_names',[]))
-                    observations = ([dict(item_name=item) for item in values] if name == 'shop' else values)
-                    for index,(item,observation) in enumerate(zip(values,observations)):
-                        prior = state['entries'].get(self._item_key(ident,name,keys[name],item))
-                        observation['reason'] = ('already_published' if prior and prior['state']=='published' else
-                            'publication_uncertain' if prior else 'not_published' if mode=='draft_only' or name=='shop' and index>=50
-                            else 'publication_pending')
-                        if prior and prior['state'] != 'published':
-                            channel['uncertain_items'].append(dict(item_name=item,reason='pending_or_uncertain') if name=='shop'
-                                else dict(crop_name=item['crop_name'],price=item['price'],reason='pending_or_uncertain'))
-                    if name == 'shop': channel['items'] = observations
-                self._write_report(report, keys)
-                write_json(self.state_path, state)
-            for name in ('vegetable_price', 'shop'):
-                channel = report[name]
-                if channel['status'] == 'skipped' or mode == 'draft_only':
-                    continue
-                values = channel.get('item_names',[]) if name=='shop' else channel['items']
-                publish_values = values[:50] if name == 'shop' else values
-                pending, reserved, duplicates = [], [], 0
-                with auto_report_lock(self.root):
-                    state = self._state()
-                    for item in publish_values:
-                        key = self._item_key(ident,name,keys[name],item)
-                        prior = state['entries'].get(key)
+                    values = channel['item_names'] if name=='shop' else channel['items']
+                    if name=='shop': channel['items'] = [dict(item_name=item) for item in values]
+                    for index, item in enumerate(values):
+                        key = self._item_key(ident, name, keys[name], item)
+                        prior = self._prior(state,ident,name,keys[name],item)
+                        obs = observation(name, item)
                         if prior:
-                            if prior['state'] == 'published':
-                                duplicates += 1
-                            else:
-                                uncertain = (dict(item_name=item, reason='pending_or_uncertain') if name == 'shop'
-                                    else dict(crop_name=item['crop_name'],price=item['price'],reason='pending_or_uncertain'))
-                                if uncertain not in channel['uncertain_items']: channel['uncertain_items'].append(uncertain)
+                            obs['reason'] = 'already_published' if prior['state']=='published' else 'publication_uncertain'
+                            if prior['state']!='published': uncertain(name, item, prior.get('reason','pending_or_uncertain'))
+                        elif mode=='draft_only' or name=='shop' and index>=50:
+                            obs['reason'] = 'not_published'
                         else:
-                            pending.append(item); reserved.append(key)
-                            state['entries'][key] = dict(state='pending', channel=name, window_key=keys[name])
-                    write_json(self.state_path, state)
-                    client_token = state['client_token']
-                batches = [pending] if name == 'shop' and pending else [[item] for item in pending]
-                offset, failed = 0, False
+                            obs['reason'] = 'publication_pending'
+                            plans.append((name,item,key))
+                candidate = merge_report(_read(self.report_path, REPORT_LIMIT), report, keys)
+                reserve = self._reservation_bytes(candidate, plans) if plans else 0
+                if self._size(candidate) + self._reserved(state) + reserve > REPORT_LIMIT:
+                    raise PublishError('Automatic report capacity reached; consume existing report first')
+                # Allocation and every pending marker are durable before the
+                # lock is released. Capacity refusal changes neither file.
+                if plans:
+                    state['reservations'][reservation_id] = dict(reserved_bytes=reserve)
+                    for name,item,key in plans:
+                        state['entries'][key] = entry(name, keys[name], 'pending')
+                write_json(self.state_path, state)
+                self._store_report(report, keys, reservation_id)
+                client_token = state['client_token']
+
+            for name in ('vegetable_price','shop'):
+                channel = report[name]
+                selected = [(item,key) for kind,item,key in plans if kind==name]
+                batches = [selected] if name=='shop' and selected else [[item] for item in selected]
+                failed = False
                 for batch in batches:
-                    batch_keys = reserved[offset:offset+len(batch)]; offset += len(batch)
                     if stopped():
-                        # Unsent reservations are safe to remove; sent ones never are.
-                        with auto_report_lock(self.root):
-                            state = self._state()
-                            for key in reserved[offset-len(batch):]: state['entries'].pop(key, None)
-                            write_json(self.state_path, state)
+                        # No sent pending/uncertain marker is ever expired.
+                        # Known-unsent entries are also conservatively blocked.
                         raise PublishError('Collector cancelled before publication')
-                    body = dict(starCode=ident['star_code'],authorName=ident['author_name'],authorClientToken=client_token)
-                    if name == 'shop':
-                        body.update(authorUid=ident['author_uid'],itemNames=batch)
+                    with auto_report_lock(self.root):
+                        self._recover()
+                        state = self._state()
+                        pre_keys = windows(clock())
+                        pre_window = pre_keys[name]
+                        if channel['window_key'] != pre_window:
+                            channel['window_key'] = pre_window
+                            channel['published'] = []  # confirmed earlier-window posts have expired
+                        pending, batch_keys = [], []
+                        for item, initial_key in batch:
+                            key = self._item_key(ident, name, pre_window, item)
+                            if key != initial_key:
+                                initial = state['entries'].get(initial_key)
+                                if initial and initial.get('reservation_id')==reservation_id and initial['state']=='pending':
+                                    initial['state'] = 'uncertain'  # retain old-window suppression too
+                            prior = self._prior(state,ident,name,pre_window,item,reservation_id)
+                            if prior and prior.get('reservation_id') != reservation_id:
+                                if prior['state']=='published': observation(name,item)['reason']='already_published'
+                                else: uncertain(name,item,prior.get('reason','pending_or_uncertain'))
+                                continue
+                            state['entries'][key] = entry(name, pre_window, 'pending')
+                            pending.append(item); batch_keys.append(key)
+                        write_json(self.state_path, state)
+                        self._store_report(report, pre_keys, reservation_id)
+                    if not pending:
+                        continue
+                    body = dict(starCode=ident['star_code'], authorName=ident['author_name'], authorClientToken=client_token)
+                    if name=='shop': body.update(authorUid=ident['author_uid'], itemNames=pending)
                     else:
-                        item = batch[0]
+                        item = pending[0]
                         body.update(type='vegetable_price', title=item['crop_name']+'菜价', content='', gameUid=ident['author_uid'],
                                     additionalData=dict(cropName=item['crop_name'],price=item['price'],unit='碎钱'))
+                    error = None
                     try:
-                        records = self._records(self._post(name, body), name, batch, ident)
-                    except PostError as error:
-                        failed = True; channel['error'] = str(error)
-                        channel['published'].extend(error.records)
-                        confirmed = {record.get('item_name') for record in error.records} if name == 'shop' else set()
-                        for observation in channel['items']:
-                            item = observation.get('item_name') if name=='shop' else observation
-                            if item in batch:
-                                observation['reason'] = ('already_published' if name=='shop' and item in confirmed else
-                                    'publication_uncertain' if error.uncertain else 'not_published')
-                        if error.uncertain:
-                            for item in batch:
-                                if name == 'shop' and item in confirmed:
-                                    continue
-                                channel['uncertain_items'].append(dict(item_name=item,reason='unconfirmed_after_send') if name == 'shop'
-                                    else dict(crop_name=item['crop_name'],price=item['price'],reason='unconfirmed_after_send'))
-                        with auto_report_lock(self.root):
-                            if error.records:
-                                self._write_report(report, keys)
-                            state = self._state()
-                            for key,item in zip(batch_keys,batch):
-                                if name == 'shop' and item in confirmed: state['entries'][key]['state'] = 'published'
-                                elif error.uncertain: state['entries'][key]['state'] = 'uncertain'
-                                else: state['entries'].pop(key, None)
-                            write_json(self.state_path, state)
-                        continue
+                        records = self._records(self._post(name, body), name, pending, ident)
+                    except PostError as cause:
+                        error, records = cause, cause.records
+                    post_keys = windows(clock())
+                    post_window = post_keys[name]
+                    crossed = pre_window != post_window
+                    if crossed:
+                        channel['window_key'] = post_window
+                        channel['published'] = []
+                        channel['error'] = 'Publication crossed a reset; check whether items were published'
+                    elif error:
+                        channel['error'] = str(error)
                     channel['published'].extend(records)
-                    for observation in channel['items']:
-                        item = observation.get('item_name') if name=='shop' else observation
-                        if item in batch: observation['reason'] = 'already_published'
+                    if crossed:
+                        channel['status'] = 'partial' if channel['published'] else 'failed'
+                    confirmed = {record.get('item_name') for record in records} if name=='shop' else set()
+                    updates = {}
+                    for item,key in zip(pending,batch_keys):
+                        known = (item in confirmed) if name=='shop' else bool(records)
+                        outcome = 'uncertain' if crossed or error and error.uncertain and not known else 'published' if known else 'uncertain'
+                        if error and not error.uncertain and not known and not crossed:
+                            observation(name,item)['reason']='not_published'
+                            updates[key] = None
+                        else:
+                            updates[key] = entry(name,pre_window,outcome,'window_rollover' if crossed else None)
+                            if outcome=='uncertain': uncertain(name,item,'window_rollover' if crossed else 'unconfirmed_after_send')
+                            else: observation(name,item)['reason']='already_published'
+                        if crossed:
+                            updates[self._item_key(ident,name,post_window,item)] = entry(name,post_window,'uncertain','window_rollover')
+                    failed = failed or bool(error) or crossed
                     with auto_report_lock(self.root):
-                        # Preserve credentials first. If either write fails the durable
-                        # reservation blocks re-send, even after process restart.
-                        self._write_report(report, keys)
-                        state = self._state()
-                        for key in batch_keys: state['entries'][key]['state'] = 'published'
-                        write_json(self.state_path, state)
-                unresolved = bool(channel['low_confidence_items'] or channel['uncertain_items'] or failed or len(values) > len(publish_values))
-                if channel['published']:
-                    channel['status'] = 'partial' if unresolved else 'published'
-                elif failed or channel['uncertain_items']:
-                    channel['status'] = 'failed'
-                elif duplicates and not pending and not channel['low_confidence_items']:
-                    channel['status'] = 'partial' if unresolved else 'skipped_duplicate'
-                else:
-                    channel['status'] = 'draft'
-            return self.save_report(report, now)
+                        self._persist_response(report,post_keys,updates,reservation_id)
+                if channel['status']=='skipped':
+                    continue
+                if mode=='draft_only':
+                    continue
+                unresolved = bool(channel['low_confidence_items'] or channel['uncertain_items'] or failed
+                                  or name=='shop' and len(channel['item_names'])>50)
+                if channel['published']: channel['status']='partial' if unresolved else 'published'
+                elif channel['uncertain_items'] or failed: channel['status']='failed'
+                elif channel['items'] and all(i.get('reason')=='already_published' for i in channel['items']):
+                    channel['status']='partial' if unresolved else 'skipped_duplicate'
+                else: channel['status']='partial' if name=='shop' and len(channel['item_names'])>50 else 'draft'
+            with auto_report_lock(self.root):
+                result = self._write_report(report, windows(clock()), reservation_id)
+                state = self._state()
+                self._release_reservation(state,reservation_id)
+                write_json(self.state_path,state)
+                return result
         except OSError:
-            raise PublishError('Publishing persistence failed; pending entries require manual review') from None
+            raise PublishError('Publishing persistence failed; response journal and pending entries require recovery') from None

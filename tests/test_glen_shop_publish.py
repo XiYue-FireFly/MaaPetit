@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import unittest
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Thread, Event
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
@@ -282,6 +282,254 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual([],self.p.merge_report(old,new,windows(now))['shop']['published'])
         old['consumed_by_ui_report_id']=None;old['shop']['window_key']='2026-01-01'
         self.assertEqual([],self.p.merge_report(old,new,windows(now))['shop']['published'])
+
+
+class PublisherReviewRegressionTests(unittest.TestCase):
+    """FQ9-F01/F03: synthetic responses and a controllable UTC+8 clock only."""
+    def setUp(self):
+        self.p = importlib.import_module('aggregator_publisher')
+        self.v = importlib.import_module('glen_shop_vision')
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.publisher = self.p.Publisher(Path(self.tmp.name))
+        self.ident = dict(star_code='SYNTHA01', author_name='', author_uid='')
+        self.now = datetime(2026, 12, 9, 13, tzinfo=timezone(timedelta(hours=8)))
+        self.names = list(self.v.load_catalog())[:50]
+        self.calls = []
+        self.publisher._post = self.post
+
+    def post(self, channel, body):
+        self.calls.append(body)
+        names = body.get('itemNames')
+        return {'data': [dict(id=f'new-{i:060d}', itemName=n, ownerToken='\0'*512)
+                         for i, n in enumerate(names)]} if names else dict(id=f'crop-{len(self.calls)}', ownerToken='synthetic-owner')
+
+    def old_report(self, count):
+        keys = self.v.windows(self.now)
+        old = dict(schema_version=1, updated_at=self.now.isoformat(), report_id='old-synthetic',
+                   mode='auto_publish', identity=self.ident, consumed_by_ui_report_id=None,
+                   shop=self.p._channel(keys['shop'], True), vegetable_price=self.p._channel(keys['vegetable_price']))
+        old['shop']['published'] = [dict(id=f'old-{i}', owner_token='x'*512, star_code='SYNTHB02', item_name='Synthetic') for i in range(count)]
+        self.publisher.save_report(old, self.now)
+        return self.publisher.report_path.read_bytes()
+
+    def shop(self):
+        return [dict(raw_text=n, confidence=.95) for n in self.names]
+
+    def crop(self, name='小麦'):
+        return dict(crop_name=name, price=18, icon_confidence=.95, ocr_confidence=.95)
+
+    def test_f01_capacity_shortage_is_zero_posts_and_preserves_exact_old_report(self):
+        old = self.old_report(765)
+        with self.assertRaises(self.p.PublishError):
+            self.publisher.publish(self.ident, shop=self.shop(), now=self.now)
+        self.assertEqual([], self.calls)
+        self.assertEqual(old, self.publisher.report_path.read_bytes())
+        state = self.publisher._state()
+        self.assertFalse(any(e['state']=='pending' for e in state['entries'].values()))
+
+    def test_f01_successful_response_report_failure_has_durable_recovery(self):
+        original = self.p.write_json
+        old = []
+        def write(path, data):
+            if path == self.publisher.report_path and self.calls:
+                old.append(path.read_bytes())
+                raise PermissionError('synthetic replace failure')
+            return original(path, data)
+        with patch.object(self.p, 'write_json', side_effect=write):
+            with self.assertRaises(self.p.PublishError):
+                self.publisher.publish(self.ident, shop=self.shop(), now=self.now)
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(old[-1], self.publisher.report_path.read_bytes())
+        self.assertTrue(self.publisher.recovery_path.exists())
+        report = self.publisher.publish(self.ident, shop=self.shop(), now=self.now)
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(50, len(report['shop']['published']))
+        self.assertTrue(all(e['owner_token']=='\0'*512 for e in report['shop']['published']))
+        self.assertFalse(self.publisher.recovery_path.exists())
+
+    def test_f01_last_fitting_capacity_saves_all_fifty_maximum_escaped_tokens(self):
+        # Binary search the actual 512 KiB admission boundary, then verify both
+        # adjacent inputs; no test-specific product size constants are used.
+        low, high, successes = 0, 765, []
+        while low <= high:
+            count = (low+high)//2
+            with tempfile.TemporaryDirectory() as home:
+                self.publisher = self.p.Publisher(Path(home))
+                self.publisher._post = self.post
+                self.calls = []
+                self.old_report(count)
+                try:
+                    result = self.publisher.publish(self.ident,shop=self.shop(),now=self.now)
+                except self.p.PublishError:
+                    self.assertEqual([],self.calls)
+                    high = count-1
+                else:
+                    added = [e for e in result['shop']['published'] if e['id'].startswith('new-')]
+                    self.assertEqual(50,len(added))
+                    self.assertTrue(all(e['owner_token']=='\0'*512 for e in added))
+                    self.assertLessEqual(self.publisher.report_path.stat().st_size,self.p.REPORT_LIMIT)
+                    self.assertEqual({},self.publisher._state()['reservations'])
+                    successes.append(count)
+                    low = count+1
+        self.assertTrue(successes)
+        self.assertEqual(high,max(successes))
+
+    def test_f01_capacity_measurement_matches_actual_atomic_json_bytes(self):
+        data=dict(schema_version=1,rows=[dict(token='\0'*512,name='百香果')])
+        path=self.publisher.root/'synthetic.json'
+        self.p.write_json(path,data)
+        self.assertEqual(path.stat().st_size,self.publisher._size(data))
+
+    def test_f01_two_writers_compete_for_one_remaining_capacity_reservation(self):
+        self.old_report(450)
+        entered, release = Event(), Event()
+        errors = []
+        def slow(channel,body):
+            entered.set()
+            if not release.wait(5):raise AssertionError('missing release')
+            return self.post(channel,body)
+        self.publisher._post=slow
+        def first():
+            try:self.publisher.publish(self.ident,shop=self.shop(),now=self.now)
+            except Exception as error:errors.append(error)
+        thread=Thread(target=first);thread.start()
+        self.assertTrue(entered.wait(3))
+        try:
+            state=self.publisher._state()
+            self.assertTrue(sum(r['reserved_bytes'] for r in state['reservations'].values())>0)
+            other=self.p.Publisher(self.publisher.root)
+            other._post=Mock(side_effect=AssertionError('second writer must not POST'))
+            names=list(self.v.load_catalog())[50:100]
+            with self.assertRaises(self.p.PublishError):
+                other.publish(self.ident,shop=[dict(raw_text=n,confidence=.95) for n in names],now=self.now)
+            other._post.assert_not_called()
+            self.assertEqual(50,sum(e['state']=='pending' for e in self.publisher._state()['entries'].values()))
+        finally:
+            release.set();thread.join(6)
+        self.assertEqual([],errors)
+        self.assertEqual(1,len(self.calls))
+        self.assertEqual(500,len(json.loads(self.publisher.report_path.read_text(encoding='utf-8'))['shop']['published']))
+
+    def test_f01_disjoint_concurrent_writers_merge_credentials_and_release_only_their_own_allocation(self):
+        entered, release = Event(), Event()
+        errors=[]
+        def slow(channel,body):
+            entered.set();self.assertTrue(release.wait(5))
+            return dict(id='writer-a',ownerToken='synthetic-a')
+        self.publisher._post=slow
+        def first():
+            try:self.publisher.publish(self.ident,shop=[dict(raw_text=self.names[0],confidence=.95)],now=self.now)
+            except Exception as error:errors.append(error)
+        thread=Thread(target=first);thread.start();self.assertTrue(entered.wait(3))
+        try:
+            other=self.p.Publisher(self.publisher.root)
+            other._post=lambda *_:dict(id='writer-b',ownerToken='synthetic-b')
+            other.publish(dict(self.ident,star_code='SYNTHB02'),shop=[dict(raw_text=self.names[1],confidence=.95)],now=self.now)
+            self.assertEqual(1,len(other._state()['reservations']))
+        finally:release.set();thread.join(6)
+        self.assertEqual([],errors)
+        disk=json.loads(self.publisher.report_path.read_text(encoding='utf-8'))
+        self.assertEqual({'writer-a','writer-b'},{i['id'] for i in disk['shop']['published']})
+        self.assertEqual({},self.publisher._state()['reservations'])
+
+    def test_f03_inflight_rollover_at_all_three_resets_blocks_repost_and_keeps_credential(self):
+        from copy import deepcopy
+        for hour, channel in [(6, 'shop'), (12, 'vegetable_price'), (20, 'vegetable_price')]:
+            with self.subTest(hour=hour), tempfile.TemporaryDirectory() as home:
+                publisher = self.p.Publisher(Path(home))
+                before = self.now.replace(hour=hour-1, minute=59, second=59)
+                after = self.now.replace(hour=hour, minute=0, second=1)
+                clock = [before]
+                class Clock:
+                    @staticmethod
+                    def now(tz=None): return clock[0]
+                calls=[]
+                def post(kind, body):
+                    calls.append(kind); clock[0]=after
+                    return dict(id='rollover', ownerToken='synthetic-owner')
+                publisher._post=post
+                args = dict(shop=[dict(raw_text='旋律音响桌',confidence=.95)]) if channel=='shop' else dict(crops=[self.crop()])
+                with patch.object(self.p,'datetime',Clock), patch.object(self.v,'datetime',Clock):
+                    first=publisher.publish(self.ident,**args)
+                    second=publisher.publish(self.ident,**deepcopy(args))
+                result=first[channel]
+                self.assertEqual(self.v.windows(after)[channel],result['window_key'])
+                self.assertEqual('partial',result['status'])
+                self.assertEqual('synthetic-owner',result['published'][0]['owner_token'])
+                self.assertEqual(1,len(result['uncertain_items']))
+                self.assertEqual(1,len(calls))
+                self.assertEqual(1,len(second[channel]['uncertain_items']))
+                self.assertEqual('window_rollover',second[channel]['uncertain_items'][0]['reason'])
+                self.assertEqual('partial',second[channel]['status'])
+
+    def test_f03_sequential_requests_use_new_window_before_the_next_send(self):
+        before=self.now.replace(hour=11,minute=59,second=59)
+        after=self.now.replace(hour=12,minute=0,second=1)
+        clock=[before]
+        class Clock:
+            @staticmethod
+            def now(tz=None):return clock[0]
+        batch=[0]
+        def stopped():
+            batch[0]+=1
+            if batch[0]==2:clock[0]=after
+            return False
+        with patch.object(self.p,'datetime',Clock),patch.object(self.v,'datetime',Clock):
+            result=self.publisher.publish(self.ident,crops=[self.crop('小麦'),self.crop('水稻')],stopped=stopped)
+            self.assertEqual(2,len(self.calls))
+            self.assertEqual('2026-12-09#12',result['vegetable_price']['window_key'])
+            self.assertEqual(['水稻'],[r['crop_name'] for r in result['vegetable_price']['published']])
+            self.assertFalse(result['vegetable_price']['uncertain_items'])
+            self.publisher.publish(self.ident,crops=[self.crop('水稻')])
+            self.assertEqual(2,len(self.calls))
+        states=self.publisher._state()['entries'].values()
+        self.assertEqual({'2026-12-08#20','2026-12-09#12'},{e['window_key'] for e in states})
+
+    def test_f03_crossed_unknown_response_blocks_both_windows_without_credentials(self):
+        clock=[self.now.replace(hour=19,minute=59,second=59)]
+        class Clock:
+            @staticmethod
+            def now(tz=None):return clock[0]
+        def post(channel,body):
+            self.calls.append(body);clock[0]=self.now.replace(hour=20,minute=0,second=1)
+            raise self.p.PostError('Synthetic unknown response')
+        self.publisher._post=post
+        with patch.object(self.p,'datetime',Clock),patch.object(self.v,'datetime',Clock):
+            first=self.publisher.publish(self.ident,crops=[self.crop()])
+            self.publisher.publish(self.ident,crops=[self.crop()])
+        self.assertEqual('failed',first['vegetable_price']['status'])
+        self.assertFalse(first['vegetable_price']['published'])
+        self.assertEqual('window_rollover',first['vegetable_price']['uncertain_items'][0]['reason'])
+        self.assertEqual(1,len(self.calls))
+        self.assertEqual({'uncertain'},{e['state'] for e in self.publisher._state()['entries'].values()})
+
+    def test_f03_new_window_writer_cannot_race_old_window_inflight_request(self):
+        clock=[self.now.replace(hour=11,minute=59,second=59)]
+        class Clock:
+            @staticmethod
+            def now(tz=None):return clock[0]
+        entered,release=Event(),Event()
+        errors=[]
+        def post(channel,body):
+            self.calls.append(body);entered.set();self.assertTrue(release.wait(5))
+            return dict(id='inflight',ownerToken='synthetic-owner')
+        self.publisher._post=post
+        def first():
+            try:self.publisher.publish(self.ident,crops=[self.crop()])
+            except Exception as error:errors.append(error)
+        with patch.object(self.p,'datetime',Clock),patch.object(self.v,'datetime',Clock):
+            thread=Thread(target=first);thread.start();self.assertTrue(entered.wait(3))
+            try:
+                clock[0]=self.now.replace(hour=12,minute=0,second=1)
+                other=self.p.Publisher(self.publisher.root)
+                other._post=Mock(side_effect=AssertionError('old-window request is still in flight'))
+                result=other.publish(self.ident,crops=[self.crop()])
+                other._post.assert_not_called()
+                self.assertEqual('window_rollover',result['vegetable_price']['uncertain_items'][0]['reason'])
+            finally:release.set();thread.join(6)
+        self.assertEqual([],errors)
+        self.assertEqual(1,len(self.calls))
 
 
 class SafetyTests(unittest.TestCase):
