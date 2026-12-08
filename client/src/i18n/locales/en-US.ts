@@ -1,5 +1,17 @@
 export default {
   aggregator: {
+    autoSync: {
+      synced: "Glenn collection report synced.",
+      failed: "Could not sync the Glenn collection report. Refresh to try again.",
+      storage: "The collected data could not be verified in local storage. The report is still pending. Check browser storage and try again.",
+      conflict: "Your {{channels}} draft was kept. Finish the existing draft, close the editor, and refresh to continue syncing.",
+      review: "Glenn collection report synced. Open the publish draft to review items and any remainder.",
+      uncertain: "Check whether this was already published: {{detail}}",
+      unknownCrop: "Unrecognized crop: {{detail}}",
+      invalidPrice: "Check the price",
+      lowConfidence: "Low-confidence match: {{detail}}",
+      overflow: "The draft keeps all entries. Each publication can contain up to 50. Prepare the entries you want to publish now.",
+    },
     "tabTitle": "Community market",
     "channelsLabel": "Market channels",
     "channels": {
@@ -1471,6 +1483,7 @@ export default {
     notifySucceeded: 'Completed: {{count}}',
     notifyFailedList: 'Incomplete: {{tasks}}',
     failureHints: {
+      glen_shop_publish: "Glenn collection and publishing did not finish. Check that Glenn's area is unlocked, the game window is recognizable, and your star code is available. Then check the aggregator for a draft to review.",
       start_game:
         'Failed to launch game: verify the launcher path in settings, or launch Petit Planet manually to the main screen before running tasks.',
       daily_routine:

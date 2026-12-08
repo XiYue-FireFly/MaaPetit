@@ -1,5 +1,17 @@
 export default {
   aggregator: {
+    autoSync: {
+      synced: "已同步格连采集报告。",
+      failed: "同步格连采集报告失败，请刷新后重试。",
+      storage: "无法确认采集数据已保存到本机。报告仍待同步，请检查浏览器存储后重试。",
+      conflict: "{{channels}} 的草稿已保留。处理现有草稿并关闭编辑器后，刷新聚合站以继续同步。",
+      review: "已同步格连采集报告。打开发布草稿查看待核对内容和余项。",
+      uncertain: "请先核对是否已发布：{{detail}}",
+      unknownCrop: "未识别作物：{{detail}}",
+      invalidPrice: "请核对价格",
+      lowConfidence: "识别置信度较低：{{detail}}",
+      overflow: "草稿已保留全部条目。每次最多发布 50 项，请先整理本次要发布的条目。",
+    },
     "tabTitle": "聚合站",
     "channelsLabel": "聚合站频道",
     "channels": {
@@ -1426,6 +1438,7 @@ export default {
     notifySucceeded: '完成 {{count}} 个',
     notifyFailedList: '未完成：{{tasks}}',
     failureHints: {
+      glen_shop_publish: "格连采集发布未完成。请确认格连区域已解锁、游戏窗口可识别且星空码可用，再查看聚合站是否有待核对草稿。",
       start_game:
         '启动游戏失败：请检查游戏可执行文件或启动器路径配置是否正确，或先手动启动《星布谷地》进入主界面后再运行任务。',
       daily_routine:

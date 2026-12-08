@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { aggregatorFetch, aggregatorCacheStatus, aggregatorClearCache, aggregatorMutate, aggregatorWindowKey, aggregatorWindowStartMs, nextVegetableResetMs, createAggregatorDevClient, mergeVegetablePlayers, normalizeAggregatorRequest, normalizeAggregatorMutation, parseCropsData, sanitizeAggregatorData, filterAggregatorWindowItems, normalizeStarCode, isValidStarCode, isValidGameUid, isValidCropPrice, CROP_PRICE_RANGES, getAggregatorClientToken, getAggregatorIdentity, setAggregatorIdentity, getAggregatorOwnerTokens, setAggregatorOwnerToken, clearAggregatorOwnerTokens, getHiddenConsignmentIds, setConsignmentHidden, splitShopItemNames } from '../src/services/aggregatorService';
 import type { AggregatorEndpoint, AggregatorMutateRequest } from '../src/types/aggregator';
+import { aggregatorAckAutoReport, aggregatorReadAutoReport } from '../src/services/aggregatorService';
 
 const bridge = vi.hoisted(() => ({ invoke: vi.fn(), apiGet: vi.fn(), apiPost: vi.fn(), isTauri: vi.fn(() => false) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: bridge.invoke }));
@@ -10,6 +11,43 @@ afterEach(() => { vi.restoreAllMocks(); bridge.isTauri.mockReturnValue(false); }
 const body = { data: { items: [{ id: 1, owner_token: 'secret', nested: [{ access_token: 'secret', name: 'safe' }] }], pagination: { total: '1' } } };
 const fresh = (value: unknown = body) => new Response(JSON.stringify(value), { status: 200, headers: { ETag: '"v1"' } });
 const identity = { starCode: 'ab12cd34', authorName: 'fixture', authorUid: '123456789', authorClientToken: 'fixture-client' };
+
+describe('automatic report bridge', () => {
+  it('FE17 uses the registered IPC commands with the camelCase report ID', async () => {
+    bridge.isTauri.mockReturnValue(true);
+    bridge.invoke.mockReset().mockResolvedValueOnce(null).mockResolvedValueOnce({ ok: true, matched: true });
+    await expect(aggregatorReadAutoReport()).resolves.toBeNull();
+    await expect(aggregatorAckAutoReport('fixture')).resolves.toEqual({ ok: true, matched: true });
+    expect(bridge.invoke.mock.calls).toEqual([
+      ['aggregator_read_auto_report'], ['aggregator_ack_auto_report', { reportId: 'fixture' }],
+    ]);
+  });
+
+  it('FE17 uses the registered HTTP routes and preserves explicitly unmatched ack', async () => {
+    bridge.apiGet.mockReset().mockResolvedValueOnce(null).mockResolvedValueOnce({});
+    bridge.apiPost.mockReset().mockResolvedValueOnce({ ok: true, matched: false });
+    await expect(aggregatorReadAutoReport()).resolves.toBeNull();
+    await expect(aggregatorAckAutoReport('fixture')).resolves.toEqual({ ok: true, matched: false });
+    expect(bridge.apiGet).toHaveBeenNthCalledWith(1, '/aggregator/auto-report');
+    expect(bridge.apiPost).toHaveBeenCalledExactlyOnceWith('/aggregator/auto-report/ack', { reportId: 'fixture' });
+  });
+
+  it('FE16/FE21 leaves standalone dev read/ack inert while keeping real errors visible and redacted', async () => {
+    bridge.apiGet.mockReset()
+      .mockRejectedValueOnce(new Error('API GET /aggregator/auto-report failed (500): '))
+      .mockRejectedValueOnce(new Error('API GET /aggregator/status failed (500): '))
+      .mockRejectedValueOnce(new Error('API GET /aggregator/auto-report failed (500): {"error":"fixture-token"}'))
+      .mockResolvedValueOnce({});
+    bridge.apiPost.mockReset().mockRejectedValueOnce(new Error('fixture-token'));
+    await expect(aggregatorReadAutoReport()).resolves.toBeNull();
+    await expect(aggregatorAckAutoReport('fixture')).resolves.toEqual({ ok: false, matched: false });
+    expect(bridge.apiPost).not.toHaveBeenCalled();
+    await expect(aggregatorReadAutoReport()).rejects.toThrow(/^Automatic report could not be read$/);
+    await expect(aggregatorAckAutoReport('fixture')).rejects.toThrow(/^Automatic report could not be acknowledged$/);
+    expect(bridge.apiPost).toHaveBeenCalledOnce();
+  });
+});
+
 const mutationCases: { request: AggregatorMutateRequest; method: string; path: string }[] = [
   { request: { action: 'create_shop_items_batch', data: { ...identity, itemNames: ['one', 'two', 'one'], ignored: 'remove' } }, method: 'POST', path: '/shop/shop/items/batch' },
   { request: { action: 'close_shop_item', id: 'item_1', data: { ownerToken: 'fixture-owner' } }, method: 'POST', path: '/shop/shop/items/item_1/close' },

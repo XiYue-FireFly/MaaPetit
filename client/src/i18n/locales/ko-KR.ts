@@ -1,5 +1,17 @@
 export default {
   aggregator: {
+    autoSync: {
+      synced: "글렌 수집 보고서를 동기화했습니다.",
+      failed: "글렌 수집 보고서를 동기화하지 못했습니다. 새로 고침 후 다시 시도하세요.",
+      storage: "수집 데이터가 기기에 저장되었는지 확인할 수 없습니다. 보고서는 동기화 대기 중입니다. 브라우저 저장소를 확인하고 다시 시도하세요.",
+      conflict: "{{channels}} 초안을 유지했습니다. 기존 초안을 처리하고 편집기를 닫은 뒤 새로 고침하면 동기화를 계속할 수 있습니다.",
+      review: "글렌 수집 보고서를 동기화했습니다. 게시 초안을 열어 확인이 필요한 항목과 남은 항목을 살펴보세요.",
+      uncertain: "이미 게시되었는지 먼저 확인하세요: {{detail}}",
+      unknownCrop: "인식할 수 없는 작물: {{detail}}",
+      invalidPrice: "가격을 확인하세요",
+      lowConfidence: "인식 신뢰도가 낮은 항목: {{detail}}",
+      overflow: "모든 항목을 초안에 보관했습니다. 한 번에 최대 50개까지 게시할 수 있습니다. 이번에 게시할 항목을 정리하세요.",
+    },
     "tabTitle": "커뮤니티 마켓",
     "channelsLabel": "마켓 채널",
     "channels": {
@@ -124,6 +136,7 @@ export default {
 },
   // 공통
   common: {
+    workbenchSaveFailed: "수집 진행 상황을 저장하지 못했습니다. 앱을 닫으면 이번 변경 사항이 사라질 수 있습니다.",
     confirm: '확인',
     cancel: '취소',
     undo: '실행 취소',
@@ -546,6 +559,10 @@ export default {
 
   // 컨트롤러
   controller: {
+    noWindowCandidates: "제목이나 창 클래스가 일치하는 게임 창을 찾을 수 없습니다. 게임의 메인 창을 열고 다시 시도하세요.",
+    windowClassMismatch: "제목은 일치하지만 창 클래스가 일치하지 않습니다. 게임의 메인 창이 열려 있는지 확인하세요.",
+    windowTitleMismatch: "창 클래스는 일치하지만 제목이 일치하지 않습니다. 게임이 메인 창으로 진입했는지 확인하세요.",
+    windowFiltersMismatch: "제목과 클래스가 서로 다른 창에 일치합니다. 게임의 메인 창이 열려 있는지 확인하세요.",
     title: '컨트롤러',
     selectController: '컨트롤러 선택',
     adb: 'Android 기기',
@@ -645,6 +662,10 @@ export default {
       taskSucceeded: '작업 완료: {{name}}',
       taskFailed: '작업 실패: {{name}}',
       stopTask: '작업 중지',
+      scheduleMissed: "예약 작업 시간을 놓쳤습니다 [{{policy}}] {{time}}",
+      scheduleBusy: "이 탭에서 다른 작업을 실행 중이어서 예약 작업을 건너뛰었습니다 [{{policy}}] {{time}}",
+      scheduleStarted: "예약 작업을 시작했습니다 [{{policy}}] {{time}}",
+      scheduleFailed: "예약 작업을 시작하지 못했습니다 [{{policy}}] {{time}}",
       // 예약 메시지
       scheduleStarting: '예약 실행 시작 [{{policy}}] {{time}}',
       // Agent 메시지
@@ -1430,6 +1451,7 @@ export default {
     notifySucceeded: '완료 {{count}}개',
     notifyFailedList: '미완료: {{tasks}}',
     failureHints: {
+      glen_shop_publish: "글렌 수집 및 게시가 완료되지 않았습니다. 글렌 지역이 해금되었고 게임 창을 인식할 수 있으며 별빛 코드를 사용할 수 있는지 확인하세요. 집계 사이트에서 확인이 필요한 초안을 살펴보세요.",
       start_game: '게임 실행 실패: 설정에서 게임 실행 파일 또는 런처 경로를 확인하거나, Petit Planet을 수동으로 실행해 메인 화면에 진입한 뒤 작업을 시작하세요.',
       daily_routine: '일일 루틴 중단됨: 게임 창을 인식할 수 있는 상태인지 확인하세요(16:9 창/테두리 없는 창 모드, HDR 및 필터 끄기, 휴대폰 단축키 확인 권장).',
       crop_market_check: '글렌의 시장 작업 미완료: 글렌의 시장이 해금되었는지, 지도 및 상호작용 단축키가 게임과 일치하는지 확인하세요.',

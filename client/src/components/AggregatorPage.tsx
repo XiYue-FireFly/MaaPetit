@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Store, Search, RefreshCw, Plus, ExternalLink, LayoutGrid, List, UserRound, Heart, Copy, ChevronLeft, ChevronRight, PackageOpen, Download, X, HandHeart, EyeOff, Check } from 'lucide-react';
-import { aggregatorFetch, aggregatorMutate, aggregatorWindowKey, getAggregatorClientToken, getAggregatorIdentity, getAggregatorOwnerTokens, setAggregatorOwnerToken, getHiddenConsignmentIds, setConsignmentHidden, parseCropsData, mergeVegetablePlayers, type CropPrice } from '@/services/aggregatorService';
+import { aggregatorAckAutoReport, aggregatorFetch, aggregatorMutate, aggregatorReadAutoReport, aggregatorWindowKey, getAggregatorClientToken, getAggregatorIdentity, getAggregatorOwnerTokens, setAggregatorOwnerToken, getHiddenConsignmentIds, setConsignmentHidden, parseCropsData, mergeVegetablePlayers, type CropPrice } from '@/services/aggregatorService';
 import type { AggregatorChannel, AggregatorFetchRequest, AggregatorItem, AggregatorMutateRequest, WantedOffersData } from '@/types/aggregator';
 import { AGGREGATOR_CHANNELS, CHANNEL_ENDPOINT_MAP, CHANNEL_OWNER_ENDPOINT, CHANNEL_SITE_URLS, FEATURED_FLOWER_TYPES, PAGE_SIZE_OPTIONS, filterClientItems, sortClientItems, formatCountdownHMS, formatItemTimestamp, getItemAuthorName, getItemAuthorUid, getItemStarCode, getItemLikes, getItemOfferCount, getItemDisplayPrice, nextChannelResetMs, loadSavedViewMode, saveViewMode, copyTextToClipboard, openExternalUrl, getMyWantedOfferIds, setMyWantedOfferId, validateIdentityInput, type AggregatorViewMode, type LocalItemOrder } from './aggregator/aggregatorUtils';
 import { AggregatorDialog, Field, inputClass, buttonClass, primaryClass } from './aggregator/AggregatorDialog';
@@ -10,6 +10,7 @@ import { IdentityDialog, IdentityFields, PublishDialog } from './aggregator/Aggr
 import { useAggregatorFeed, responseBelongsToWindow } from './aggregator/useAggregatorFeed';
 import { resolveAggregatorItemIcons } from './aggregator/aggregatorIcons';
 import { AggregatorItemVisual } from './aggregator/AggregatorItemVisual';
+import { createAggregatorAutoSync } from './aggregator/aggregatorAutoSync';
 
 type Overlay = { type: 'identity' } | { type: 'publish' } | { type: 'confirm'; item: AggregatorItem; action: AggregatorMutateRequest } | { type: 'help'; item: AggregatorItem } | { type: 'offers'; item: AggregatorItem } | { type: 'matches'; items: AggregatorItem[] } | null;
 const activeStatus = (item: AggregatorItem) => !['closed', 'fulfilled', 'sold_out', 'sold', 'completed'].includes(String(item.status ?? 'active'));
@@ -25,6 +26,43 @@ export default function AggregatorPage() {
   useEffect(() => { const timer = window.setTimeout(() => { setDebounced(search.trim()); setPage(1); }, 350); return () => window.clearTimeout(timer); }, [search]);
   const query = useMemo<AggregatorFetchRequest>(() => ({ endpoint: CHANNEL_ENDPOINT_MAP[channel], page, limit, ...(['shop', 'consignment', 'wanted'].includes(channel) ? { search: debounced } : {}), ...(channel === 'shop' ? { habitat } : {}), ...(channel === 'vegetable_price' ? { crop, sort: 'price' as const, order } : {}), ...(channel === 'featured_flower' ? { flower } : {}) }), [channel, page, limit, debounced, habitat, crop, order, flower]);
   const feed = useAggregatorFeed(query);
+  const [, renderOwnership] = useState(0);
+  const autoSync = useRef<ReturnType<typeof createAggregatorAutoSync> | null>(null);
+  const openDraft = overlay?.type === 'publish' && (channel === 'shop' || channel === 'vegetable_price') ? channel : undefined;
+  const syncContext = useRef({ openDraft, load: feed.load, t });
+  syncContext.current = { openDraft, load: feed.load, t };
+  useEffect(() => {
+    const controller = createAggregatorAutoSync({
+      read: aggregatorReadAutoReport,
+      ack: aggregatorAckAutoReport,
+      getOpenDraft: () => syncContext.current.openDraft,
+      note: (kind, detail) => syncContext.current.t('aggregator.autoSync.' + kind, { detail }),
+      complete(result, refreshFeed) {
+        const { load, t: translate } = syncContext.current;
+        if (result.kind === 'synced') {
+          renderOwnership(value => value + 1);
+          toast.success(translate(result.review ? 'aggregator.autoSync.review' : 'aggregator.autoSync.synced'));
+        } else if (result.kind === 'conflict') {
+          toast.info(translate('aggregator.autoSync.conflict', {
+            channels: result.channels.map(name => translate('aggregator.channels.' + name)).join(' / '),
+          }), { id: 'aggregator-auto-sync-conflict' });
+        } else if (result.kind === 'failed' || result.kind === 'storage') {
+          toast.error(translate('aggregator.autoSync.' + result.kind), { id: 'aggregator-auto-sync-error' });
+        }
+        if (refreshFeed || result.kind === 'synced' && result.published) void load(true);
+      },
+    });
+    autoSync.current = controller;
+    const syncOnFocus = () => { void controller.sync(); };
+    window.addEventListener('focus', syncOnFocus);
+    syncOnFocus();
+    return () => {
+      window.removeEventListener('focus', syncOnFocus);
+      controller.dispose();
+      autoSync.current = null;
+    };
+  }, []);
+  const refresh = () => { void autoSync.current?.sync(true); };
   const response = feed.response && feed.response.endpoint === query.endpoint && responseBelongsToWindow(feed.response, feed.now) ? feed.response : null;
   const filteredItems = filterClientItems(channel, response?.data.items ?? [], { search, hiddenConsignmentIds: new Set(hiddenIds), now: feed.now });
   const items = channel === 'vegetable_price' ? filteredItems : sortClientItems(filteredItems, localOrder);
@@ -32,7 +70,7 @@ export default function AggregatorPage() {
     ? mergeVegetablePlayers(items).map(player => ({ key: player.key, item: player.items[0], records: player.items, crops: player.crops as CropPrice[] | null }))
     : items.map(item => ({ key: String(item.id), item, records: [item], crops: null as CropPrice[] | null }));
   const total = Number(response?.data.pagination?.total ?? 0), totalPages = Math.max(1, Math.ceil(total / limit));
-  const owners = getAggregatorOwnerTokens(CHANNEL_OWNER_ENDPOINT[channel], feed.now);
+  const owners = getAggregatorOwnerTokens(CHANNEL_OWNER_ENDPOINT[channel]);
   const cooldown = Math.max(0, Math.ceil(((response?.cooldownUntil ?? 0) - feed.now) / 1000));
   const nextReset = nextChannelResetMs(channel, feed.now);
   const switchChannel = (next: AggregatorChannel) => { setChannel(next); setPage(1); setSearch(''); setDebounced(''); setCrop(''); setFlower(''); setLocalOrder('recent'); setOverlay(null); };
@@ -105,7 +143,7 @@ export default function AggregatorPage() {
         {nextReset && <span className="text-xs text-text-muted tabular-nums px-2" title={channel === 'shop' ? t('aggregator.shopReset') : t('aggregator.vegetableReset')}>{channel === 'shop' ? '06:00' : '12:00 / 20:00'} · {formatCountdownHMS(nextReset - feed.now)}</span>}
         <span className={`text-xs rounded-full px-2.5 py-1 ${response?.stale ? 'bg-warning/10 text-warning' : 'bg-accent/10 text-accent'}`} title={response?.degradedReason ?? undefined}>{t(`aggregator.sync.${response?.source ?? 'loading'}`)}</span>
         <div className="flex rounded-lg bg-bg-tertiary p-0.5">{(['card', 'list'] as const).map(mode => <button key={mode} title={t(`aggregator.${mode}View`)} aria-label={t(`aggregator.${mode}View`)} aria-pressed={view === mode} className={`p-2 rounded-md ${view === mode ? 'bg-bg-primary text-accent' : 'text-text-muted hover:text-text-primary'}`} onClick={() => { setView(mode); saveViewMode(mode); }}>{mode === 'card' ? <LayoutGrid className="w-4 h-4" /> : <List className="w-4 h-4" />}</button>)}</div>
-        <button className={buttonClass} disabled={feed.loading || cooldown > 0 || feed.resetPending} onClick={() => void feed.load(true)} title={t('aggregator.refresh')}><RefreshCw className={`w-4 h-4 ${feed.loading ? 'animate-spin' : ''}`} /><span>{cooldown ? `${cooldown}s` : t('aggregator.refresh')}</span></button>
+        <button className={buttonClass} disabled={feed.loading || cooldown > 0 || feed.resetPending} onClick={refresh} title={t('aggregator.refresh')}><RefreshCw className={`w-4 h-4 ${feed.loading ? 'animate-spin' : ''}`} /><span>{cooldown ? `${cooldown}s` : t('aggregator.refresh')}</span></button>
         <button className={buttonClass} onClick={() => setOverlay({ type: 'identity' })} title={t('aggregator.identityTitle')} aria-label={t('aggregator.identityTitle')}><UserRound className="w-4 h-4" /></button>
         <button className={primaryClass} onClick={() => setOverlay({ type: 'publish' })}><Plus className="w-4 h-4" />{t('aggregator.publish')}</button>
         <button className={buttonClass} title={t('aggregator.openSite')} aria-label={t('aggregator.openSite')} onClick={() => void openExternalUrl(CHANNEL_SITE_URLS[channel]).catch(() => toast.error(t('aggregator.operationFailed')))}><ExternalLink className="w-4 h-4" /></button>
@@ -124,7 +162,7 @@ export default function AggregatorPage() {
     {((feed.reset && items.length > 0) || feed.error || response?.stale) && <div role={feed.error ? 'alert' : 'status'} className="shrink-0 px-4 py-2 text-xs border-b border-border bg-bg-secondary text-text-secondary">{feed.reset ? t('aggregator.resetNotice') : ''}{feed.error ? ` ${t('aggregator.loadFailed')} ${feed.error}` : ''}{response?.stale ? ` ${t('aggregator.staleHint')}` : ''}</div>}
     <div id="aggregator-panel" role="tabpanel" aria-labelledby={`aggregator-tab-${channel}`} aria-busy={feed.loading} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 flex flex-col">
       {feed.loading && !response ? <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,270px),1fr))] gap-3 content-start" aria-label={t('common.loading')}>{Array.from({ length: 12 }, (_, i) => <div key={i} className="rounded-xl border border-border bg-bg-secondary p-4 h-44 animate-pulse space-y-4"><div className="h-4 w-2/3 rounded bg-bg-tertiary" /><div className="h-8 rounded bg-bg-tertiary" /><div className="h-3 w-1/2 rounded bg-bg-tertiary" /><div className="h-6 w-1/3 rounded bg-bg-tertiary" /></div>)}</div>
-        : !items.length ? <div className="flex-1 min-h-56 flex flex-col items-center justify-center text-center gap-3 py-10"><PackageOpen className="w-12 h-12 text-text-muted" strokeWidth={1} /><h2 className="text-lg font-medium">{feed.error ? t('aggregator.loadFailed') : t('aggregator.emptyTitle')}</h2><p role={feed.reset ? 'status' : undefined} className="text-sm text-text-muted max-w-md">{feed.reset && !feed.error && !response?.stale ? t('aggregator.resetNotice') : t('aggregator.emptyHint')}</p><div className="flex gap-2 pt-2"><button className={primaryClass} onClick={() => setOverlay({ type: 'publish' })}><Plus className="w-4 h-4" />{t('aggregator.publishFirst')}</button><button className={buttonClass} disabled={feed.loading || feed.resetPending} onClick={() => void feed.load(true)}>{t('aggregator.refresh')}</button></div></div>
+        : !items.length ? <div className="flex-1 min-h-56 flex flex-col items-center justify-center text-center gap-3 py-10"><PackageOpen className="w-12 h-12 text-text-muted" strokeWidth={1} /><h2 className="text-lg font-medium">{feed.error ? t('aggregator.loadFailed') : t('aggregator.emptyTitle')}</h2><p role={feed.reset ? 'status' : undefined} className="text-sm text-text-muted max-w-md">{feed.reset && !feed.error && !response?.stale ? t('aggregator.resetNotice') : t('aggregator.emptyHint')}</p><div className="flex gap-2 pt-2"><button className={primaryClass} onClick={() => setOverlay({ type: 'publish' })}><Plus className="w-4 h-4" />{t('aggregator.publishFirst')}</button><button className={buttonClass} disabled={feed.loading || feed.resetPending} onClick={refresh}>{t('aggregator.refresh')}</button></div></div>
           : view === 'card' ? <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,270px),1fr))] gap-3 content-start">{listings.map(({ key, item, records, crops }) => <article key={key} className="rounded-xl border border-border bg-bg-secondary p-3.5 flex flex-col justify-between gap-3 min-w-0">
             <div className="flex items-start justify-between gap-3 min-w-0"><div className="flex-1 min-w-0 space-y-3"><div className="space-y-2"><div className="flex flex-wrap justify-between gap-2 items-start"><h3 className="font-semibold text-sm break-words">{crops ? getItemAuthorName(item) || t('aggregator.anonymous') : itemName(item)}</h3>{records.some(record => owners[String(record.id)]) && <span className="text-xs shrink-0 text-accent">{t('aggregator.mine')}</span>}</div>{details(item, crops)}</div>{identity(item)}</div><AggregatorItemVisual icons={resolveAggregatorItemIcons(channel, crops ? { crops } : item)} /></div>
             <div className="pt-2 border-t border-border/70 space-y-2">{listingActions(records)}<time className="block text-[11px] text-text-muted">{formatItemTimestamp(item.published_at ?? item.created_at, feed.now)}</time></div></article>)}</div>

@@ -1,5 +1,17 @@
 export default {
   aggregator: {
+    autoSync: {
+      synced: "已同步格連採集報告。",
+      failed: "無法同步格連採集報告，請重新整理後再試。",
+      storage: "無法確認採集資料已儲存在本機。報告仍待同步，請檢查瀏覽器儲存空間後再試。",
+      conflict: "已保留 {{channels}} 的草稿。處理現有草稿並關閉編輯視窗後，請重新整理聚合站以繼續同步。",
+      review: "已同步格連採集報告。請開啟發布草稿，查看待核對內容和剩餘項目。",
+      uncertain: "請先核對是否已發布：{{detail}}",
+      unknownCrop: "無法辨識的作物：{{detail}}",
+      invalidPrice: "請核對價格",
+      lowConfidence: "辨識信心偏低：{{detail}}",
+      overflow: "草稿已保留所有項目。每次最多發布 50 項，請先整理本次要發布的項目。",
+    },
     "tabTitle": "聚合站",
     "channelsLabel": "聚合站頻道",
     "channels": {
@@ -124,6 +136,7 @@ export default {
 },
   // 通用
   common: {
+    workbenchSaveFailed: "收藏進度儲存失敗。本次變更可能在關閉客戶端後遺失。",
     confirm: '確定',
     cancel: '取消',
     undo: '復原',
@@ -540,6 +553,10 @@ export default {
 
   // 控制器
   controller: {
+    noWindowCandidates: "未找到類別名稱或標題符合條件的遊戲視窗，請開啟遊戲主視窗後再試。",
+    windowClassMismatch: "找到了符合的遊戲標題，但視窗類別不符，請確認已開啟遊戲主視窗。",
+    windowTitleMismatch: "找到了符合類別的視窗，但遊戲標題不符，請確認遊戲已進入主視窗。",
+    windowFiltersMismatch: "視窗類別與標題分別符合不同的視窗，請確認已開啟遊戲主視窗。",
     title: '控制器',
     selectController: '選擇控制器',
     adb: 'Android 裝置',
@@ -635,6 +652,10 @@ export default {
       taskSucceeded: '任務完成: {{name}}',
       taskFailed: '任務失敗: {{name}}',
       stopTask: '停止任務',
+      scheduleMissed: "錯過定時任務 [{{policy}}] {{time}}",
+      scheduleBusy: "目前設定正在執行，略過定時任務 [{{policy}}] {{time}}",
+      scheduleStarted: "定時任務已啟動 [{{policy}}] {{time}}",
+      scheduleFailed: "無法啟動定時任務 [{{policy}}] {{time}}",
       // 定時任務訊息
       scheduleStarting: '定時執行開始 [{{policy}}] {{time}}',
       // Agent 訊息
@@ -1407,6 +1428,7 @@ export default {
     notifySucceeded: '完成 {{count}} 個',
     notifyFailedList: '未完成：{{tasks}}',
     failureHints: {
+      glen_shop_publish: "格連採集發布未完成。請確認格連區域已解鎖、遊戲視窗可辨識且星空碼可用，再查看聚合站是否有待核對草稿。",
       start_game: '啟動遊戲失敗：請檢查遊戲執行檔或啟動器路徑設定是否正確，或先手動啟動《星布谷地》進入主畫面後再執行任務。',
       daily_routine: '一條龍執行中斷：請確認遊戲視窗處於可辨識狀態（建議使用 16:9 視窗或無邊框全螢幕，關閉 HDR／濾鏡，並核對手機鍵位）。',
       crop_market_check: '格連菜市任務未完成：請確認已解鎖格連菜市並設定正確的地圖鍵與互動鍵。',

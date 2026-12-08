@@ -41,6 +41,46 @@ export type AggregatorAction = 'create_shop_items_batch' | 'close_shop_item' | '
 export interface AggregatorMutateRequest { action: AggregatorAction; id?: string; data: Record<string, unknown> }
 export interface AggregatorMutateResponse<T = unknown> { action: AggregatorAction; data: T; upstreamStatus: number; ownerToken: string | null }
 export interface AggregatorIdentity { starCode: string; authorName: string; authorUid: string }
+/** Stage C report DTO from the local Tauri/Axum bridge, schema version 1. */
+export interface AutoObservation {
+  cropName: string | null;
+  price: number | null;
+  trend: string | null;
+  confidence: number | null;
+  rawText: string | null;
+  candidate: string | null;
+  itemName: string | null;
+  reason: string | null;
+}
+export interface AutoPublished {
+  id: string;
+  ownerToken: string | null;
+  starCode: string | null;
+  cropName: string | null;
+  price: number | null;
+  itemName: string | null;
+}
+export interface AutoChannel {
+  windowKey: string;
+  items: AutoObservation[];
+  itemNames: string[];
+  lowConfidenceItems: AutoObservation[];
+  uncertainItems: AutoObservation[];
+  published: AutoPublished[];
+  status: 'published' | 'draft' | 'skipped_duplicate' | 'partial' | 'failed' | 'skipped';
+  error: string | null;
+}
+export interface AggregatorAutoReport {
+  schemaVersion: 1;
+  updatedAt: string;
+  reportId: string;
+  mode: 'auto_publish' | 'draft_only';
+  identity: AggregatorIdentity;
+  vegetablePrice: AutoChannel;
+  shop: AutoChannel;
+  consumedByUiReportId: string | null;
+}
+export interface AggregatorAutoReportAck { ok: boolean; matched: boolean }
 export interface ShopHotData {
   searched: { keyword: string; count: number }[];
   copied: { itemName: string; starCode: string; count: number }[];

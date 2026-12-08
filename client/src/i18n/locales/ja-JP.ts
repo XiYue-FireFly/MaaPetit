@@ -1,5 +1,17 @@
 export default {
   aggregator: {
+    autoSync: {
+      synced: "グレンの収集レポートを同期しました。",
+      failed: "グレンの収集レポートを同期できませんでした。更新して再試行してください。",
+      storage: "収集データが端末に保存されたことを確認できませんでした。レポートは同期待ちです。ブラウザーのストレージを確認して再試行してください。",
+      conflict: "{{channels}} の下書きを保持しました。既存の下書きを処理して編集画面を閉じ、更新すると同期を続けられます。",
+      review: "グレンの収集レポートを同期しました。投稿の下書きを開き、確認が必要な項目や残りの項目を確認してください。",
+      uncertain: "公開済みか先に確認してください：{{detail}}",
+      unknownCrop: "認識できない作物：{{detail}}",
+      invalidPrice: "価格を確認してください",
+      lowConfidence: "認識の確度が低い項目：{{detail}}",
+      overflow: "すべての項目を下書きに保存しました。一度に最大50件まで投稿できます。今回投稿する項目を整理してください。",
+    },
     "tabTitle": "コミュニティ市場",
     "channelsLabel": "市場チャンネル",
     "channels": {
@@ -124,6 +136,7 @@ export default {
 },
   // 共通
   common: {
+    workbenchSaveFailed: "コレクションの進捗を保存できませんでした。アプリを閉じると今回の変更が失われる可能性があります。",
     confirm: '確定',
     cancel: 'キャンセル',
     undo: '元に戻す',
@@ -550,6 +563,10 @@ export default {
 
   // コントローラー
   controller: {
+    noWindowCandidates: "タイトルまたはウィンドウクラスが一致するゲームウィンドウがありません。ゲームのメインウィンドウを開いて再試行してください。",
+    windowClassMismatch: "タイトルは一致しましたが、ウィンドウクラスが一致しません。ゲームのメインウィンドウが開いていることを確認してください。",
+    windowTitleMismatch: "ウィンドウクラスは一致しましたが、タイトルが一致しません。ゲームがメインウィンドウまで進んでいることを確認してください。",
+    windowFiltersMismatch: "タイトルとウィンドウクラスが別々のウィンドウに一致しました。ゲームのメインウィンドウが開いていることを確認してください。",
     title: 'コントローラー',
     selectController: 'コントローラーを選択',
     adb: 'Android デバイス',
@@ -653,6 +670,10 @@ export default {
       taskSucceeded: 'タスクが完了しました: {{name}}',
       taskFailed: 'タスクが失敗しました: {{name}}',
       stopTask: 'タスクを停止',
+      scheduleMissed: "スケジュールされたタスクを実行できませんでした [{{policy}}] {{time}}",
+      scheduleBusy: "タブで別のタスクを実行中のため、スケジュールされたタスクをスキップしました [{{policy}}] {{time}}",
+      scheduleStarted: "スケジュールされたタスクを開始しました [{{policy}}] {{time}}",
+      scheduleFailed: "スケジュールされたタスクを開始できませんでした [{{policy}}] {{time}}",
       // スケジュールメッセージ
       scheduleStarting: 'スケジュール実行を開始 [{{policy}}] {{time}}',
       // Agent メッセージ
@@ -1444,6 +1465,7 @@ export default {
     notifySucceeded: '完了 {{count}} 件',
     notifyFailedList: '未完了：{{tasks}}',
     failureHints: {
+      glen_shop_publish: "グレンでの収集と投稿が完了しませんでした。グレンのエリアが解放済みで、ゲームウィンドウを認識でき、星空コードが使えることを確認してください。集約サイトに確認が必要な下書きがないか確認してください。",
       start_game: 'ゲーム起動に失敗しました：設定のランチャーまたは実行ファイルパスを確認するか、手動でプチプラネットを起動してメイン画面に入ってから再実行してください。',
       daily_routine: '日課一括処理が中断されました：ゲームウィンドウが認識可能な状態か確認し（16:9 ウィンドウ／ボーダレス推奨、HDR・フィルター OFF）、スマホキー設定を見直してください。',
       crop_market_check: 'グレンの市場タスクが未完了です：グレンの市場が解放済みか、マップキーと決定キーがゲーム内設定と一致しているか確認してください。',

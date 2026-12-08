@@ -1,12 +1,19 @@
 import type { AggregatorChannel, AggregatorIdentity } from '@/types/aggregator';
 import { normalizeStarCode } from '@/services/aggregatorService';
+import { writeVerifiedAggregatorStorage } from '@/services/aggregatorStorage';
 import { DEFAULT_VEGETABLE_CROPS, FEATURED_FLOWER_TYPES, type VegetableRowInput } from './aggregatorUtils';
 
 export const PUBLISH_DRAFT_STORAGE_KEY = 'maapetit.aggregator.publishDrafts.v1';
 
+export interface AutoDraftDetails {
+  reportId: string | null;
+  reviewNotes: string[];
+}
+export type ShopPublishDraft = { channel: 'shop'; names: string; identity?: AggregatorIdentity; auto?: AutoDraftDetails };
+export type VegetablePublishDraft = { channel: 'vegetable_price'; vegetables: VegetableRowInput[]; auto?: AutoDraftDetails };
 export type PublishDraft =
-  | { channel: 'shop'; names: string; identity?: AggregatorIdentity }
-  | { channel: 'vegetable_price'; vegetables: VegetableRowInput[] }
+  | ShopPublishDraft
+  | VegetablePublishDraft
   | { channel: 'featured_flower'; flowers: { flower: string; starCode: string }[] }
   | { channel: 'consignment'; consignments: { itemName: string; itemCount: string }[]; identity?: AggregatorIdentity }
   | { channel: 'wanted'; itemName: string; itemCount: string; post: string; identity?: AggregatorIdentity };
@@ -19,6 +26,7 @@ const forbiddenKey = (value: unknown): boolean => {
   return Object.entries(value).some(([key, child]) => ['__proto__', 'constructor', 'prototype'].includes(key) || forbiddenKey(child));
 };
 const clipped = (value: unknown, max: number): string => typeof value === 'string' ? Array.from(value).slice(0, max).join('') : '';
+export const autoObservationPrice = (value: unknown): string => typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
 const identityOf = (value: unknown): AggregatorIdentity | null => {
   if (!ownObject(value)) return null;
   return { starCode: normalizeStarCode(clipped(value.starCode, 64)), authorName: clipped(value.authorName, 30), authorUid: clipped(value.authorUid ?? value.gameUid, 9) };
@@ -33,29 +41,44 @@ const crop = (value: unknown): string => typeof value === 'string' && DEFAULT_VE
 const flower = (value: unknown): string => typeof value === 'string' && (FEATURED_FLOWER_TYPES as readonly string[]).includes(value) ? value : FEATURED_FLOWER_TYPES[0];
 const nonEmpty = (draft: PublishDraft): boolean => hasUnsavedPublishDraft(draft.channel, draft as unknown as Record<string, unknown>, { starCode: '', authorName: '', authorUid: '' });
 
+function autoDetails(value: unknown): AutoDraftDetails | undefined {
+  if (!ownObject(value) || !Array.isArray(value.reviewNotes) || !value.reviewNotes.every(note => typeof note === 'string')) return undefined;
+  const reportId = value.reportId;
+  if (reportId !== null && (typeof reportId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(reportId))) return undefined;
+  return { reportId, reviewNotes: value.reviewNotes };
+}
+
+function vegetableRows(value: unknown, auto?: AutoDraftDetails): VegetableRowInput[] {
+  if (!Array.isArray(value)) return [];
+  const rows = auto ? value : value.slice(0, 50);
+  return rows.filter(ownObject).map(row => ({
+    starCode: normalizeStarCode(clipped(row.starCode, 64)),
+    authorName: clipped(row.authorName, 30),
+    gameUid: clipped(row.gameUid ?? row.authorUid, 9),
+    cropName: auto && row.cropName === '' ? '' : crop(row.cropName),
+    price: typeof row.price === 'string' ? clipped(row.price, 32) : autoObservationPrice(row.price),
+    note: clipped(row.note, 500),
+  }));
+}
+
 function sanitizeDraft(channel: AggregatorChannel, value: unknown): PublishDraft | null {
   if (!ownObject(value) || forbiddenKey(value)) return null;
   const fresh = identityOf(value.identity);
   switch (channel) {
     case 'shop': {
-      const draft: PublishDraft = { channel, names: clipped(value.names, 4000), ...(fresh ? { identity: fresh } : {}) };
-      return draft.names.trim() || fresh ? draft : null;
+      const auto = autoDetails(value.auto);
+      const names = typeof value.names === 'string' && auto ? value.names : clipped(value.names, 4000);
+      const draft: ShopPublishDraft = { channel, names, ...(fresh ? { identity: fresh } : {}), ...(auto ? { auto } : {}) };
+      return names.trim() || fresh || auto?.reviewNotes.length ? draft : null;
     }
     case 'vegetable_price': {
-      const rows = Array.isArray(value.vegetables) ? value.vegetables.slice(0, 50).flatMap(row => {
-        if (!ownObject(row) || forbiddenKey(row)) return [];
-        if (!identityOf(row)) return [];
-        return [{
-          starCode: normalizeStarCode(clipped(row.starCode, 64)),
-          authorName: clipped(row.authorName, 30),
-          gameUid: clipped(row.gameUid ?? row.authorUid, 9),
-          cropName: crop(row.cropName),
-          price: clipped(row.price, 32),
-          note: clipped(row.note, 500),
-        }];
-      }) : [];
-      const draft: PublishDraft = { channel, vegetables: rows.length ? rows : [defaultVegetable({ starCode: '', authorName: '', authorUid: '' })] };
-      return nonEmpty(draft) ? draft : null;
+      const auto = autoDetails(value.auto);
+      const rows = vegetableRows(value.vegetables, auto);
+      const draft: VegetablePublishDraft = {
+        channel, vegetables: rows.length ? rows : [defaultVegetable({ starCode: '', authorName: '', authorUid: '' })],
+        ...(auto ? { auto } : {}),
+      };
+      return auto && rows.length || nonEmpty(draft) ? draft : null;
     }
     case 'featured_flower': {
       const rows = Array.isArray(value.flowers) ? value.flowers.slice(0, 50).flatMap(row => ownObject(row) && !forbiddenKey(row)
@@ -96,6 +119,32 @@ export function loadPublishDraft(channel: AggregatorChannel): PublishDraft | nul
   return draft ? structuredClone(draft) : null;
 }
 
+/** Check the live draft before writing. Existing drafts keep precedence over the disk report. */
+export function persistAutoPublishDraft(draft: ShopPublishDraft | VegetablePublishDraft): (() => void) | null {
+  const previous = localStorage.getItem(PUBLISH_DRAFT_STORAGE_KEY);
+  const store: unknown = previous === null ? {} : JSON.parse(previous);
+  if (!ownObject(store) || forbiddenKey(store)) throw new Error('Invalid aggregator draft storage');
+  const existing = sanitizeDraft(draft.channel, store[draft.channel]);
+  const expected = sanitizeDraft(draft.channel, draft);
+  if (!expected || JSON.stringify(expected) !== JSON.stringify(draft)) throw new Error('Invalid automatic draft');
+  if (existing) {
+    // A replacement report can carry the same observations under a new ID.
+    // Only an untouched automatic draft with identical contents can be advanced.
+    if (!('auto' in existing) || !existing.auto?.reportId) return null;
+    const replay = { ...existing, auto: { ...existing.auto, reportId: draft.auto?.reportId } };
+    if (JSON.stringify(replay) !== JSON.stringify(expected)) return null;
+  }
+  writeVerifiedAggregatorStorage(PUBLISH_DRAFT_STORAGE_KEY, { ...store, [draft.channel]: expected }, previous);
+  // The other channel can be added to the same storage key during this sync.
+  return () => {
+    const raw = localStorage.getItem(PUBLISH_DRAFT_STORAGE_KEY);
+    const current: unknown = raw === null ? null : JSON.parse(raw);
+    if (!ownObject(current) || forbiddenKey(current) || JSON.stringify(current[draft.channel]) !== JSON.stringify(expected)) {
+      throw new Error('Aggregator draft readback failed');
+    }
+  };
+}
+
 /** A content-only draft must use the current saved identity on every open. */
 export function resolvePublishDraftIdentity(draft: PublishDraft | null, savedIdentity: AggregatorIdentity): AggregatorIdentity {
   return draft && 'identity' in draft && draft.identity ? { ...draft.identity } : { ...savedIdentity };
@@ -130,30 +179,26 @@ function resolvedIdentity(form: Record<string, unknown>, savedIdentity: Aggregat
   return identityOf(form.identity) ?? savedIdentity;
 }
 
-export function buildPublishDraftIfDirty(channel: AggregatorChannel, form: unknown, savedIdentity: AggregatorIdentity): PublishDraft | null {
+export function buildPublishDraftIfDirty(
+  channel: AggregatorChannel, form: unknown, savedIdentity: AggregatorIdentity, automaticDraft?: AutoDraftDetails,
+): PublishDraft | null {
   if (!ownObject(form)) return null;
   const identity = resolvedIdentity(form, savedIdentity), identityChanged = !sameIdentity(identity, savedIdentity);
+  const auto = automaticDraft && { ...automaticDraft, reportId: null };
   switch (channel) {
     case 'shop': {
-      const names = clipped(form.names, 4000);
-      return names.trim() || identityChanged ? { channel, names, ...(identityChanged ? { identity } : {}) } : null;
+      const names = typeof form.names === 'string' && auto ? form.names : clipped(form.names, 4000);
+      return names.trim() || identityChanged || auto?.reviewNotes.length
+        ? { channel, names, ...(identityChanged || auto ? { identity } : {}), ...(auto ? { auto } : {}) } : null;
     }
     case 'vegetable_price': {
-      const vegetables = (Array.isArray(form.vegetables) ? form.vegetables : []).slice(0, 50).filter(ownObject).map(row => {
-        return {
-          starCode: normalizeStarCode(clipped(row.starCode, 64)),
-          authorName: clipped(row.authorName, 30),
-          gameUid: clipped(row.gameUid ?? row.authorUid, 9),
-          cropName: crop(row.cropName),
-          price: clipped(row.price, 32),
-          note: clipped(row.note, 500),
-        };
-      });
+      const vegetables = vegetableRows(form.vegetables, auto);
       const changed = vegetables.some(row => row.starCode !== savedIdentity.starCode
         || row.authorName !== savedIdentity.authorName
         || row.gameUid !== savedIdentity.authorUid
         || row.cropName !== '小麦' || !!row.price.trim() || !!row.note.trim());
-      return vegetables.length > 1 || changed ? { channel, vegetables: vegetables.length ? vegetables : [defaultVegetable(savedIdentity)] } : null;
+      return vegetables.length > 1 || changed
+        ? { channel, vegetables: vegetables.length ? vegetables : [defaultVegetable(savedIdentity)], ...(auto ? { auto } : {}) } : null;
     }
     case 'featured_flower': {
       const flowers = (Array.isArray(form.flowers) ? form.flowers : []).slice(0, 50).filter(ownObject)

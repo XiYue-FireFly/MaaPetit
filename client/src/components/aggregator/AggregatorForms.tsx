@@ -2,11 +2,11 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { aggregatorMutate, getAggregatorIdentity, setAggregatorIdentity, getAggregatorClientToken, normalizeStarCode, setAggregatorOwnerToken } from '@/services/aggregatorService';
+import { aggregatorMutate, getAggregatorIdentity, setAggregatorIdentity, getAggregatorClientToken, normalizeStarCode, setAggregatorOwnerToken, splitShopItemNames } from '@/services/aggregatorService';
 import type { AggregatorChannel, AggregatorIdentity, AggregatorItem, AggregatorMutateRequest } from '@/types/aggregator';
 import { AggregatorDialog, Field, inputClass, buttonClass, primaryClass } from './AggregatorDialog';
 import { CHANNEL_OWNER_ENDPOINT, FEATURED_FLOWER_TYPES, DEFAULT_VEGETABLE_CROPS, validateIdentityInput, validateShopPublishInput, validateVegetableRows, validateFlowerRows, validateConsignmentInput, validateWantedInput, extractOwnerEntriesFromMutationResponse, extractWantedMatches, buildVegetableTitle, buildVegetableContent, getCropPriceRange, type VegetableRowInput } from './aggregatorUtils';
-import { buildPublishDraftIfDirty, clearPublishDraft, hasUnsavedPublishDraft, loadPublishDraft, resolvePublishDraftIdentity, retainUnsentVegetableRows, savePublishDraft, type PublishDraft } from './aggregatorDraft';
+import { buildPublishDraftIfDirty, clearPublishDraft, loadPublishDraft, resolvePublishDraftIdentity, retainUnsentVegetableRows, savePublishDraft, type PublishDraft } from './aggregatorDraft';
 
 export function IdentityFields({ value, onChange }: { value: AggregatorIdentity; onChange: (next: AggregatorIdentity) => void }) {
   const { t } = useTranslation();
@@ -34,6 +34,7 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
   const initialDraftRef = useRef<PublishDraft | null>(null);
   if (!initialized.current) { savedIdentityRef.current = getAggregatorIdentity(); initialDraftRef.current = loadPublishDraft(channel); initialized.current = true; }
   const initialDraft = initialDraftRef.current;
+  const automaticDraft = useRef(initialDraft && 'auto' in initialDraft ? initialDraft.auto : undefined);
   const restoredIdentity = resolvePublishDraftIdentity(initialDraft, savedIdentityRef.current);
   const [identity, setIdentity] = useState<AggregatorIdentity>(restoredIdentity), [names, setNames] = useState(initialDraft?.channel === 'shop' ? initialDraft.names : ''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [itemName, setItemName] = useState(initialDraft?.channel === 'wanted' ? initialDraft.itemName : ''), [itemCount, setItemCount] = useState(initialDraft && 'itemCount' in initialDraft ? initialDraft.itemCount : '1'), [post, setPost] = useState(initialDraft?.channel === 'wanted' ? initialDraft.post : '');
@@ -45,15 +46,19 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
     : channel === 'vegetable_price' ? { vegetables }
       : channel === 'featured_flower' ? { flowers }
         : channel === 'consignment' ? { consignments, identity } : { itemName, itemCount, post, identity };
-  const hasUnsavedDraft = hasUnsavedPublishDraft(channel, form, savedIdentityRef.current);
+  const draft = buildPublishDraftIfDirty(channel, form, savedIdentityRef.current, automaticDraft.current);
+  const hasUnsavedDraft = draft !== null;
+  const formSnapshot = JSON.stringify(form);
+  const previousForm = useRef(formSnapshot);
   useEffect(() => {
-    if (publishedRef.current) return;
-    const draft = buildPublishDraftIfDirty(channel, form, savedIdentityRef.current);
+    if (publishedRef.current || previousForm.current === formSnapshot) return;
+    previousForm.current = formSnapshot;
     if (draft) savePublishDraft(channel, draft);
     else { clearPublishDraft(channel); setRestoredFromDraft(false); }
-  }, [channel, identity, names, vegetables, flowers, consignments, itemName, itemCount, post]);
+  }, [channel, draft, formSnapshot]);
   const resetDraft = () => {
     const latestIdentity = getAggregatorIdentity();
+    automaticDraft.current = undefined;
     savedIdentityRef.current = latestIdentity;
     setIdentity(latestIdentity); setNames(''); setVegetables([{ starCode: latestIdentity.starCode, authorName: latestIdentity.authorName, gameUid: latestIdentity.authorUid, cropName: '小麦', price: '', note: '' }]);
     setFlowers([{ flower: FEATURED_FLOWER_TYPES[0], starCode: latestIdentity.starCode }]); setConsignments([{ itemName: '', itemCount: '1' }]);
@@ -84,7 +89,12 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
         matches = [...matches, ...extractWantedMatches(response.data)]; completed++;
       }
       publishedRef.current = true;
-      clearPublishDraft(channel); setRestoredFromDraft(false);
+      if (channel === 'shop' && automaticDraft.current?.reviewNotes.length) {
+        savePublishDraft(channel, { channel, names: '', identity, auto: { ...automaticDraft.current, reportId: null } });
+      } else {
+        clearPublishDraft(channel);
+      }
+      setRestoredFromDraft(false);
       toast.success(t('aggregator.published')); onPublished(matches);
     } catch (cause) {
       // Retain only unsent/failed rows so a retry cannot duplicate successful friends.
@@ -98,6 +108,11 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
     <form id={id} onSubmit={event => { event.preventDefault(); void publish(); }}>
       <fieldset disabled={busy} className="space-y-4 min-w-0">
         {restoredFromDraft && <p role="status" className="rounded-lg bg-accent/10 px-3 py-2 text-xs text-text-secondary">{t('aggregator.draftRestored')}</p>}
+        {channel === 'shop' && !!automaticDraft.current?.reviewNotes.length && <ul className="max-h-40 overflow-y-auto list-disc pl-5 text-sm text-text-secondary break-words">
+          {automaticDraft.current.reviewNotes.map((note, index) => <li key={index}>{note}</li>)}
+        </ul>}
+        {automaticDraft.current && (channel === 'shop' && splitShopItemNames(names).length > 50 || channel === 'vegetable_price' && vegetables.length > 50) &&
+          <p role="status" className="text-sm text-text-secondary">{t('aggregator.autoSync.overflow')}</p>}
         <p className="text-sm text-text-secondary">{t('aggregator.publishHint')}</p>
         {!['vegetable_price', 'featured_flower'].includes(channel) && <IdentityFields value={identity} onChange={setIdentity} />}
         {channel === 'shop' && <Field label={t('aggregator.batchNames')}><textarea className={`${inputClass} min-h-36`} value={names} onChange={e => setNames(e.target.value)} placeholder={t('aggregator.batchHint')} /></Field>}
@@ -107,7 +122,7 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
             return <section key={i} className="space-y-3 py-3 border-b border-border last:border-b-0">
               <div className="flex justify-between items-center"><h3 className="font-medium text-sm">{t('aggregator.friendRow', { count: i + 1 })}</h3><button type="button" disabled={vegetables.length === 1} className={buttonClass} aria-label={t('aggregator.removeRow')} onClick={() => setVegetables(rows => rows.filter((_, index) => index !== i))}><Trash2 className="w-4 h-4" /></button></div>
               <IdentityFields value={{ starCode: row.starCode, authorName: row.authorName, authorUid: row.gameUid }} onChange={v => changeVegetable(i, { starCode: v.starCode, authorName: v.authorName, gameUid: v.authorUid })} />
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3"><Field label={t('aggregator.crop')}><select className={inputClass} value={row.cropName} onChange={e => changeVegetable(i, { cropName: e.target.value })}>{DEFAULT_VEGETABLE_CROPS.map(crop => <option key={crop}>{crop}</option>)}</select></Field><Field label={`${t('aggregator.price')} (${range[0]}–${range[1]})`}><input className={inputClass} type="number" min={range[0]} max={range[1]} step="any" value={row.price} onChange={e => changeVegetable(i, { price: e.target.value })} /></Field><Field label={t('aggregator.note')}><input className={inputClass} value={row.note} maxLength={500} onChange={e => changeVegetable(i, { note: e.target.value })} /></Field></div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3"><Field label={t('aggregator.crop')}><select className={inputClass} value={row.cropName} onChange={e => changeVegetable(i, { cropName: e.target.value })}>{!row.cropName && <option value="">{t('aggregator.crop')}</option>}{DEFAULT_VEGETABLE_CROPS.map(crop => <option key={crop}>{crop}</option>)}</select></Field><Field label={`${t('aggregator.price')} (${range[0]}–${range[1]})`}><input className={inputClass} type="number" min={range[0]} max={range[1]} step="any" value={row.price} onChange={e => changeVegetable(i, { price: e.target.value })} /></Field><Field label={t('aggregator.note')}><input className={inputClass} value={row.note} maxLength={500} onChange={e => changeVegetable(i, { note: e.target.value })} /></Field></div>
             </section>;
           })}
           <button type="button" disabled={vegetables.length >= 50} className={buttonClass} onClick={() => setVegetables(rows => [...rows, { ...rows[rows.length - 1], price: '', cropName: '小麦' }])}><Plus className="w-4 h-4" />{t('aggregator.addFriend')}</button>

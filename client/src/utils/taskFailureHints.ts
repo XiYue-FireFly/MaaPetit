@@ -13,6 +13,8 @@ export function buildTaskFailureHint({ entryName }: TaskFailureHintInput): strin
       return i18n.t('taskRuntime.failureHints.daily_routine');
     case 'crop_market_check':
       return i18n.t('taskRuntime.failureHints.crop_market_check');
+    case 'glen_shop_publish':
+      return i18n.t('taskRuntime.failureHints.glen_shop_publish');
     case 'galactic_bazaar_daily':
       return i18n.t('taskRuntime.failureHints.galactic_bazaar_daily');
     case 'fishing_spot':

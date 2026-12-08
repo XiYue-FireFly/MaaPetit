@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { apiGet, apiPost } from '@/utils/backendApi';
 import { isTauri } from '@/utils/paths';
-import type { AggregatorCacheStatus, AggregatorEndpoint, AggregatorFetchRequest, AggregatorFetchResponse, AggregatorItem, AggregatorIdentity, AggregatorMutateRequest, AggregatorMutateResponse } from '@/types/aggregator';
+import type { AggregatorAutoReport, AggregatorAutoReportAck, AggregatorCacheStatus, AggregatorEndpoint, AggregatorFetchRequest, AggregatorFetchResponse, AggregatorItem, AggregatorIdentity, AggregatorMutateRequest, AggregatorMutateResponse } from '@/types/aggregator';
+import { writeVerifiedAggregatorStorage } from './aggregatorStorage';
 
 const paths: Record<AggregatorEndpoint, string> = {
   shop_items: '/shop/shop/items', shop_hot: '/shop/shop/items/hot',
@@ -280,6 +281,39 @@ export async function aggregatorMutate<T = unknown>(request: AggregatorMutateReq
   return apiPost('/aggregator/mutate', request);
 }
 
+function autoReportDevProxyUnavailable(error: unknown): boolean {
+  // Vite's disconnected proxy returns an empty 500. Axum report failures carry JSON.
+  return import.meta.env.DEV && error instanceof Error
+    && /^API GET \/aggregator\/(?:auto-report|status) failed \((500|502|503|504)\):\s*$/.test(error.message);
+}
+
+export async function aggregatorReadAutoReport(): Promise<AggregatorAutoReport | null> {
+  try {
+    if (isTauri()) return await invoke('aggregator_read_auto_report');
+    return await apiGet('/aggregator/auto-report');
+  } catch (error) {
+    if (autoReportDevProxyUnavailable(error)) return null;
+    throw new Error('Automatic report could not be read');
+  }
+}
+
+export async function aggregatorAckAutoReport(reportId: string): Promise<AggregatorAutoReportAck> {
+  validateAggregatorId(reportId);
+  try {
+    if (isTauri()) return await invoke('aggregator_ack_auto_report', { reportId });
+    if (import.meta.env.DEV) {
+      try { await apiGet('/aggregator/status'); }
+      catch (error) {
+        if (autoReportDevProxyUnavailable(error)) return { ok: false, matched: false };
+        throw error;
+      }
+    }
+    return await apiPost('/aggregator/auto-report/ack', { reportId });
+  } catch {
+    throw new Error('Automatic report could not be acknowledged');
+  }
+}
+
 export const normalizeStarCode = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 export const isValidStarCode = (value: string) => /^[A-Z0-9]{8}$/.test(value) && /[A-Z]/.test(value);
 export const isValidGameUid = (value: string) => value === '' || /^\d{9}$/.test(value);
@@ -287,6 +321,7 @@ export const CROP_PRICE_RANGES: Readonly<Record<string, readonly [number, number
   '小麦': [6, 24], '辣椒': [6, 24], '水稻': [6, 24],
   '番茄': [12, 48], '菠萝': [12, 48], '卷心菜': [12, 48], '玉米': [12, 48], '土豆': [12, 48],
   '甜瓜': [12, 48], '胡萝卜': [12, 48], '茄子': [12, 48], '黄瓜': [12, 48], '草莓': [12, 48],
+  '百香果': [0, 48],
 };
 export function isValidCropPrice(crop: string, price: number) {
   const [min, max] = Object.prototype.hasOwnProperty.call(CROP_PRICE_RANGES, crop) ? CROP_PRICE_RANGES[crop] : [0, 48];
@@ -396,10 +431,26 @@ export function getAggregatorClientToken(): string {
   writeLocal('clientToken', transientClientToken); return transientClientToken;
 }
 export function getAggregatorIdentity(): AggregatorIdentity {
-  const raw = readLocal<unknown>('identity', {});
+  return parseIdentity(readLocal<unknown>('identity', {}));
+}
+function parseIdentity(raw: unknown): AggregatorIdentity {
   if (!raw || typeof raw !== 'object') return { starCode: '', authorName: '', authorUid: '' };
   const v = raw as Record<string, unknown>;
   return { starCode: typeof v.starCode === 'string' ? normalizeStarCode(v.starCode) : '', authorName: typeof v.authorName === 'string' ? Array.from(v.authorName).slice(0, 15).join('') : '', authorUid: typeof v.authorUid === 'string' && isValidGameUid(v.authorUid) ? v.authorUid : '' };
+}
+export function mergeAutoAggregatorIdentity(incoming: AggregatorIdentity): { identity: AggregatorIdentity; verify?: () => void } {
+  const key = STORAGE_PREFIX + 'identity';
+  const previous = localStorage.getItem(key);
+  const saved = parseIdentity(previous === null ? null : JSON.parse(previous));
+  const starCode = incoming.starCode.trim().toUpperCase();
+  if (!isValidStarCode(starCode)) return { identity: { ...saved, starCode: '' } };
+  const name = incoming.authorName.trim(), uid = incoming.authorUid.trim();
+  const identity = {
+    starCode,
+    authorName: name && Array.from(name).length <= 15 ? name : saved.authorName,
+    authorUid: uid && isValidGameUid(uid) ? uid : saved.authorUid,
+  };
+  return { identity, verify: writeVerifiedAggregatorStorage(key, identity, previous) };
 }
 export function setAggregatorIdentity(identity: AggregatorIdentity): AggregatorIdentity {
   const normalized = { starCode: normalizeStarCode(identity.starCode), authorName: identity.authorName.trim(), authorUid: identity.authorUid.trim() };
@@ -407,11 +458,40 @@ export function setAggregatorIdentity(identity: AggregatorIdentity): AggregatorI
   writeLocal('identity', normalized); return normalized;
 }
 type OwnerChannel = Exclude<AggregatorEndpoint, 'shop_hot' | 'vegetable_preset' | 'vegetable_export' | 'wanted_offers'>;
+const validOwnerId = (id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id);
+const validOwnerToken = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= 512;
+function validOwnerTokens(tokens: Record<string, unknown> | undefined): Record<string, string> {
+  const result: Record<string, string> = Object.create(null);
+  for (const [id, value] of Object.entries(tokens ?? {})) {
+    if (validOwnerId(id) && validOwnerToken(value)) result[id] = value;
+  }
+  return result;
+}
 /** Periodic channels discard previous-window ownership as soon as read or written. */
 export function getAggregatorOwnerTokens(endpoint: OwnerChannel, now = Date.now()): Record<string, string> {
   const stored = readLocal<{ windowKey?: string; tokens?: Record<string, unknown> } | null>(`owners.${endpoint}`, null);
-  if (!stored || stored.windowKey !== aggregatorWindowKey(endpoint, now)) { writeLocal(`owners.${endpoint}`, { windowKey: aggregatorWindowKey(endpoint, now), tokens: {} }); return {}; }
-  return Object.fromEntries(Object.entries(stored.tokens ?? {}).filter(([id, value]) => /^[A-Za-z0-9_-]{1,64}$/.test(id) && typeof value === 'string' && value.length > 0 && value.length <= 512)) as Record<string, string>;
+  const windowKey = aggregatorWindowKey(endpoint, now);
+  if (stored?.windowKey !== windowKey) {
+    writeLocal('owners.' + endpoint, { windowKey, tokens: {} });
+    return Object.create(null);
+  }
+  return validOwnerTokens(stored.tokens);
+}
+export function mergeAutoAggregatorOwnerTokens(
+  endpoint: 'shop_items' | 'vegetable_prices',
+  windowKey: string,
+  published: readonly { id: string; ownerToken: string | null }[],
+  now: number,
+): (() => void) | undefined {
+  if (windowKey !== aggregatorWindowKey(endpoint, now)) return;
+  const entries = published.filter(({ id, ownerToken }) => validOwnerId(id) && validOwnerToken(ownerToken));
+  if (!entries.length) return;
+  const key = STORAGE_PREFIX + 'owners.' + endpoint;
+  const previous = localStorage.getItem(key);
+  const stored = previous === null ? null : JSON.parse(previous);
+  const existing = stored?.windowKey === windowKey ? validOwnerTokens(stored.tokens) : {};
+  const tokens = { ...existing, ...Object.fromEntries(entries.map(({ id, ownerToken }) => [id, ownerToken])) };
+  return writeVerifiedAggregatorStorage(key, { windowKey, tokens }, previous);
 }
 export function setAggregatorOwnerToken(endpoint: OwnerChannel, id: string, ownerToken: string | null, now = Date.now()): void {
   validateAggregatorId(id); const tokens = getAggregatorOwnerTokens(endpoint, now);
