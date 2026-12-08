@@ -1,6 +1,41 @@
 @import 'tailwindcss';
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Market-only AA text colors. Never override the app's global theme variables:
+   portal dialogs opt into the same scope as the page. Native dark colors remain. */
+:is([data-testid='aggregator-page'], .aggregator-surface) {
+  --aggregator-accent-text: color-mix(in srgb, var(--color-accent-hover) 88%, var(--color-text-primary));
+  --aggregator-accent-fill: var(--aggregator-accent-text);
+  --aggregator-accent-hover: color-mix(in srgb, var(--color-accent-hover) 78%, var(--color-text-primary));
+  --aggregator-on-accent: var(--color-bg-secondary);
+}
+.dark :is([data-testid='aggregator-page'], .aggregator-surface) {
+  --aggregator-accent-text: var(--color-accent);
+  --aggregator-accent-fill: var(--color-accent);
+  --aggregator-accent-hover: var(--color-accent-hover);
+  --aggregator-on-accent: var(--color-on-accent);
+}
+:is([data-testid='aggregator-page'], .aggregator-surface) .text-accent,
+:is([data-testid='aggregator-page'], .aggregator-surface) .hover\:text-accent:hover {
+  color: var(--aggregator-accent-text) !important;
+}
+:is([data-testid='aggregator-page'], .aggregator-surface) :is(.bg-accent, .\!bg-accent) {
+  background-color: var(--aggregator-accent-fill) !important;
+}
+:is([data-testid='aggregator-page'], .aggregator-surface) :is(.hover\:bg-accent-hover, .hover\:\!bg-accent-hover):hover {
+  background-color: var(--aggregator-accent-hover) !important;
+}
+:is([data-testid='aggregator-page'], .aggregator-surface) :is(.text-on-accent, .\!text-on-accent) {
+  color: var(--aggregator-on-accent) !important;
+}
+:is([data-testid='aggregator-page'], .aggregator-surface) .aggregator-primary {
+  background-color: var(--aggregator-accent-fill) !important;
+  color: var(--aggregator-on-accent) !important;
+}
+:is([data-testid='aggregator-page'], .aggregator-surface) .aggregator-primary:hover {
+  background-color: var(--aggregator-accent-hover) !important;
+}
+
 /* A rare home discovery always uses gold, whichever theme is active. */
 .meteor-status--found,
 .meteor-dialog--found,

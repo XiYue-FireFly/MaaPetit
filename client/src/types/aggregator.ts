@@ -24,7 +24,8 @@ export interface AggregatorPagination { page: number; limit: number; total: numb
 /** Unknown upstream columns remain optional; UI should use guarded fallbacks. */
 export interface AggregatorItem {
   id: string | number; star_code?: string; author_name?: string; author_uid?: string;
-  item_name?: string; item_count?: number; price?: number | string; notes?: string;
+  item_name?: string; item_count?: number; price?: number | string | null; notes?: string | null;
+  catalog_price?: number | string | null; catalog_category?: string | null; catalog_quality?: string | null;
   description?: string; crops_data?: string; related_name?: string; related_value?: string | number;
   flower?: string; created_at?: string; published_at?: string;
   [key: string]: unknown;

@@ -185,6 +185,12 @@ export function getItemOfferCount(item: AggregatorItem): number {
   const raw = Number(item.offer_count ?? item.offers_count ?? 0);
   return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : 0;
 }
+export function getItemDisplayPrice(item: AggregatorItem): number | null {
+  const value = item.price ?? item.catalog_price;
+  if ((typeof value !== 'number' && typeof value !== 'string') || (typeof value === 'string' && !value.trim())) return null;
+  const price = Number(value);
+  return Number.isFinite(price) && price >= 0 ? price : null;
+}
 export type LocalItemOrder = 'recent' | 'oldest' | 'name' | 'likes';
 /** Sort the loaded page only; the proxy contract does not expose global sorting. */
 export function sortClientItems(items: AggregatorItem[], order: LocalItemOrder): AggregatorItem[] {
