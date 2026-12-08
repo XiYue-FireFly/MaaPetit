@@ -1,0 +1,50 @@
+import { useRef, useState, lazy, Suspense } from 'react';
+import { ArrowDownToLine, Loader2, RefreshCw } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useAppStore } from '@/stores/appStore';
+import { isTauri } from '@/utils/paths';
+import { applyUpdateAndRestart } from '@/services/silentUpdater';
+import type { DownloadStatus, InstallStatus } from '@/stores/types';
+
+const Panel = lazy(async () => ({ default: (await import('./UpdatePanel')).UpdatePanel }));
+export function hasCustomTitleBar(): boolean {
+  return isTauri() && /windows|win32|win64/i.test(navigator.userAgent);
+}
+export function updateIndicatorState(download: DownloadStatus, install: InstallStatus) {
+  if (install === 'installing' || install === 'completed') return 'applying';
+  if (install === 'failed' || download === 'failed') return 'failed';
+  if (download === 'completed') return 'ready';
+  return download === 'downloading' ? 'downloading' : 'hidden';
+}
+export function TopBarUpdateIndicator({ placement }: { placement: 'titlebar' | 'tabbar' }) {
+  const { t } = useTranslation();
+  const download = useAppStore(state => state.downloadStatus), install = useAppStore(state => state.installStatus);
+  const info = useAppStore(state => state.updateInfo), progress = useAppStore(state => state.downloadProgress);
+  const anchor = useRef<HTMLButtonElement>(null), [open, setOpen] = useState(false);
+  const state = updateIndicatorState(download, install);
+  if ((placement === 'titlebar') !== hasCustomTitleBar() || state === 'hidden') return null;
+  const percent = Math.max(0, Math.min(100, Math.round(progress?.progress ?? 0)));
+  const determinate = !!progress?.totalSize && percent > 0;
+  const label = t(`silentUpdate.${state}`, { version: info?.versionName ?? '', percent })
+    + (state === 'downloading' && (progress?.speed ?? 0) > 0 ? ` · ${((progress?.speed ?? 0) / 1024 / 1024).toFixed(1)} MiB/s` : '');
+  return <>
+    <button ref={anchor} type="button" data-testid="topbar-update" data-update-state={state}
+      className="w-8 h-8 shrink-0 flex items-center justify-center rounded-full text-accent hover:bg-accent/10 transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+      disabled={state === 'applying'} title={label} aria-label={label} aria-expanded={open}
+      onClick={() => {
+        if (state === 'ready' || install === 'failed') { setOpen(false); void applyUpdateAndRestart(); }
+        else setOpen(value => !value);
+      }}>
+      {state === 'downloading' ? <svg viewBox="0 0 24 24" className={`w-5 h-5 ${determinate ? '' : 'animate-spin motion-reduce:animate-none'}`} aria-hidden="true">
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" opacity=".18" strokeWidth="2" />
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+          strokeDasharray={2 * Math.PI * 9} strokeDashoffset={2 * Math.PI * 9 * (1 - (determinate ? percent / 100 : .25))}
+          transform="rotate(-90 12 12)" className="transition-[stroke-dashoffset] duration-300" />
+        <path d="M12 7v9m-3-3 3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      </svg> : state === 'applying' ? <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        : state === 'ready' ? <ArrowDownToLine className="w-4 h-4 animate-in fade-in duration-200" aria-hidden="true" />
+          : <RefreshCw className="w-4 h-4 text-warning" aria-hidden="true" />}
+    </button>
+    {open && <Suspense fallback={null}><Panel anchorRef={anchor} onClose={() => setOpen(false)} /></Suspense>}
+  </>;
+}

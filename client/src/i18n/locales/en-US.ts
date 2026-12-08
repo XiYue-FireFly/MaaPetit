@@ -1,4 +1,19 @@
 export default {
+  silentUpdate: {
+      "autoUpdate": "Automatic background updates",
+      "autoUpdateHint": "Check and download silently. Click the top bar arrow to apply and restart.",
+      "interval": "Check every",
+      "minutes": "{{count}} minutes",
+      "listening": "Waiting for the next update check",
+      "downloading": "Downloading {{version}} in the background ({{percent}}%)",
+      "ready": "{{version}} is ready. Click to update and restart.",
+      "applying": "Applying update and restarting…",
+      "failed": "Update failed. Click to retry or open settings.",
+      "busy": "Tasks are running. Stop them before applying the update.",
+      "settings": "Open update settings",
+      "updated": "Updated to {{version}}",
+      "gotIt": "Got it"
+  },
   aggregator: {
     "tabTitle": "Community market",
     "channelsLabel": "Market channels",

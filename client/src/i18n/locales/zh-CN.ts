@@ -1,4 +1,19 @@
 export default {
+  silentUpdate: {
+      "autoUpdate": "后台自动更新",
+      "autoUpdateHint": "静默检查并下载，点击顶栏箭头后应用并重启",
+      "interval": "检查周期",
+      "minutes": "{{count}} 分钟",
+      "listening": "等待后台检查更新",
+      "downloading": "正在后台下载 {{version}}（{{percent}}%）",
+      "ready": "{{version}} 已下载，点击重启并更新",
+      "applying": "正在应用更新并重启…",
+      "failed": "更新失败，点击重试或查看设置",
+      "busy": "任务正在运行，请先停止任务再点击更新。",
+      "settings": "打开更新设置",
+      "updated": "已更新至 {{version}}",
+      "gotIt": "知道了"
+  },
   aggregator: {
     "tabTitle": "聚合站",
     "channelsLabel": "聚合站频道",

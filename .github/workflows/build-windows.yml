@@ -147,7 +147,12 @@ jobs:
         shell: pwsh
         env:
           CARGO_INCREMENTAL: '0'
-        run: ./scripts/build.ps1 -Action Package -ClientCache .build/client-cache -SaveClientCache .build/client-cache -PnpmStore .build/pnpm-store
+        run: |
+          $compiler = python -c "import sys; sys.path.insert(0, 'scripts'); import release; print(release.find_makensis() or '')"
+          if (-not $compiler) { throw 'NSIS 3 makensis.exe is required on windows-2022' }
+          & $compiler /VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS compiler verification failed' }
+          ./scripts/build.ps1 -Action Package -InstallerMode Required -ClientCache .build/client-cache -SaveClientCache .build/client-cache -PnpmStore .build/pnpm-store
       - name: Upload npm diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v6

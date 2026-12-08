@@ -408,6 +408,8 @@ export interface AppState {
   saveMirrorChyanGithubPat: (githubPat: string) => Promise<void>;
   clearMirrorChyanGithubPat: () => Promise<void>;
   setMirrorChyanChannel: (channel: UpdateChannel) => void;
+  setMirrorChyanAutoUpdate: (enabled: boolean) => void;
+  setMirrorChyanAutoCheckInterval: (minutes: number) => void;
   setMirrorChyanCustomMirrors: (mirrors: string[]) => void;
   setMirrorChyanCustomMirrorsOnly: (only: boolean) => void;
 

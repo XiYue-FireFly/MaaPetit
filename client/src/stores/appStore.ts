@@ -31,6 +31,7 @@ import {
   DEFAULT_MAX_LOGS_PER_INSTANCE,
   defaultAddTaskPanelHeight,
   defaultMirrorChyanSettings,
+  normalizeAutoUpdateInterval,
   defaultWindowSize,
   normalizeAddTaskPanelHeight,
 } from '@/types/config';
@@ -359,6 +360,8 @@ let legacyCredentialFields: Record<string, unknown> = {};
 function persistableMirrorChyanSettings(settings: MirrorChyanSettings): MirrorChyanSettings {
   const persisted: Record<string, unknown> = {
     channel: settings.channel,
+    autoUpdate: settings.autoUpdate !== false,
+    autoCheckIntervalMinutes: normalizeAutoUpdateInterval(settings.autoCheckIntervalMinutes),
     cdkConfigured: settings.cdkConfigured,
     cdkLast4: settings.cdkLast4,
     githubPatConfigured: settings.githubPatConfigured,
@@ -1563,7 +1566,8 @@ export const useAppStore = create<AppState>()(
             }
             delete safe[key];
           }
-          return safe as unknown as typeof defaultMirrorChyanSettings;
+          return { ...defaultMirrorChyanSettings, ...safe, autoUpdate: safe.autoUpdate !== false,
+            autoCheckIntervalMinutes: normalizeAutoUpdateInterval(safe.autoCheckIntervalMinutes as number | undefined) } as typeof defaultMirrorChyanSettings;
         })(),
         proxySettings: config.settings.proxy,
         showOptionPreview:
@@ -2089,6 +2093,8 @@ export const useAppStore = create<AppState>()(
         mirrorChyanSettings: { ...state.mirrorChyanSettings, ...mirrorChyanMetadata(status) },
       }));
     },
+    setMirrorChyanAutoUpdate: (autoUpdate) => set((state) => ({ mirrorChyanSettings: { ...state.mirrorChyanSettings, autoUpdate } })),
+    setMirrorChyanAutoCheckInterval: (minutes) => set((state) => ({ mirrorChyanSettings: { ...state.mirrorChyanSettings, autoCheckIntervalMinutes: normalizeAutoUpdateInterval(minutes) } })),
     setMirrorChyanChannel: (channel) =>
       set((state) => ({
         mirrorChyanSettings: { ...state.mirrorChyanSettings, channel },

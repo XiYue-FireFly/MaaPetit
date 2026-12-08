@@ -1,4 +1,19 @@
 export default {
+  silentUpdate: {
+      "autoUpdate": "백그라운드 자동 업데이트",
+      "autoUpdateHint": "조용히 확인하고 다운로드합니다. 상단 화살표를 누르면 적용 후 다시 시작합니다.",
+      "interval": "확인 주기",
+      "minutes": "{{count}}분",
+      "listening": "다음 업데이트 확인 대기 중",
+      "downloading": "{{version}} 백그라운드 다운로드 중 ({{percent}}%)",
+      "ready": "{{version}} 준비 완료. 눌러서 업데이트하고 다시 시작하세요.",
+      "applying": "업데이트 적용 및 다시 시작 중…",
+      "failed": "업데이트 실패. 다시 시도하거나 설정을 확인하세요.",
+      "busy": "작업이 실행 중입니다. 중지한 후 업데이트하세요.",
+      "settings": "업데이트 설정 열기",
+      "updated": "{{version}} 업데이트 완료",
+      "gotIt": "확인"
+  },
   aggregator: {
     "tabTitle": "커뮤니티 마켓",
     "channelsLabel": "마켓 채널",
