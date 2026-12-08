@@ -62,6 +62,19 @@ class VisionTests(unittest.TestCase):
 
 
 class PublisherTests(unittest.TestCase):
+    def test_integration_reports_pending_history_and_explicit_failure(self):
+        rows=[dict(crop_name=n,price=18,icon_confidence=.9,ocr_confidence=.9) for n in ('小麦','水稻')]
+        self.publish(crops=rows[:1])
+        during=[];post=self.publisher._post
+        def inspect(*args):
+            during.append(json.loads(self.publisher.report_path.read_text(encoding='utf-8')))
+            return post(*args)
+        self.status=400
+        with patch.object(self.publisher,'_post',side_effect=inspect):result=self.publish(crops=rows)
+        self.assertEqual('already_published',during[0]['vegetable_price']['items'][0]['reason'])
+        self.assertEqual('publication_pending',during[0]['vegetable_price']['items'][1]['reason'])
+        self.assertEqual('not_published',result['vegetable_price']['items'][1]['reason'])
+
     def setUp(self):
         self.assertTrue((ROOT / 'agent/aggregator_publisher.py').is_file(), 'Publisher not implemented')
         self.p = importlib.import_module('aggregator_publisher')
@@ -121,6 +134,8 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(1,len(report['shop']['uncertain_items']))
         self.publish(shop=rows)
         self.assertEqual(1,len(self.calls))
+        draft=self.publish(shop=rows,mode='draft_only')
+        self.assertEqual(1,len(draft['shop']['uncertain_items']))
 
     def test_redirects_are_not_followed_or_retried(self):
         for code in (301,302,303,307,308):

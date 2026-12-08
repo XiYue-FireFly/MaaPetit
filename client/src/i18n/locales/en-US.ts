@@ -1,11 +1,11 @@
 export default {
   aggregator: {
     autoSync: {
-      synced: "Glenn collection report synced.",
-      failed: "Could not sync the Glenn collection report. Refresh to try again.",
+      synced: "Glen collection report synced.",
+      failed: "Could not sync the Glen collection report. Refresh to try again.",
       storage: "The collected data could not be verified in local storage. The report is still pending. Check browser storage and try again.",
       conflict: "Your {{channels}} draft was kept. Finish the existing draft, close the editor, and refresh to continue syncing.",
-      review: "Glenn collection report synced. Open the publish draft to review items and any remainder.",
+      review: "Glen collection report synced. Open the publish draft to review items and any remainder.",
       uncertain: "Check whether this was already published: {{detail}}",
       unknownCrop: "Unrecognized crop: {{detail}}",
       invalidPrice: "Check the price",
@@ -1192,7 +1192,7 @@ export default {
     resetTooltip: 'Game day {{dayKey}} (resets at 06:00), next reset in {{countdown}}',
     countdownHM: '{{hours}}h {{minutes}}m',
     countdownM: '{{minutes}}m',
-    marketTitle: "Glenn's Market",
+    marketTitle: "Glen's Market",
     marketMorning: 'Morning',
     marketMidday: 'Midday',
     marketEvening: 'Evening',
@@ -1200,7 +1200,7 @@ export default {
     marketNextMidday: '12:00 Midday',
     marketNextEvening: '20:00 Evening',
     marketNextCountdown: '{{next}} in {{countdown}}',
-    cropMarketOpenTooltip: "Click to open Glenn's Crop Market profit & dispatch calculator",
+    cropMarketOpenTooltip: "Click to open Glen's Crop Market profit & dispatch calculator",
     flowerWorkbench: 'Flower Hybrid Workbench',
     flowerWorkbenchShort: 'Flowers',
     flowerWorkbenchMeta: 'Recipes · Solver · Tracker',
@@ -1374,8 +1374,8 @@ export default {
       'Choose what you want MaaPetit to handle. You can add, remove, or adjust tasks anytime later.',
     groupDailyTitle: 'All-in-One Daily Routine (T0 + T1)',
     groupDailyDetail:
-      "Resets daily at 06:00: Monthly Pass, Event Check-In, Free Wheel, Farm Scarecrow, Star Express, Glenn's Market, Galactic Bazaar, Little Corner, Mailbox & Loomi Footprints",
-    groupMarketTitle: "Glenn's Market Price Check",
+      "Resets daily at 06:00: Monthly Pass, Event Check-In, Free Wheel, Farm Scarecrow, Star Express, Glen's Market, Galactic Bazaar, Little Corner, Mailbox & Loomi Footprints",
+    groupMarketTitle: "Glen's Market Price Check",
     groupMarketDetail:
       'Run separately after 12:00 / 20:00 price refreshes to auto-sell above your target ratio',
     groupFishingTitle: 'Spot Auto-Fishing',
@@ -1388,7 +1388,7 @@ export default {
     prepareItem3:
       'Run MaaPetit as Administrator if the game runs elevated so screen capture and input work properly.',
     prepareItem4:
-      "Petit Planet resets dailies at 06:00 daily, and Glenn's Market refreshes prices at 12:00 / 20:00.",
+      "Petit Planet resets dailies at 06:00 daily, and Glen's Market refreshes prices at 12:00 / 20:00.",
     prev: 'Back',
     next: 'Next',
     start: 'Get Started',
@@ -1483,13 +1483,13 @@ export default {
     notifySucceeded: 'Completed: {{count}}',
     notifyFailedList: 'Incomplete: {{tasks}}',
     failureHints: {
-      glen_shop_publish: "Glenn collection and publishing did not finish. Check that Glenn's area is unlocked, the game window is recognizable, and your star code is available. Then check the aggregator for a draft to review.",
+      glen_shop_publish: "Glen collection and publishing did not finish. Check that Glen's area is unlocked, the game window is recognizable, and your star code is available. Then check the aggregator for a draft to review.",
       start_game:
         'Failed to launch game: verify the launcher path in settings, or launch Petit Planet manually to the main screen before running tasks.',
       daily_routine:
         'Daily routine interrupted: ensure the game window is recognizable (16:9 windowed/borderless recommended, HDR/filters off) and verify Phone keybind.',
       crop_market_check:
-        "Glenn's Market task incomplete: confirm Glenn's Market is unlocked and Map/Interact keybinds match the game.",
+        "Glen's Market task incomplete: confirm Glen's Market is unlocked and Map/Interact keybinds match the game.",
       galactic_bazaar_daily:
         'Galactic Bazaar daily incomplete: confirm Galactic Bazaar is unlocked and travelable on the map.',
       fishing_spot:
@@ -1691,7 +1691,7 @@ export default {
     marketWindowLabel: 'Current Market Window',
     marketNextReset: '{{next}} in {{countdown}}',
     marketLimitsRule: 'Daily cap {{daily}} · Home crop cap {{own}} · Friend cap {{friend}} · Off-period 50% off',
-    marketSelectCrop: "Select from 14 Glenn's Market Crops",
+    marketSelectCrop: "Select from 14 Glen's Market Crops",
     marketInventoryQty: 'Crops to Sell',
     marketDailyUsed: 'Sold Today (Cap 200)',
     ownPriceLabel: 'Home Planet Price Ratio',

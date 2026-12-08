@@ -72,6 +72,38 @@ function deferred<T>() {
 }
 
 describe('automatic report consumption', () => {
+  it('integration distinguishes historical, pending and confirmed-unsent outcomes without guessing', async () => {
+    const dto = report({ mode: 'auto_publish' });
+    dto.vegetablePrice.status = 'partial';
+    dto.vegetablePrice.items.push(
+      observation({ cropName: '小麦', price: 18, reason: 'already_published' }),
+      observation({ cropName: '水稻', price: 18, reason: 'not_published' }),
+      observation({ cropName: '辣椒', price: 18, reason: 'publication_uncertain' }),
+    );
+    dto.shop.status = 'partial';
+    dto.shop.itemNames.push('Historical', 'Unsent', 'Pending');
+    dto.shop.items.push(
+      observation({ itemName: 'Historical', reason: 'already_published' }),
+      observation({ itemName: 'Unsent', reason: 'not_published' }),
+      observation({ itemName: 'Pending', reason: 'publication_uncertain' }),
+    );
+    await (await setup(dto)).sync();
+    expect(loadPublishDraft('shop')).toMatchObject({ names: 'Unsent', auto: { reviewNotes: ['请先核对是否已发布 Pending'] } });
+    expect(loadPublishDraft('vegetable_price')).toMatchObject({ vegetables: [
+      { cropName: '水稻', price: '18' }, { cropName: '辣椒', price: '', note: expect.stringContaining('请先核对是否已发布') },
+    ] });
+  });
+  it('integration retains credentials but does not ack or expose drafts while publication is pending', async () => {
+    const dto = report({ mode: 'auto_publish' });
+    dto.shop.published.push(published('intermediate'));
+    dto.shop.items.push(observation({ itemName: 'Pending', reason: 'publication_pending' }));
+    const sync = await setup(dto);
+    await sync.sync();
+    expect(service.getAggregatorOwnerTokens('shop_items', now).intermediate).toBe('fixture-token-intermediate');
+    expect(loadPublishDraft('shop')).toBeNull();
+    expect(sync.ack).not.toHaveBeenCalled();
+    expect(sync.complete).not.toHaveBeenCalled();
+  });
   it('FE01 merges only valid identity and preserves existing empty-field fallbacks', async () => {
     service.setAggregatorIdentity(previous);
     const sync = await setup(report({ identity: { ...identity, authorName: ' ', authorUid: '' } }));

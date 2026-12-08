@@ -61,14 +61,14 @@ export function buildAutoPublishDrafts(
 ): { shop: ShopPublishDraft | null; vegetable_price: VegetablePublishDraft | null } {
   const crops = report.vegetablePrice;
   const postedCrops = new Set(publishedForDraft(crops, identity).map(cropKey));
-  // The writer exposes in-progress observations and omits historical duplicates in mixed results.
+  // Current writers label outcomes; older schema-v1 reports remain conservative.
   const autoPublish = report.mode === 'auto_publish';
   const uncertainCrops = new Map(crops.uncertainItems.map(item => [cropKey(item), item]));
   const pendingCrops: { item: AutoObservation; review?: 'uncertain' | 'lowConfidence' }[] = [];
   for (const item of crops.items) {
     const key = cropKey(item);
-    if (postedCrops.has(key) || uncertainCrops.has(key) || crops.status === 'skipped') continue;
-    if (autoPublish) {
+    if (postedCrops.has(key) || item.reason === 'already_published' || uncertainCrops.has(key) || crops.status === 'skipped') continue;
+    if (autoPublish && item.reason !== 'not_published') {
       if (crops.status !== 'published' && crops.status !== 'skipped_duplicate') uncertainCrops.set(key, item);
     } else {
       pendingCrops.push({ item });
@@ -102,17 +102,18 @@ export function buildAutoPublishDrafts(
   const names = new Set<string>();
   const shopNames = [...new Set(shop.itemNames.map(name => name.trim()).filter(Boolean))];
   const additionalNames = [...new Set(shop.items.map(observationName))].filter(name => !shopNames.includes(name));
+  const outcomes = new Map(shop.items.map(item => [observationName(item), item.reason]));
   for (const [index, name] of shopNames.entries()) {
-    if (!name || postedNames.has(name) || uncertainNames.has(name) || shop.status === 'skipped') continue;
-    if (autoPublish && index < 50) {
+    if (!name || postedNames.has(name) || outcomes.get(name) === 'already_published' || uncertainNames.has(name) || shop.status === 'skipped') continue;
+    if (autoPublish && index < 50 && outcomes.get(name) !== 'not_published') {
       if (shop.status !== 'published' && shop.status !== 'skipped_duplicate') uncertainNames.add(name);
     } else {
       names.add(name);
     }
   }
   for (const name of additionalNames) {
-    if (!name || postedNames.has(name) || uncertainNames.has(name) || shop.status === 'skipped') continue;
-    if (autoPublish) uncertainNames.add(name);
+    if (!name || postedNames.has(name) || outcomes.get(name) === 'already_published' || uncertainNames.has(name) || shop.status === 'skipped') continue;
+    if (autoPublish && outcomes.get(name) !== 'not_published') uncertainNames.add(name);
     else names.add(name);
   }
   const reviewNotes = [
@@ -166,6 +167,13 @@ export function createAggregatorAutoSync(options: AutoSyncOptions) {
         ];
         const { identity, verify: verifyIdentity } = mergeAutoAggregatorIdentity(report.identity);
         verify.push(verifyIdentity);
+        // Persist management credentials as they arrive, but do not expose an
+        // editable intermediate draft or ack a publisher that is still running.
+        if (report.mode === 'auto_publish' && [report.shop, report.vegetablePrice]
+          .some(channel => channel.items.some(item => item.reason === 'publication_pending'))) {
+          for (const check of verify) check?.();
+          return { kind: 'idle' };
+        }
         drafts = buildAutoPublishDrafts(report, identity, options.note);
         const open = options.getOpenDraft();
         for (const draft of [drafts.shop, drafts.vegetable_price]) {

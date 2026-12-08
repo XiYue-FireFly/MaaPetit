@@ -967,6 +967,16 @@ pub struct AggregatorState {
     clock: std::sync::atomic::AtomicI64,
 }
 impl AggregatorState {
+    #[cfg(test)]
+    pub(crate) fn loopback_fixture(origin: &str) -> Self {
+        let url = reqwest::Url::parse(origin).expect("explicit test URL");
+        assert_eq!(url.scheme(), "http");
+        assert_eq!(url.host_str(), Some("127.0.0.1"));
+        assert!(url.port().is_some());
+        let mut state = Self::new(None).unwrap();
+        state.origin = origin.into();
+        state
+    }
     pub fn new(directory: Option<PathBuf>) -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())

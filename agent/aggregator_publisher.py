@@ -185,6 +185,12 @@ class Publisher:
             raise PublishError('Publishing ledger invalid; automatic writes blocked') from None
         return state
 
+    @staticmethod
+    def _item_key(ident, channel, window, item):
+        content = item if channel == 'shop' else [item['crop_name'], float(item['price'])]
+        canonical = json.dumps([ident['star_code'],channel,window,content],ensure_ascii=False,sort_keys=True)
+        return hashlib.sha256(canonical.encode()).hexdigest()
+
     def _write_report(self, report, keys):
         old = _read(self.report_path, REPORT_LIMIT)
         result = merge_report(old, report, keys)
@@ -288,28 +294,40 @@ class Publisher:
         try:
             with auto_report_lock(self.root):
                 state = self._state()
+                for name in ('vegetable_price','shop'):
+                    channel = report[name]
+                    values = channel.get('items',channel.get('item_names',[]))
+                    observations = ([dict(item_name=item) for item in values] if name == 'shop' else values)
+                    for index,(item,observation) in enumerate(zip(values,observations)):
+                        prior = state['entries'].get(self._item_key(ident,name,keys[name],item))
+                        observation['reason'] = ('already_published' if prior and prior['state']=='published' else
+                            'publication_uncertain' if prior else 'not_published' if mode=='draft_only' or name=='shop' and index>=50
+                            else 'publication_pending')
+                        if prior and prior['state'] != 'published':
+                            channel['uncertain_items'].append(dict(item_name=item,reason='pending_or_uncertain') if name=='shop'
+                                else dict(crop_name=item['crop_name'],price=item['price'],reason='pending_or_uncertain'))
+                    if name == 'shop': channel['items'] = observations
                 self._write_report(report, keys)
                 write_json(self.state_path, state)
             for name in ('vegetable_price', 'shop'):
                 channel = report[name]
                 if channel['status'] == 'skipped' or mode == 'draft_only':
                     continue
-                values = channel.get('items', channel.get('item_names', []))
+                values = channel.get('item_names',[]) if name=='shop' else channel['items']
                 publish_values = values[:50] if name == 'shop' else values
                 pending, reserved, duplicates = [], [], 0
                 with auto_report_lock(self.root):
                     state = self._state()
                     for item in publish_values:
-                        canonical = json.dumps([ident['star_code'], name, keys[name], item if name == 'shop'
-                                                else [item['crop_name'],float(item['price'])]], ensure_ascii=False, sort_keys=True)
-                        key = hashlib.sha256(canonical.encode()).hexdigest()
+                        key = self._item_key(ident,name,keys[name],item)
                         prior = state['entries'].get(key)
                         if prior:
                             if prior['state'] == 'published':
                                 duplicates += 1
                             else:
-                                channel['uncertain_items'].append(dict(item_name=item, reason='pending_or_uncertain') if name == 'shop'
+                                uncertain = (dict(item_name=item, reason='pending_or_uncertain') if name == 'shop'
                                     else dict(crop_name=item['crop_name'],price=item['price'],reason='pending_or_uncertain'))
+                                if uncertain not in channel['uncertain_items']: channel['uncertain_items'].append(uncertain)
                         else:
                             pending.append(item); reserved.append(key)
                             state['entries'][key] = dict(state='pending', channel=name, window_key=keys[name])
@@ -339,6 +357,11 @@ class Publisher:
                         failed = True; channel['error'] = str(error)
                         channel['published'].extend(error.records)
                         confirmed = {record.get('item_name') for record in error.records} if name == 'shop' else set()
+                        for observation in channel['items']:
+                            item = observation.get('item_name') if name=='shop' else observation
+                            if item in batch:
+                                observation['reason'] = ('already_published' if name=='shop' and item in confirmed else
+                                    'publication_uncertain' if error.uncertain else 'not_published')
                         if error.uncertain:
                             for item in batch:
                                 if name == 'shop' and item in confirmed:
@@ -356,6 +379,9 @@ class Publisher:
                             write_json(self.state_path, state)
                         continue
                     channel['published'].extend(records)
+                    for observation in channel['items']:
+                        item = observation.get('item_name') if name=='shop' else observation
+                        if item in batch: observation['reason'] = 'already_published'
                     with auto_report_lock(self.root):
                         # Preserve credentials first. If either write fails the durable
                         # reservation blocks re-send, even after process restart.

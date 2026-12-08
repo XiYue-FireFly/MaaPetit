@@ -1924,6 +1924,10 @@ fn aggregator_mutation_origin_allowed(headers:&HeaderMap)->bool {
 }
 
 #[cfg(test)]
+#[path = "web_server_integration.rs"]
+mod integration_fixture;
+
+#[cfg(test)]
 mod aggregator_route_tests {
     use super::*;
     #[test]
