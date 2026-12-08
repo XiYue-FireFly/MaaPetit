@@ -1,7 +1,10 @@
 import iconPaths from '@/data/aggregatorWikiIcons.json';
 import type { AggregatorChannel } from '@/types/aggregator';
+import { getApiBase } from '@/utils/backendApi';
+import { isTauri } from '@/utils/paths';
+import { invoke } from '@tauri-apps/api/core';
 
-export interface AggregatorItemIcon { label: string; url: string }
+export interface AggregatorItemIcon { label: string; url: string; fallbackUrl: string }
 export type AggregatorIconInput = string | {
   item_name?: string;
   flower?: string;
@@ -22,7 +25,16 @@ function exact(name: string): AggregatorItemIcon | undefined {
   if (!name || genericNames.has(name) || socialOnly(name)) return;
   const label = Object.prototype.hasOwnProperty.call(paths, name) ? name : Object.prototype.hasOwnProperty.call(aliases, name) ? aliases[name] : name.replace(/色(?=雏菊|月季|百合|帝王花|向日葵|朱顶红)/g, '');
   const path = Object.prototype.hasOwnProperty.call(paths, label) ? paths[label] : '';
-  return WIKI_ICON_PATH.test(path) ? { label, url: WIKI_ICON_BASE + path } : undefined;
+  return WIKI_ICON_PATH.test(path) ? { label, url: `${typeof window === 'undefined' ? '/api' : getApiBase()}/aggregator/icon?name=${encodeURIComponent(label)}`, fallbackUrl: WIKI_ICON_BASE + path } : undefined;
+}
+/** Invoked only after the local HTTP image fails. No work happens during matching. */
+export async function aggregatorIconFallback(icon: AggregatorItemIcon): Promise<string> {
+  if (isTauri()) {
+    const result = await invoke<{ mimeType: string; dataBase64: string }>('aggregator_get_icon', { name: icon.label });
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(result.mimeType) || !/^[A-Za-z0-9+/=]+$/.test(result.dataBase64) || result.dataBase64.length > 2_800_000) throw new Error('Invalid icon response');
+    return `data:${result.mimeType};base64,${result.dataBase64}`;
+  }
+  return icon.fallbackUrl;
 }
 function clean(name: string): string {
   return name
@@ -69,7 +81,7 @@ export function resolveAggregatorItemIcons(channel: AggregatorChannel, input: Ag
   const names = channel === 'vegetable_price' && typeof input !== 'string'
     ? (input.crops ?? []).map(crop => normalize(crop.crop)).filter(Boolean)
     : [normalize(typeof input === 'string' ? input : channel === 'featured_flower' ? input.flower ?? '' : input.item_name ?? '')];
-  const key = JSON.stringify([channel, names]);
+  const key = JSON.stringify([channel, names, typeof window === 'undefined' ? '/api' : getApiBase()]);
   const cached = cache.get(key); if (cached) return cached.map(icon => ({ ...icon }));
   const resolved: AggregatorItemIcon[] = [];
   for (const raw of names) {

@@ -211,6 +211,7 @@ pub async fn start_web_server(
     // API 路由
     let api_routes = Router::new()
         .route("/aggregator/fetch", post(handle_aggregator_fetch))
+        .route("/aggregator/icon", get(handle_aggregator_icon))
         .route("/aggregator/mutate", post(handle_aggregator_mutate))
         .route("/aggregator/status", get(handle_aggregator_status))
         .route("/aggregator/cache/clear", post(handle_aggregator_clear))
@@ -1356,6 +1357,15 @@ async fn handle_aggregator_fetch(
 }
 async fn handle_aggregator_status(State(state): State<WebState>) -> impl IntoResponse {
     Json(state.aggregator.status().await)
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AggregatorIconQuery { name: String }
+async fn handle_aggregator_icon(State(state): State<WebState>, Query(query): Query<AggregatorIconQuery>) -> axum::response::Response {
+    match state.aggregator.get_icon(&query.name).await {
+        Ok(icon) => ([(header::CONTENT_TYPE, icon.mime_type), (header::CACHE_CONTROL, "public, max-age=31536000, immutable"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], icon.bytes.clone()).into_response(),
+        Err(error) => aggregator_http_error(error),
+    }
 }
 async fn handle_aggregator_mutate(
     State(state):State<WebState>,headers:HeaderMap,payload:Result<Json<AggregatorMutateRequest>,axum::extract::rejection::JsonRejection>

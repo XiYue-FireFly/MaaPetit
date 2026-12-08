@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AggregatorItemIcon } from './aggregatorIcons';
+import { aggregatorIconFallback } from './aggregatorIcons';
 
 export function getItemVisualLayout(icons: readonly AggregatorItemIcon[], variant: 'card' | 'list') {
   const count = icons.length;
@@ -20,7 +21,13 @@ export function AggregatorItemVisual({ icons, variant = 'card' }: { icons: reado
   return <div data-item-visual={variant} title={title} className={`shrink-0 ${size} ${variant === 'card' ? 'rounded-xl border border-border/60 bg-bg-primary/60 overflow-hidden' : ''}`}>
     {shown.map((icon, index) => <img key={icon.url} src={icon.url} alt={icon.label} title={icon.label} loading="lazy" decoding="async" referrerPolicy="no-referrer"
       className={`object-contain min-w-0 min-h-0 ${variant === 'list' ? count === 1 ? 'w-9 h-9' : 'w-7 h-7' : `w-full h-full ${count === 3 && index === 2 ? '!w-[30px] col-span-2 justify-self-center' : ''}`}`}
-      onError={event => { event.currentTarget.hidden = true; setFailed(previous => new Set([...previous, icon.url])); }} />)}
+      onError={async event => {
+        const image = event.currentTarget;
+        const hide = () => { image.hidden = true; setFailed(previous => new Set([...previous, icon.url])); };
+        if (image.dataset?.fallbackAttempted) { hide(); return; }
+        if (image.dataset) image.dataset.fallbackAttempted = 'true';
+        try { const source = await aggregatorIconFallback(icon); if (image.isConnected) image.src = source; else hide(); } catch { hide(); }
+      }} />)}
     {remaining > 0 && <span className={`flex items-center justify-center rounded-md text-xs font-semibold tabular-nums text-text-secondary bg-bg-tertiary ${variant === 'list' ? 'min-w-6 h-7 px-1' : 'w-full h-full'}`} title={title}>+{remaining}</span>}
   </div>;
 }

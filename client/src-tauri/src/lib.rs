@@ -259,6 +259,7 @@ pub fn run() {
         .invoke_handler(restrict_login_handler(tauri::generate_handler![
             commands::aggregator::aggregator_fetch,
             commands::aggregator::aggregator_mutate,
+            commands::aggregator::aggregator_get_icon,
             commands::aggregator::aggregator_cache_status,
             commands::aggregator::aggregator_clear_cache,
             commands::pearpal::pearpal_status,

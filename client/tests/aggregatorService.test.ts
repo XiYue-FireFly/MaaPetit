@@ -194,19 +194,28 @@ describe('standalone dev cache host', () => {
     let now = Date.parse('2026-12-08T07:00:00+08:00');
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(fresh()).mockResolvedValueOnce(new Response(null, { status: 304 }));
     const client = createAggregatorDevClient(fetcher, () => now);
-    const first = await client.fetch({ endpoint: 'wanted_items' }); now += 60_000;
+    const first = await client.fetch({ endpoint: 'wanted_items' }); now += 180_000;
     const second = await client.fetch({ endpoint: 'wanted_items' });
     expect(fetcher.mock.calls[1][1]?.headers).toEqual({ 'If-None-Match': '"v1"' });
-    expect(second).toMatchObject({ source: 'network_304', fetchedAt: now, expiresAt: now + 60_000, data: first.data });
+    expect(second).toMatchObject({ source: 'network_304', fetchedAt: now, expiresAt: now + 180_000, data: first.data });
     expect(client.status().totalNotModifiedHits).toBe(1);
   });
-  it('shares full habitat data for pages with different page sizes', async () => {
-    const fetcher = vi.fn(async () => fresh({ data: { items: Array.from({ length: 75 }, (_, id) => ({ id: id + 1 })), pagination: { total: '75' } } }));
+  it('shares full habitat data for pages with different page sizes and local search', async () => {
+    const fetcher = vi.fn(async () => fresh({ data: { items: Array.from({ length: 75 }, (_, id) => ({ id: id + 1, item_name: id % 10 === 0 ? `红色电话亭${id}` : `普通家具${id}` })), pagination: { total: '75' } } }));
     const client = createAggregatorDevClient(fetcher);
     await client.fetch({ endpoint: 'shop_items', habitat: true, limit: 20 });
     const second = await client.fetch<{ items: { id: number }[]; pagination: { total: number } }>({ endpoint: 'shop_items', habitat: true, page: 2, limit: 25 });
     expect(second.data.items[0].id).toBe(26); expect(second.data.items).toHaveLength(25); expect(second.data.pagination.total).toBe(75);
+    const searched = await client.fetch<{ items: { id: number; item_name: string }[]; pagination: { total: number } }>({ endpoint: 'shop_items', habitat: true, search: '电话亭', limit: 20 });
+    expect(searched.source).toBe('memory_cache');
+    expect(searched.data.pagination.total).toBe(8);
     expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(normalizeAggregatorRequest({ endpoint: 'shop_items' }).ttl).toBe(120_000);
+    expect(normalizeAggregatorRequest({ endpoint: 'shop_items', habitat: true }).ttl).toBe(300_000);
+    expect(normalizeAggregatorRequest({ endpoint: 'vegetable_prices' }).ttl).toBe(90_000);
+    expect(normalizeAggregatorRequest({ endpoint: 'wanted_items' }).ttl).toBe(180_000);
+    expect(normalizeAggregatorRequest({ endpoint: 'shop_hot' }).ttl).toBe(600_000);
+    expect(normalizeAggregatorRequest({ endpoint: 'vegetable_preset' }).ttl).toBe(900_000);
   });
   it('normalizes preset and vegetable duplicate shapes', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(fresh({ data: ['辣椒'], locked: true })).mockResolvedValueOnce(fresh({ tickets: [{ id: 1 }], items: [{ id: 1 }], pagination: { total: '1' } }));
@@ -226,7 +235,7 @@ describe('standalone dev cache host', () => {
     let now = Date.parse('2026-12-08T07:00:00+08:00');
     const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(fresh()).mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '45' } })).mockResolvedValue(new Response(null, { status: 503 }));
     const client = createAggregatorDevClient(fetcher, () => now);
-    await client.fetch({ endpoint: 'wanted_items' }); now += 60_000;
+    await client.fetch({ endpoint: 'wanted_items' }); now += 180_000;
     expect(await client.fetch({ endpoint: 'wanted_items' })).toMatchObject({ source: 'stale_fallback', stale: true, upstreamStatus: 429 });
     expect(client.status().backoffUntil).toBe(now + 45_000);
     await client.fetch({ endpoint: 'wanted_items', forceRefresh: true }); expect(fetcher).toHaveBeenCalledTimes(2);
@@ -237,7 +246,7 @@ describe('standalone dev cache host', () => {
   });
   it('handles offline errors without repeated upstream attempts and clears per endpoint', async () => {
     let now = Date.now(); const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(fresh()).mockRejectedValue(new TypeError('offline'));
-    const client = createAggregatorDevClient(fetcher, () => now); await client.fetch({ endpoint: 'wanted_items' }); now += 60_000;
+    const client = createAggregatorDevClient(fetcher, () => now); await client.fetch({ endpoint: 'wanted_items' }); now += 180_000;
     expect((await client.fetch({ endpoint: 'wanted_items' })).source).toBe('stale_fallback');
     expect((await client.fetch({ endpoint: 'wanted_items' })).source).toBe('stale_fallback'); expect(fetcher).toHaveBeenCalledTimes(2);
     expect(client.clear('shop_items').memoryEntries).toBe(1); expect(client.clear('wanted_items').memoryEntries).toBe(0);

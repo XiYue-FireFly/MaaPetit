@@ -3,6 +3,8 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import { readFileSync, readdirSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import type { Plugin } from "vite";
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
@@ -33,9 +35,35 @@ const pkg = JSON.parse(
 ) as { version?: string };
 const mxuVersion = pkg.version ?? "0.0.0";
 
+function aggregatorLocalIcons(): Plugin {
+  const paths = JSON.parse(readFileSync(path.resolve(__dirname, 'src/data/aggregatorWikiIcons.json'), 'utf8')) as Record<string, string>;
+  const directory = path.resolve(__dirname, '../cache/aggregator/icons');
+  return { name: 'aggregator-local-icons', apply: 'serve', configureServer(server) {
+    server.middlewares.use(async (request, response, next) => {
+      const url = new URL(request.url ?? '/', 'http://localhost');
+      if (url.pathname !== '/api/aggregator/icon') return next();
+      const name = url.searchParams.get('name') ?? '', rel = Object.prototype.hasOwnProperty.call(paths, name) ? paths[name] : '';
+      if (!name || /[\x00-\x1f\x7f/\\<>:"|?*]/.test(name) || name.includes('..') || /[. ]$/.test(name) || !/^[0-9a-f]\/[0-9a-f]{2}\/[A-Za-z0-9_-]+\.(?:png|webp|jpe?g)$/.test(rel)) {
+        response.statusCode = 400; response.end('Invalid icon name'); return;
+      }
+      try {
+        const extension = rel.split('.').pop()!, file = path.join(directory, `${name}.${extension}`);
+        if ((await stat(file)).size > 2 * 1024 * 1024) return next();
+        const bytes = await readFile(file);
+        const mime = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? 'image/png'
+          : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 ? 'image/jpeg'
+            : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? 'image/webp' : '';
+        if (!mime) return next();
+        response.setHeader('Content-Type', mime); response.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        response.setHeader('X-Content-Type-Options', 'nosniff'); response.end(bytes);
+      } catch { next(); } // Missing files continue to the existing Rust /api proxy.
+    });
+  } };
+}
+
 // https://vite.dev/config/
 export default defineConfig(async () => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [aggregatorLocalIcons(), react(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

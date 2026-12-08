@@ -22,7 +22,7 @@ export function normalizeAggregatorRequest(r: AggregatorFetchRequest) {
   if (!['vegetable_preset', 'shop_hot', 'vegetable_export', 'wanted_offers'].includes(e)) {
     query.page = String(habitat ? 1 : page); query.limit = String(habitat ? 50 : limit);
   }
-  if (['shop_items', 'wanted_items', 'consignment_items'].includes(e) && text(r.search, 64)) query.search = text(r.search, 64);
+  if (!habitat && ['shop_items', 'wanted_items', 'consignment_items'].includes(e) && text(r.search, 64)) query.search = text(r.search, 64);
   if (e === 'consignment_items' && text(r.cursor, 128)) query.cursor = text(r.cursor, 128);
   if (e === 'featured_flowers' && text(r.flower, 32)) query.flower = text(r.flower, 32);
   if (habitat) query.habitat = '1';
@@ -33,13 +33,13 @@ export function normalizeAggregatorRequest(r: AggregatorFetchRequest) {
     if (text(r.crop, 32)) query.crop = text(r.crop, 32);
   }
   const sorted = Object.fromEntries(Object.entries(query).sort(([a], [b]) => a.localeCompare(b)));
-  const ttl = e === 'wanted_offers' ? 0 : e === 'vegetable_export' ? 30_000 : e === 'vegetable_preset' ? 600_000 : e === 'shop_hot' ? 300_000 : e === 'featured_flowers' || habitat ? 180_000 : 60_000;
+  const ttl = e === 'wanted_offers' ? 0 : e === 'vegetable_export' ? 30_000 : e === 'vegetable_preset' ? 900_000 : e === 'shop_hot' ? 600_000 : habitat ? 300_000 : e === 'shop_items' ? 120_000 : e === 'vegetable_prices' ? 90_000 : 180_000;
   if (e === 'wanted_offers') {
     validateAggregatorId(r.id ?? '');
     if (!r.ownerToken || r.ownerToken.length > 512) throw new Error('Owner token required');
-    return { endpoint: e, path: `${paths[e]}/${r.id}/offers`, query: { ownerToken: r.ownerToken }, key: `wanted_offers:${r.id}`, page, limit, habitat, ttl };
+    return { endpoint: e, path: `${paths[e]}/${r.id}/offers`, query: { ownerToken: r.ownerToken }, key: `wanted_offers:${r.id}`, page, limit, habitat, ttl, search: text(r.search, 64).toLocaleLowerCase() };
   }
-  return { endpoint: e, path: paths[e], query: sorted, key: `${e}:${JSON.stringify(sorted)}`, page, limit, habitat, ttl };
+  return { endpoint: e, path: paths[e], query: sorted, key: `${e}:${JSON.stringify(sorted)}`, page, limit, habitat, ttl, search: text(r.search, 64).toLocaleLowerCase() };
 }
 
 /** UTC+8 server clock; before 06:00 belongs to the previous evening/day. */
@@ -117,8 +117,9 @@ export function filterAggregatorWindowItems(endpoint: AggregatorEndpoint, data: 
 function present(r: AggregatorFetchResponse, n: ReturnType<typeof normalizeAggregatorRequest>): AggregatorFetchResponse {
   const data = r.data as Record<string, unknown>;
   if (!n.habitat || !Array.isArray(data?.items)) return r;
-  const total = data.items.length;
-  return { ...r, data: { ...data, items: data.items.slice((n.page - 1) * n.limit, n.page * n.limit), pagination: { page: n.page, limit: n.limit, total, totalPages: Math.ceil(total / n.limit) } } };
+  const items = data.items.filter(item => !n.search || ['item_name', 'author_name', 'star_code', 'author_uid', 'catalog_category', 'notes'].some(key => String((item as Record<string, unknown>)?.[key] ?? '').toLocaleLowerCase().includes(n.search)));
+  const total = items.length;
+  return { ...r, data: { ...data, items: items.slice((n.page - 1) * n.limit, n.page * n.limit), pagination: { page: n.page, limit: n.limit, total, totalPages: Math.ceil(total / n.limit) } } };
 }
 
 /** Only used by standalone Vite development. No network occurs until fetch is called. */

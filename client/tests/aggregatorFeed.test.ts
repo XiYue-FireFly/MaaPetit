@@ -71,4 +71,43 @@ describe('F-01 real feed reset acceptance', () => {
     fail = false; await feed.load(true); await vi.advanceTimersByTimeAsync(0);
     expect(feed.response?.windowKey).toBe('2026-12-08#12'); expect(feed.reset).toBe(false); expect(feed.error).toBe('');
   });
+  it('does not auto-poll while idle and does not re-fetch metadata when paging or searching', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(Date.parse('2026-12-08T09:00:00+08:00'));
+    vi.stubGlobal('window', { setTimeout, clearTimeout, setInterval, clearInterval });
+    let visibilityState: DocumentVisibilityState = 'visible';
+    let onVisibilityChange: (() => void) | undefined;
+    vi.stubGlobal('document', {
+      get visibilityState() { return visibilityState; },
+      addEventListener: (_: string, handler: () => void) => { onVisibilityChange = handler; },
+      removeEventListener: vi.fn(),
+    });
+    network.fetch.mockImplementation(async (req: AggregatorFetchRequest) => {
+      if (req.endpoint === 'shop_hot') return { endpoint: 'shop_hot', windowKey: '', data: { searched: [{ keyword: '电话亭' }] } };
+      return { endpoint: req.endpoint, windowKey: aggregatorWindowKey(req.endpoint), expiresAt: Date.now() + 120_000, data: { items: [], pagination: { total: 0 } } } as AggregatorFetchResponse<AggregatorListData>;
+    });
+    network.clear.mockResolvedValue({}); network.status.mockResolvedValue({});
+    let request: AggregatorFetchRequest = { endpoint: 'shop_items', page: 1 };
+    let feed!: ReturnType<typeof useAggregatorFeed>;
+    harness.render = () => { harness.begin(); feed = useAggregatorFeed(request); harness.flush(); };
+    harness.render(); await vi.advanceTimersByTimeAsync(0);
+    const hotCalls = () => network.fetch.mock.calls.filter(c => c[0].endpoint === 'shop_hot').length;
+    const shopCalls = () => network.fetch.mock.calls.filter(c => c[0].endpoint === 'shop_items').length;
+    expect(hotCalls()).toBe(1); expect(shopCalls()).toBe(1);
+    // Sitting idle for 5 minutes (past 120s TTL) must trigger 0 background upstream fetches!
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect(shopCalls()).toBe(1); expect(hotCalls()).toBe(1);
+    // Paging and searching must NOT re-trigger shop_hot metadata.
+    request = { endpoint: 'shop_items', page: 2 }; harness.render(); await vi.advanceTimersByTimeAsync(0);
+    request = { endpoint: 'shop_items', page: 1, search: '电话亭' }; harness.render(); await vi.advanceTimersByTimeAsync(0);
+    expect(shopCalls()).toBe(3); expect(hotCalls()).toBe(1);
+    // Hiding & returning while unexpired triggers 0 shop_items fetches; returning after expiry triggers 1.
+    visibilityState = 'hidden'; onVisibilityChange?.(); await vi.advanceTimersByTimeAsync(0);
+    visibilityState = 'visible'; onVisibilityChange?.(); await vi.advanceTimersByTimeAsync(0);
+    expect(shopCalls()).toBe(3);
+    visibilityState = 'hidden'; onVisibilityChange?.(); await vi.advanceTimersByTimeAsync(150_000);
+    visibilityState = 'visible'; onVisibilityChange?.(); await vi.advanceTimersByTimeAsync(0);
+    expect(shopCalls()).toBe(4);
+    expect(feed.response?.windowKey).toBe('2026-12-08');
+  });
 });

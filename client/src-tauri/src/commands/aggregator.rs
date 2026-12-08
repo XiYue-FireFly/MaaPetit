@@ -1,22 +1,29 @@
 //! Controlled aggregation. IPC and HTTP share this process-local cache host.
 use chrono::{DateTime, NaiveDateTime, Utc};
+use base64::Engine;
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
+    io::Read,
     path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering},
-        Arc,
+        Arc, OnceLock,
     },
     time::Duration,
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 
 const ORIGIN: &str = "https://xbgd.sanha2333.cn";
 const CAPACITY: usize = 120;
 const COOLDOWN: i64 = 8_000;
+const MAX_BYTES: usize = 16 * 1024 * 1024;
+const SNAPSHOT_BYTES: usize = 1536 * 1024;
+const SNAPSHOT_ENTRIES: usize = 32;
+const ICON_BYTES: usize = 2 * 1024 * 1024;
+const ICON_ORIGIN: &str = "https://patchwiki.biligame.com/images/xbgd/";
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -156,6 +163,7 @@ struct Normalized {
     page: usize,
     limit: usize,
     habitat: bool,
+    search: String,
     ttl: i64,
 }
 fn bounded_text(s: &Option<String>, max: usize) -> String {
@@ -185,6 +193,7 @@ fn normalize(r: &AggregatorFetchRequest) -> Result<Normalized, AggregatorError> 
             },
         ) as usize;
     let habitat = e == AggregatorEndpoint::ShopItems && r.habitat == Some(true);
+    let search = bounded_text(&r.search, 64).to_lowercase();
     let mut q = BTreeMap::new();
     if !matches!(
         e,
@@ -217,7 +226,8 @@ fn normalize(r: &AggregatorFetchRequest) -> Result<Normalized, AggregatorError> 
         }
     };
     match e {
-        AggregatorEndpoint::ShopItems | AggregatorEndpoint::WantedItems => {
+        AggregatorEndpoint::ShopItems if !habitat => text("search", &r.search, 64),
+        AggregatorEndpoint::WantedItems => {
             text("search", &r.search, 64)
         }
         AggregatorEndpoint::ConsignmentItems => {
@@ -246,13 +256,14 @@ fn normalize(r: &AggregatorFetchRequest) -> Result<Normalized, AggregatorError> 
         q.insert("order".into(), order.into());
     }
     let ttl = match e {
-        AggregatorEndpoint::VegetablePreset => 600_000,
-        AggregatorEndpoint::ShopHot => 300_000,
-        AggregatorEndpoint::FeaturedFlowers => 180_000,
-        AggregatorEndpoint::ShopItems if habitat => 180_000,
+        AggregatorEndpoint::VegetablePreset => 900_000,
+        AggregatorEndpoint::ShopHot => 600_000,
+        AggregatorEndpoint::FeaturedFlowers | AggregatorEndpoint::ConsignmentItems | AggregatorEndpoint::WantedItems => 180_000,
+        AggregatorEndpoint::ShopItems if habitat => 300_000,
+        AggregatorEndpoint::ShopItems => 120_000,
+        AggregatorEndpoint::VegetablePrices => 90_000,
         AggregatorEndpoint::VegetableExport => 30_000,
         AggregatorEndpoint::WantedOffers => 0,
-        _ => 60_000,
     };
     let key = format!(
         "{}:{}",
@@ -266,6 +277,7 @@ fn normalize(r: &AggregatorFetchRequest) -> Result<Normalized, AggregatorError> 
         page,
         limit,
         habitat,
+        search,
         ttl,
     })
 }
@@ -780,9 +792,10 @@ fn normalize_body(e: AggregatorEndpoint, mut body: Value) -> Result<Value, Aggre
 fn present(mut response: AggregatorFetchResponse, n: &Normalized) -> AggregatorFetchResponse {
     if n.habitat {
         if let Some(items) = response.data.get("items").and_then(Value::as_array) {
+            let items: Vec<_> = items.iter().filter(|item| n.search.is_empty() || ["item_name", "author_name", "star_code", "author_uid", "catalog_category", "notes"].iter().any(|key| item.get(key).and_then(Value::as_str).is_some_and(|s| s.to_lowercase().contains(&n.search)))).collect();
             let total = items.len();
             let start = (n.page - 1) * n.limit;
-            let slice: Vec<_> = items.iter().skip(start).take(n.limit).cloned().collect();
+            let slice: Vec<_> = items.into_iter().skip(start).take(n.limit).cloned().collect();
             response.data["items"] = json!(slice);
             response.data["pagination"] = json!({"page":n.page,"limit":n.limit,"total":total,"totalPages":total.div_ceil(n.limit)});
         }
@@ -812,6 +825,11 @@ struct Inner {
     total_upstream_requests: u64,
     total_cache_hits: u64,
     total_not_modified_hits: u64,
+    disk_entries: usize,
+    dirty: bool,
+    persist_scheduled: bool,
+    #[cfg(test)]
+    disk_writes: usize,
 }
 fn purge_windows(inner: &mut Inner, now: i64) -> bool {
     let mut dirty = false;
@@ -851,13 +869,96 @@ fn purge_windows(inner: &mut Inner, now: i64) -> bool {
     inner.lru.retain(|k| inner.entries.contains_key(k));
     dirty
 }
+fn persistable(entry: &CacheEntry) -> bool {
+    if entry.response.endpoint == AggregatorEndpoint::WantedOffers { return false; }
+    let Some((_, query)) = entry.response.cache_key.split_once(':') else { return false; };
+    let Ok(query) = serde_json::from_str::<BTreeMap<String, String>>(query) else { return false; };
+    !query.contains_key("search") && !query.contains_key("cursor")
+        && query.get("page").is_none_or(|p| p.parse::<usize>().is_ok_and(|p| p <= 2))
+}
+fn snapshot_candidates(inner: &Inner) -> Vec<CacheEntry> {
+    inner.lru.iter().rev().filter_map(|k| inner.entries.get(k)).filter(|e| persistable(e)).take(SNAPSHOT_ENTRIES).cloned().collect()
+}
+fn read_file_bounded(path: &std::path::Path, max: usize) -> std::io::Result<Vec<u8>> {
+    let file = std::fs::File::open(path)?;
+    if file.metadata()?.len() > max as u64 { return Err(std::io::Error::other("Cache file too large")); }
+    let mut bytes = Vec::new(); file.take(max as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > max { return Err(std::io::Error::other("Cache file too large")); }
+    Ok(bytes)
+}
+fn atomic_write(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let parent = path.parent().ok_or_else(|| std::io::Error::other("Missing cache directory"))?;
+    std::fs::create_dir_all(parent)?;
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let result = std::fs::write(&temp, bytes).and_then(|_| std::fs::rename(&temp, path));
+    if result.is_err() { let _ = std::fs::remove_file(temp); }
+    result
+}
+fn write_snapshot(dir: &std::path::Path, entries: Vec<CacheEntry>) -> std::io::Result<usize> {
+    // Serialize only off the async/cache-lock path and never exceed the byte cap.
+    let mut output = vec![b'[']; let mut count = 0;
+    for entry in entries.into_iter().take(SNAPSHOT_ENTRIES).rev() {
+        let bytes = serde_json::to_vec(&entry)?;
+        if output.len() + bytes.len() + usize::from(count > 0) + 1 > SNAPSHOT_BYTES { continue; }
+        if count > 0 { output.push(b','); } output.extend(bytes); count += 1;
+    }
+    output.push(b']'); atomic_write(&dir.join("snapshot.json"), &output)?; Ok(count)
+}
+async fn flush_snapshot(inner: Arc<Mutex<Inner>>, writer: Arc<Mutex<()>>, directory: PathBuf) {
+    let _writer = writer.lock().await;
+    let candidates = {
+        let mut i = inner.lock().await;
+        if !i.dirty { return; }
+        i.dirty = false; snapshot_candidates(&i)
+    };
+    match tokio::task::spawn_blocking(move || write_snapshot(&directory, candidates)).await {
+        Ok(Ok(count)) => {
+            let mut i = inner.lock().await; i.disk_entries = count;
+            #[cfg(test)] { i.disk_writes += 1; }
+        }
+        _ => { inner.lock().await.dirty = true; log::warn!("Aggregator cache snapshot unavailable; using memory cache"); }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct AggregatorIcon { pub bytes: Vec<u8>, pub mime_type: &'static str }
+type IconFlight = Shared<BoxFuture<'static, Result<Arc<AggregatorIcon>, AggregatorError>>>;
+fn icon_paths() -> &'static HashMap<String, String> {
+    static PATHS: OnceLock<HashMap<String, String>> = OnceLock::new();
+    PATHS.get_or_init(|| serde_json::from_str(include_str!("../../../src/data/aggregatorWikiIcons.json")).unwrap_or_default())
+}
+fn icon_path(name: &str) -> Result<(&'static str, &'static str), AggregatorError> {
+    static PATH: OnceLock<regex::Regex> = OnceLock::new();
+    let reserved = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    if name.is_empty() || name.contains("..") || name.ends_with(['.', ' '])
+        || name.chars().any(|c| c.is_control() || "/\\<>:\"|?*".contains(c))
+        || ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"].contains(&reserved.as_str()) {
+        return Err(AggregatorError::invalid("Invalid icon name"));
+    }
+    let rel = icon_paths().get(name).ok_or_else(|| AggregatorError::invalid("Unknown icon name"))?;
+    let pattern = PATH.get_or_init(|| regex::Regex::new(r"^[0-9a-f]/[0-9a-f]{2}/[A-Za-z0-9_-]+\.(?:png|webp|jpe?g)$").expect("constant icon path pattern"));
+    if !pattern.is_match(rel) { return Err(AggregatorError::invalid("Invalid icon path")); }
+    let ext = rel.rsplit('.').next().ok_or_else(|| AggregatorError::invalid("Invalid icon extension"))?;
+    Ok((rel, ext))
+}
+fn icon_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { Some("image/png") }
+    else if bytes.starts_with(b"\xff\xd8\xff") { Some("image/jpeg") }
+    else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" { Some("image/webp") }
+    else { None }
+}
 pub struct AggregatorState {
     client: reqwest::Client,
     directory: Option<PathBuf>,
-    inner: Mutex<Inner>,
+    inner: Arc<Mutex<Inner>>,
+    snapshot_writer: Arc<Mutex<()>>,
+    upstream_semaphore: Semaphore,
+    icon_semaphore: Semaphore,
+    icon_flights: Mutex<HashMap<String, IconFlight>>,
     active: AtomicUsize,
     #[cfg(test)]
     origin: String,
+    #[cfg(test)]
+    icon_origin: String,
     #[cfg(test)]
     clock: std::sync::atomic::AtomicI64,
 }
@@ -865,6 +966,9 @@ impl AggregatorState {
     pub fn new(directory: Option<PathBuf>) -> Result<Self, String> {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .pool_max_idle_per_host(2)
+            .pool_idle_timeout(Duration::from_secs(30))
+            .no_gzip()
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(8))
             .build()
@@ -873,9 +977,12 @@ impl AggregatorState {
         let mut dirty = false;
         if let Some(dir) = &directory {
             // Bounded, sanitized snapshots are cache only; corrupt files are ignored.
-            if let Ok(bytes) = std::fs::read(dir.join("snapshot.json")) {
+            if let Ok(bytes) = read_file_bounded(&dir.join("snapshot.json"), SNAPSHOT_BYTES) {
                 if let Ok(entries) = serde_json::from_slice::<Vec<CacheEntry>>(&bytes) {
-                    for mut entry in entries.into_iter().rev().take(CAPACITY).rev() {
+                    inner.disk_entries = entries.len();
+                    dirty |= entries.len() > SNAPSHOT_ENTRIES;
+                    for mut entry in entries.into_iter().rev().take(SNAPSHOT_ENTRIES).rev() {
+                        if !persistable(&entry) { dirty = true; continue; }
                         let previous = entry.response.data.clone();
                         sanitize(&mut entry.response.data);
                         dirty |= previous != entry.response.data;
@@ -895,21 +1002,28 @@ impl AggregatorState {
             }
         }
         dirty |= purge_windows(&mut inner, now_ms());
+        // Startup is the only synchronous disk phase; no cache mutex exists yet.
+        if dirty {
+            if let Some(dir) = &directory {
+                if let Ok(count) = write_snapshot(dir, snapshot_candidates(&inner)) { inner.disk_entries = count; }
+            }
+        }
         let state = Self {
             client,
             directory,
-            inner: Mutex::new(inner),
+            inner: Arc::new(Mutex::new(inner)),
+            snapshot_writer: Arc::new(Mutex::new(())),
+            upstream_semaphore: Semaphore::new(2),
+            icon_semaphore: Semaphore::new(4),
+            icon_flights: Mutex::new(HashMap::new()),
             active: AtomicUsize::new(0),
             #[cfg(test)]
             origin: ORIGIN.into(),
             #[cfg(test)]
+            icon_origin: ICON_ORIGIN.into(),
+            #[cfg(test)]
             clock: std::sync::atomic::AtomicI64::new(0),
         };
-        if dirty {
-            if let Ok(inner) = state.inner.try_lock() {
-                state.persist(&inner);
-            }
-        }
         Ok(state)
     }
     fn now(&self) -> i64 {
@@ -932,86 +1046,96 @@ impl AggregatorState {
             ORIGIN
         }
     }
-    fn persist(&self, inner: &Inner) {
-        if let Some(dir) = &self.directory {
-            let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-                std::fs::create_dir_all(dir)?;
-                let entries: Vec<_> = inner
-                    .lru
-                    .iter()
-                    .filter_map(|k| inner.entries.get(k))
-                    .collect();
-                let bytes = serde_json::to_vec(&entries)?;
-                std::fs::write(dir.join("snapshot.tmp"), bytes)?;
-                std::fs::rename(dir.join("snapshot.tmp"), dir.join("snapshot.json"))?;
-                Ok(())
-            })();
-            if result.is_err() {
-                log::warn!("Aggregator cache snapshot unavailable; using memory cache");
-            }
+    fn persist(&self, inner: &mut Inner) {
+        let Some(directory) = self.directory.clone() else { return; };
+        inner.dirty = true;
+        if inner.persist_scheduled { return; }
+        inner.persist_scheduled = true;
+        let cache = self.inner.clone(); let writer = self.snapshot_writer.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            cache.lock().await.persist_scheduled = false;
+            flush_snapshot(cache, writer, directory).await;
+        });
+    }
+    async fn persist_now(&self) {
+        if let Some(directory) = self.directory.clone() {
+            flush_snapshot(self.inner.clone(), self.snapshot_writer.clone(), directory).await;
         }
     }
     pub async fn status(&self) -> AggregatorCacheStatus {
         let mut i = self.inner.lock().await;
         if purge_windows(&mut i, self.now()) {
-            self.persist(&i);
+            i.dirty = true; drop(i); self.persist_now().await; i = self.inner.lock().await;
         }
-        let disk_entries = self
-            .directory
-            .as_ref()
-            .and_then(|d| std::fs::read(d.join("snapshot.json")).ok())
-            .and_then(|b| serde_json::from_slice::<Vec<CacheEntry>>(&b).ok())
-            .map(|v| v.len())
-            .unwrap_or(0);
         AggregatorCacheStatus {
-            memory_entries: i.entries.len(),
-            disk_entries,
+            memory_entries: i.entries.len(), disk_entries: i.disk_entries,
             in_flight_requests: self.active.load(Ordering::Relaxed),
-            backoff_until: if i.backoff_until > self.now() {
-                Some(i.backoff_until)
-            } else {
-                None
-            },
+            backoff_until: (i.backoff_until > self.now()).then_some(i.backoff_until),
             total_upstream_requests: i.total_upstream_requests,
-            total_cache_hits: i.total_cache_hits,
-            total_not_modified_hits: i.total_not_modified_hits,
+            total_cache_hits: i.total_cache_hits, total_not_modified_hits: i.total_not_modified_hits,
         }
     }
-    pub async fn clear(
-        &self,
-        endpoint: Option<String>,
-    ) -> Result<AggregatorCacheStatus, AggregatorError> {
-        let e = endpoint
-            .as_deref()
-            .map(AggregatorEndpoint::parse)
-            .transpose()?;
-        let mut i = self.inner.lock().await;
-        // In-flight responses cannot resurrect the cleared endpoint; unrelated
-        // endpoints may still commit their results.
-        if let Some(endpoint) = e {
-            *i.endpoint_generations.entry(endpoint.name()).or_default() += 1;
-        } else {
-            i.generation += 1;
-        }
-        i.entries
-            .retain(|_, v| e.is_some_and(|e| v.response.endpoint != e));
-        let keys: Vec<_> = i.entries.keys().cloned().collect();
-        i.lru.retain(|k| keys.contains(k));
-        if let Some(e) = e {
-            i.flights
-                .retain(|k, _| !k.starts_with(&format!("{}:", e.name())));
-        } else {
-            i.flights.clear();
-        }
-        self.persist(&i);
-        drop(i);
+    pub async fn clear(&self, endpoint: Option<String>) -> Result<AggregatorCacheStatus, AggregatorError> {
+        let endpoints = endpoint.as_deref().map(AggregatorEndpoint::parse).transpose()?;
+        self.clear_endpoints(&endpoints.into_iter().collect::<Vec<_>>()).await;
         Ok(self.status().await)
+    }
+    async fn clear_endpoints(&self, endpoints: &[AggregatorEndpoint]) {
+        let mut i = self.inner.lock().await;
+        if endpoints.is_empty() { i.generation += 1; i.entries.clear(); i.flights.clear(); }
+        else {
+            for endpoint in endpoints { *i.endpoint_generations.entry(endpoint.name()).or_default() += 1; }
+            i.entries.retain(|_, v| !endpoints.contains(&v.response.endpoint));
+            i.flights.retain(|k, _| !endpoints.iter().any(|e| k.starts_with(&format!("{}:", e.name()))));
+        }
+        let keys: std::collections::HashSet<_> = i.entries.keys().cloned().collect();
+        i.lru.retain(|k| keys.contains(k)); i.dirty = true; drop(i);
+        self.persist_now().await;
+    }
+    pub async fn get_icon(self: &Arc<Self>, name: &str) -> Result<Arc<AggregatorIcon>, AggregatorError> {
+        let (rel, ext) = icon_path(name)?;
+        let mut flights = self.icon_flights.lock().await;
+        let flight = if let Some(flight) = flights.get(name) { flight.clone() } else {
+            let host = self.clone(); let name = name.to_owned(); let key = name.clone();
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            tokio::spawn(async move {
+                let result = host.load_icon(&name, rel, ext).await;
+                host.icon_flights.lock().await.remove(&name);
+                let _ = tx.send(result);
+            });
+            let flight = async move { rx.await.unwrap_or_else(|_| Err(AggregatorError::upstream(503, 0))) }.boxed().shared();
+            flights.insert(key, flight.clone()); flight
+        };
+        drop(flights); flight.await
+    }
+    async fn load_icon(&self, name: &str, rel: &str, ext: &str) -> Result<Arc<AggregatorIcon>, AggregatorError> {
+        let _permit = self.icon_semaphore.acquire().await.map_err(|_| AggregatorError::upstream(503, 0))?;
+        let path = self.directory.as_ref().map(|d| d.join("icons").join(format!("{name}.{ext}")));
+        if let Some(local) = path.clone() {
+            if let Ok(Ok(bytes)) = tokio::task::spawn_blocking(move || read_file_bounded(&local, ICON_BYTES)).await {
+                if let Some(mime_type) = icon_mime(&bytes) { return Ok(Arc::new(AggregatorIcon { bytes, mime_type })); }
+            }
+        }
+        #[cfg(test)] let origin = &self.icon_origin;
+        #[cfg(not(test))] let origin = ICON_ORIGIN;
+        let response = self.client.get(format!("{origin}{rel}")).send().await.map_err(|_| AggregatorError::upstream(503, 0))?;
+        if !response.status().is_success() { return Err(AggregatorError::upstream(response.status().as_u16(), 0)); }
+        let bytes = read_limited_body(response, ICON_BYTES).await?;
+        let mime_type = icon_mime(&bytes).ok_or_else(|| AggregatorError::upstream(502, 0))?;
+        if let Some(path) = path {
+            let local = bytes.clone();
+            tokio::task::spawn_blocking(move || atomic_write(&path, &local)).await
+                .map_err(|_| AggregatorError::upstream(503, 0))?.map_err(|_| AggregatorError::upstream(503, 0))?;
+        }
+        Ok(Arc::new(AggregatorIcon { bytes, mime_type }))
     }
     pub async fn mutate(
         &self,
         request: AggregatorMutateRequest,
     ) -> Result<AggregatorMutateResponse, AggregatorError> {
         let mutation = normalize_mutation(&request)?;
+        let _permit = self.upstream_semaphore.acquire().await.map_err(|_| AggregatorError::upstream(503, 0))?;
         // No automatic mutation retries. Never log bodies, tokens, or upstream URLs.
         let response = self
             .client
@@ -1019,6 +1143,7 @@ impl AggregatorState {
                 mutation.method,
                 format!("{}{}", self.origin(), mutation.path),
             )
+            .header(reqwest::header::ACCEPT_ENCODING, "gzip")
             .json(&mutation.body)
             .send()
             .await
@@ -1054,9 +1179,7 @@ impl AggregatorState {
         let data = body.get("data").cloned().unwrap_or(body);
         // Removing entries also removes their cooldown and ETag. A follow-up fetch
         // immediately observes the write instead of hitting an eight-second guard.
-        for endpoint in mutation.invalidate {
-            self.clear(Some(endpoint.name().into())).await?;
-        }
+        if !mutation.invalidate.is_empty() { self.clear_endpoints(&mutation.invalidate).await; }
         Ok(AggregatorMutateResponse {
             action: request.action,
             data,
@@ -1075,6 +1198,7 @@ impl AggregatorState {
             .as_deref()
             .filter(|s| !s.is_empty() && s.len() <= 512)
             .ok_or_else(|| AggregatorError::invalid("Owner token required"))?;
+        let _permit = self.upstream_semaphore.acquire().await.map_err(|_| AggregatorError::upstream(503, 0))?;
         {
             self.inner.lock().await.total_upstream_requests += 1;
         }
@@ -1084,6 +1208,7 @@ impl AggregatorState {
                 "{}/api/shop/wanted/items/{id}/offers",
                 self.origin()
             ))
+            .header(reqwest::header::ACCEPT_ENCODING, "gzip")
             .query(&[("ownerToken", owner)])
             .send()
             .await
@@ -1121,7 +1246,7 @@ impl AggregatorState {
         let now = self.now();
         let mut i = self.inner.lock().await;
         if purge_windows(&mut i, now) {
-            self.persist(&i);
+            i.dirty = true; drop(i); self.persist_now().await; i = self.inner.lock().await;
         }
         if n.endpoint == AggregatorEndpoint::WantedOffers {
             drop(i);
@@ -1209,6 +1334,7 @@ impl AggregatorState {
         let n = normalize(&request)?;
         let requested_window = window_key(n.endpoint, self.now());
         let cached = cached.filter(|c| c.response.window_key == requested_window);
+        let _permit = self.upstream_semaphore.acquire().await.map_err(|_| AggregatorError::upstream(503, 0))?;
         self.active.fetch_add(1, Ordering::Relaxed);
         {
             self.inner.lock().await.total_upstream_requests += 1;
@@ -1216,6 +1342,7 @@ impl AggregatorState {
         let mut req = self
             .client
             .get(format!("{}{}", self.origin(), n.endpoint.path()))
+            .header(reqwest::header::ACCEPT_ENCODING, "gzip")
             .query(&n.query);
         // ETag is valid only for the same normalized query AND reset window.
         if let Some(etag) = cached.as_ref().and_then(|c| c.response.etag.as_ref()) {
@@ -1257,7 +1384,7 @@ impl AggregatorState {
                             i.entries.remove(&k);
                         }
                     }
-                    self.persist(&i);
+                    if r.source != "network_304" { self.persist(&mut i); }
                 }
                 Ok(r)
             }
@@ -1346,19 +1473,24 @@ impl AggregatorState {
         })
     }
 }
-async fn read_bounded_body(mut response: reqwest::Response) -> Result<Vec<u8>, AggregatorError> {
+fn decode_gzip(bytes: &[u8], max: usize) -> Result<Vec<u8>, AggregatorError> {
+    let decoder = flate2::read::GzDecoder::new(bytes);
     let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| AggregatorError::upstream(503, 0))?
-    {
-        if body.len() + chunk.len() > 16 * 1024 * 1024 {
-            return Err(AggregatorError::upstream(502, 0));
-        }
+    decoder.take(max as u64 + 1).read_to_end(&mut body).map_err(|_| AggregatorError::upstream(502, 0))?;
+    if body.len() > max { return Err(AggregatorError::upstream(502, 0)); }
+    Ok(body)
+}
+async fn read_bounded_body(response: reqwest::Response) -> Result<Vec<u8>, AggregatorError> {
+    read_limited_body(response, MAX_BYTES).await
+}
+async fn read_limited_body(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, AggregatorError> {
+    let gzip = response.headers().get(reqwest::header::CONTENT_ENCODING).and_then(|s| s.to_str().ok()).is_some_and(|s| s.eq_ignore_ascii_case("gzip"));
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| AggregatorError::upstream(503, 0))? {
+        if body.len() + chunk.len() > max { return Err(AggregatorError::upstream(502, 0)); }
         body.extend_from_slice(&chunk);
     }
-    Ok(body)
+    if gzip { tokio::task::spawn_blocking(move || decode_gzip(&body, max)).await.map_err(|_| AggregatorError::upstream(502, 0))? } else { Ok(body) }
 }
 fn retry_after(s: &str, now: i64) -> i64 {
     s.parse::<i64>()
@@ -1404,6 +1536,14 @@ pub async fn aggregator_mutate(
     state.mutate(request).await.map_err(|e| {
         serde_json::to_string(&json!({"error":e})).unwrap_or_else(|_| "Aggregator error".into())
     })
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AggregatorIconResponse { mime_type: &'static str, data_base64: String }
+#[tauri::command]
+pub async fn aggregator_get_icon(state: tauri::State<'_, Arc<AggregatorState>>, name: String) -> Result<AggregatorIconResponse, String> {
+    let icon = state.inner().get_icon(&name).await.map_err(|e| e.message)?;
+    Ok(AggregatorIconResponse { mime_type: icon.mime_type, data_base64: base64::engine::general_purpose::STANDARD.encode(&icon.bytes) })
 }
 #[tauri::command]
 pub async fn aggregator_cache_status(
@@ -1510,9 +1650,11 @@ mod tests {
             axum::serve(listener, app).await.unwrap();
         });
         let mut s = AggregatorState::new(directory).unwrap();
-        s.origin = origin;
+        s.origin = origin.clone();
+        s.icon_origin = format!("{origin}/icons/");
         s.client = reqwest::Client::builder()
             .no_proxy()
+            .no_gzip()
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .unwrap();
@@ -1563,13 +1705,13 @@ mod tests {
             normalize(&request(AggregatorEndpoint::VegetablePreset))
                 .unwrap()
                 .ttl,
-            600_000
+            900_000
         );
         assert_eq!(
             normalize(&request(AggregatorEndpoint::ShopHot))
                 .unwrap()
                 .ttl,
-            300_000
+            600_000
         );
         assert_eq!(
             normalize(&request(AggregatorEndpoint::FeaturedFlowers))
@@ -1581,7 +1723,28 @@ mod tests {
             normalize(&request(AggregatorEndpoint::WantedItems))
                 .unwrap()
                 .ttl,
-            60_000
+            180_000
+        );
+        assert_eq!(
+            normalize(&request(AggregatorEndpoint::ShopItems))
+                .unwrap()
+                .ttl,
+            120_000
+        );
+        assert_eq!(
+            normalize(&AggregatorFetchRequest {
+                habitat: Some(true),
+                ..request(AggregatorEndpoint::ShopItems)
+            })
+            .unwrap()
+            .ttl,
+            300_000
+        );
+        assert_eq!(
+            normalize(&request(AggregatorEndpoint::VegetablePrices))
+                .unwrap()
+                .ttl,
+            90_000
         );
     }
     #[test]
@@ -1636,7 +1799,7 @@ mod tests {
             let mut r = request(AggregatorEndpoint::ShopItems);
             let first = s.fetch(r.clone()).await.unwrap();
             assert_eq!(first.source, "network_fresh");
-            assert_eq!(first.expires_at - first.fetched_at, 60_000);
+            assert_eq!(first.expires_at - first.fetched_at, 120_000);
             r.force_refresh = Some(true);
             assert_eq!(s.fetch(r.clone()).await.unwrap().source, "memory_cache");
             assert_eq!(m.calls.load(Ordering::Relaxed), 1);
@@ -1650,7 +1813,7 @@ mod tests {
                 "\"fixture-v1\""
             );
             r.force_refresh = None;
-            advance(&s, 60_000);
+            advance(&s, 120_000);
             assert_eq!(s.fetch(r).await.unwrap().source, "network_304");
             assert_eq!(s.status().await.total_upstream_requests, 3);
         });
@@ -1784,7 +1947,7 @@ mod tests {
             let (s, m) = fixture(None).await;
             let r = request(AggregatorEndpoint::WantedItems);
             s.fetch(r.clone()).await.unwrap();
-            advance(&s, 60_000);
+            advance(&s, 180_000);
             m.status.store(429, Ordering::Relaxed);
             *m.retry.lock().unwrap() = "45".into();
             let stale = s.fetch(r.clone()).await.unwrap();
@@ -1836,6 +1999,7 @@ mod tests {
             let (s, _) = fixture(Some(dir.clone())).await;
             let r = request(AggregatorEndpoint::ShopItems);
             s.fetch(r.clone()).await.unwrap();
+            s.persist_now().await;
             let (restarted, _) = fixture(Some(dir.clone())).await;
             assert_eq!(restarted.fetch(r).await.unwrap().source, "disk_cache");
             assert_eq!(restarted.status().await.disk_entries, 1);
@@ -1850,8 +2014,11 @@ mod tests {
                 .await
                 .unwrap();
             }
+            s.persist_now().await;
             assert_eq!(s.status().await.memory_entries, 120);
-            assert_eq!(s.status().await.disk_entries, 120);
+            // Ephemeral deep pages (page > 2) stay in RAM LRU but are skipped on disk;
+            // page 1 was evicted by the 120-entry LRU so only page 2 survives on disk.
+            assert_eq!(s.status().await.disk_entries, 1);
             let bytes = std::fs::read_to_string(dir.join("snapshot.json")).unwrap();
             assert!(!bytes.contains("fixture-secret"));
             assert!(!s.inner.lock().await.entries.contains_key(
@@ -2349,6 +2516,154 @@ mod tests {
             m.release.notify_one();
             assert_eq!(call.await.unwrap().unwrap_err().code, "WINDOW_RESET");
             assert_eq!(s.status().await.memory_entries, 0);
+        });
+    }
+    #[test]
+    fn io_bounds_zero_status_read_zero_304_write_coalesced_mutate_and_snapshot_cap() {
+        runtime(async {
+            let dir = std::env::temp_dir().join(format!(
+                "aggregator-io-test-{}-{}",
+                std::process::id(),
+                now_ms()
+            ));
+            let (s, m) = fixture(Some(dir.clone())).await;
+            let r = request(AggregatorEndpoint::ShopItems);
+            s.fetch(r.clone()).await.unwrap();
+            s.persist_now().await;
+            let writes_after_initial = s.inner.lock().await.disk_writes;
+            assert_eq!(writes_after_initial, 1);
+            // Delete snapshot on disk and verify status() reads memory only (0 disk IO).
+            std::fs::remove_file(dir.join("snapshot.json")).unwrap();
+            assert_eq!(s.status().await.disk_entries, 1);
+            // 304 Not Modified must not mark dirty or trigger disk writes.
+            advance(&s, 120_000);
+            assert_eq!(s.fetch(r).await.unwrap().source, "network_304");
+            s.persist_now().await;
+            assert_eq!(s.inner.lock().await.disk_writes, writes_after_initial);
+            assert!(!dir.join("snapshot.json").exists());
+            // Search queries stay in memory but are never persisted to disk.
+            s.fetch(AggregatorFetchRequest {
+                search: Some("电话亭".into()),
+                ..request(AggregatorEndpoint::ShopItems)
+            })
+            .await
+            .unwrap();
+            s.persist_now().await;
+            assert_eq!(s.status().await.disk_entries, 1);
+            // Multi-endpoint mutation invalidates both endpoints in ONE coalesced disk write.
+            let before_mutate = s.inner.lock().await.disk_writes;
+            *m.body.lock().unwrap() = json!({"success":true,"data":{"id":"veg-1"}});
+            let (_, veg_data, _, _) = mutation_cases().remove(2);
+            s.mutate(AggregatorMutateRequest {
+                action: AggregatorAction::CreateVegetablePrice,
+                id: None,
+                data: veg_data,
+            })
+            .await
+            .unwrap();
+            assert_eq!(s.inner.lock().await.disk_writes, before_mutate + 1);
+            let _ = std::fs::remove_dir_all(dir);
+        });
+    }
+    #[test]
+    fn gzip_bounded_decode_and_bomb_rejection() {
+        use flate2::{write::GzEncoder, Compression};
+        use std::io::Write;
+        let payload = br#"{"ok":true,"msg":"hello gzip"}"#;
+        let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(payload).unwrap();
+        let compressed = enc.finish().unwrap();
+        assert_eq!(decode_gzip(&compressed, 1024).unwrap(), payload);
+        // Reject gzip payloads expanding past the byte cap (anti-zip-bomb).
+        let mut big = GzEncoder::new(Vec::new(), Compression::best());
+        big.write_all(&vec![b'A'; 4096]).unwrap();
+        let bomb = big.finish().unwrap();
+        assert!(decode_gzip(&bomb, 512).is_err());
+    }
+    #[test]
+    fn habitat_local_search_reuses_cached_dataset_without_network() {
+        runtime(async {
+            let (s, m) = fixture(None).await;
+            *m.body.lock().unwrap() = json!({"data":{"items":[
+                {"id":1,"item_name":"红色电话亭","author_name":"甲","catalog_category":"家具"},
+                {"id":2,"item_name":"塔法花树种子","author_name":"乙","catalog_category":"种子"},
+                {"id":3,"item_name":"蓝色电话亭","author_name":"丙","catalog_category":"家具"}
+            ],"pagination":{"total":"3"}}});
+            let base = AggregatorFetchRequest {
+                habitat: Some(true),
+                ..request(AggregatorEndpoint::ShopItems)
+            };
+            assert_eq!(s.fetch(base.clone()).await.unwrap().data["items"].as_array().unwrap().len(), 3);
+            let searched = s
+                .fetch(AggregatorFetchRequest {
+                    search: Some("电话亭".into()),
+                    ..base
+                })
+                .await
+                .unwrap();
+            assert_eq!(searched.source, "memory_cache");
+            assert_eq!(searched.data["items"].as_array().unwrap().len(), 2);
+            assert_eq!(searched.data["pagination"]["total"], 2);
+            assert_eq!(m.calls.load(Ordering::Relaxed), 1);
+        });
+    }
+    #[test]
+    fn local_icon_cache_single_flight_disk_hit_and_traversal_rejection() {
+        runtime(async {
+            let dir = std::env::temp_dir().join(format!(
+                "aggregator-icon-test-{}-{}",
+                std::process::id(),
+                now_ms()
+            ));
+            let png = b"\x89PNG\r\n\x1a\nfake-png-payload".to_vec();
+            let calls = Arc::new(AtomicUsize::new(0));
+            let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let c2 = calls.clone();
+            let f2 = fail.clone();
+            let p2 = png.clone();
+            let app = Router::new().fallback(any(move || {
+                let c = c2.clone();
+                let f = f2.clone();
+                let p = p2.clone();
+                async move {
+                    c.fetch_add(1, Ordering::Relaxed);
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                    if f.load(Ordering::Relaxed) {
+                        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                    }
+                    ([(axum::http::header::CONTENT_TYPE, "image/png")], p).into_response()
+                }
+            }));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+            let mut state = AggregatorState::new(Some(dir.clone())).unwrap();
+            state.icon_origin = format!("http://{addr}/");
+            state.client = reqwest::Client::builder().no_proxy().no_gzip().build().unwrap();
+            let state = Arc::new(state);
+            // Reject invalid / traversal / unknown icon names before any IO.
+            for bad in ["", "../辣椒", "a/b", "CON", "不存在的物品名"] {
+                assert!(state.get_icon(bad).await.is_err());
+            }
+            assert_eq!(calls.load(Ordering::Relaxed), 0);
+            // 6 concurrent callers single-flight into 1 download and persist locally by name.
+            let handles: Vec<_> = (0..6).map(|_| {
+                let st = state.clone();
+                tokio::spawn(async move { st.get_icon("塔法花树种子").await.unwrap() })
+            }).collect();
+            for h in handles {
+                let icon = h.await.unwrap();
+                assert_eq!(icon.mime_type, "image/png");
+                assert_eq!(icon.bytes, png);
+            }
+            assert_eq!(calls.load(Ordering::Relaxed), 1);
+            assert!(dir.join("icons").join("塔法花树种子.png").is_file());
+            // Even when upstream icon server fails with 500, subsequent call hits local disk!
+            fail.store(true, Ordering::Relaxed);
+            let local_hit = state.get_icon("塔法花树种子").await.unwrap();
+            assert_eq!(local_hit.bytes, png);
+            assert_eq!(calls.load(Ordering::Relaxed), 1);
+            let _ = std::fs::remove_dir_all(dir);
         });
     }
 }

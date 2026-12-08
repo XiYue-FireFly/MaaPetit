@@ -49,10 +49,11 @@ describe('four-stage controlled item matching', () => {
   it.each(['互刷寄售架次数', '求好友互赞', '种子', '家具', '服饰', '围栏', '连衣裙', '连体裤', '物品', 'unknown item', 'https://evil.example/a.png'])('does not infer generic/social/unknown icons for %s', input => {
     expect(labels(input)).toEqual([]);
   });
-  it('returns safe URLs, deduplicates repeats and isolates cached results from callers', () => {
+  it('returns local-first safe URLs, deduplicates repeats and isolates cached results from callers', () => {
     const first = resolveAggregatorItemIcons('wanted', '原木、原木、水稻');
     expect(first.map(i => i.label)).toEqual(['原木', '水稻']);
-    expect(first.every(i => i.url.startsWith(WIKI_ICON_BASE) && WIKI_ICON_PATH.test(i.url.slice(WIKI_ICON_BASE.length)))).toBe(true);
+    expect(first.every(i => i.url === `/api/aggregator/icon?name=${encodeURIComponent(i.label)}`)).toBe(true);
+    expect(first.every(i => i.fallbackUrl.startsWith(WIKI_ICON_BASE) && WIKI_ICON_PATH.test(i.fallbackUrl.slice(WIKI_ICON_BASE.length)))).toBe(true);
     first[0].label = 'mutated'; expect(resolveAggregatorItemIcons('wanted', '原木、原木、水稻')[0].label).toBe('原木');
   });
 });
@@ -71,11 +72,16 @@ describe('compact card/list visual and error fallback', () => {
     expect(getItemVisualLayout(icons, 'list').shown).toHaveLength(3);
     expect(getItemVisualLayout(icons, 'list').remaining).toBe(3);
   });
-  it('onError immediately hides failed images, then removes failed slots and the empty visual', () => {
+  it('onError tries fallback once, then hides failed images and removes the empty visual', async () => {
     state.failed = new Set(); state.update.mockClear();
     const tree = AggregatorItemVisual({ icons });
     const images = tree!.props.children[0];
-    const target = { hidden: false }; images[0].props.onError({ currentTarget: target });
+    const target = { hidden: false, isConnected: true, src: icons[0].url, dataset: {} as Record<string, string> };
+    await images[0].props.onError({ currentTarget: target });
+    expect(target.dataset.fallbackAttempted).toBe('true');
+    expect(target.src).toBe(icons[0].fallbackUrl);
+    expect(target.hidden).toBe(false);
+    await images[0].props.onError({ currentTarget: target });
     expect(target.hidden).toBe(true);
     const next = state.update.mock.calls[0][0](new Set()); expect(next.has(icons[0].url)).toBe(true);
     state.failed = new Set(icons.map(i => i.url));
