@@ -1,0 +1,168 @@
+import * as React from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CookingWorkbenchModal } from '@/components/CookingWorkbenchModal';
+import { CropWorkbenchModal } from '@/components/CropWorkbenchModal';
+import { FlowerWorkbenchModal } from '@/components/FlowerWorkbenchModal';
+import { CreatureWorkbenchModal } from '@/components/CreatureWorkbenchModal';
+import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
+import { StarseaWorkbenchModal } from '@/components/StarseaWorkbenchModal';
+import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string) => key === 'handbook.back' ? '返回列表' : key,
+    i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
+  }),
+}));
+vi.mock('@/components/handbook/HandbookItemIcon', () => ({ HandbookItemIcon: () => null }));
+
+const BACK = '返回列表';
+let dom: ReturnType<typeof makeWorkbenchDom>;
+let root: ReturnType<typeof createRoot>;
+let onClose: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  dom = makeWorkbenchDom();
+  vi.stubGlobal('React', React);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('document', dom.document);
+  vi.stubGlobal('window', dom.document.defaultView);
+  vi.stubGlobal('requestAnimationFrame', dom.scheduleFrame);
+  vi.stubGlobal('cancelAnimationFrame', dom.cancelFrame);
+  onClose = vi.fn();
+  const container = dom.document.body.appendChild(dom.document.createElement('div'));
+  root = createRoot(container as unknown as HTMLElement);
+});
+
+afterEach(async () => {
+  await React.act(async () => root.unmount());
+  vi.unstubAllGlobals();
+});
+
+async function render(element: React.ReactElement) {
+  await React.act(async () => root.render(element));
+  dom.flushFrames();
+}
+
+const buttons = () => dom.document.body.elements('button');
+const text = (element: WorkbenchElement) => element.textContent.trim();
+
+function button(match: string | RegExp) {
+  const target = buttons().find((entry) => typeof match === 'string' ? text(entry) === match : match.test(text(entry)));
+  expect(target, `button ${match}`).toBeDefined();
+  return target!;
+}
+
+async function click(target: WorkbenchElement) {
+  await React.act(async () => target.click());
+  dom.flushFrames();
+}
+
+async function escape() {
+  await React.act(async () => dom.document.escape());
+  dom.flushFrames();
+}
+
+function expectBackCount(count: number) {
+  const back = buttons().filter((entry) => text(entry) === BACK);
+  expect(back).toHaveLength(count);
+  if (count === 1) expect(dom.document.activeElement).toBe(back[0]);
+  expect(dom.pendingFrames()).toBe(0);
+}
+
+describe('workbench detail navigation', () => {
+  it('keeps a single recipe back button across repeat entry, related recipes and Escape', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await render(React.createElement(CookingWorkbenchModal, { open: true, onClose }));
+    expectBackCount(0);
+
+    await click(button(/和煦花果茶/));
+    expectBackCount(1);
+    await click(button(BACK));
+    expectBackCount(0);
+
+    await click(button(/和煦花果茶/));
+    expectBackCount(1);
+    const related = dom.document.body.elements('section').find((section) =>
+      section.elements('h3').some((heading) => text(heading) === 'handbook.relatedRecipes'));
+    expect(related).toBeDefined();
+    const next = related!.elements('button')[0];
+    await click(next);
+    expect(dom.document.body.elements('h3').some((heading) => text(heading) === text(next))).toBe(true);
+    expectBackCount(1);
+
+    await escape();
+    expectBackCount(0);
+    expect(onClose).not.toHaveBeenCalled();
+    await escape();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
+  });
+
+  it('uses readable foregrounds for the cooking tab, sort, filters and no-buff label', async () => {
+    await render(React.createElement(CookingWorkbenchModal, { open: true, onClose }));
+    for (const label of [
+      'cookingWorkbench.tabCatalog', 'cookingWorkbench.sortDefault',
+      'cookingWorkbench.category', 'cookingWorkbench.pureStamina',
+    ]) {
+      const element = dom.document.body.elements().find((entry) => text(entry) === label);
+      expect(element, label).toBeDefined();
+      let current: WorkbenchElement | null = element!;
+      while (current && !/(^| )text-(accent|on-accent|text-\w+)( |$)/.test(current.className)) {
+        current = current.parentNode as WorkbenchElement | null;
+      }
+      expect(current?.className, label).toMatch(/(^| )text-text-(primary|secondary)( |$)/);
+    }
+  });
+
+  it('uses high-contrast text and accent borders for handbook badges and selected controls', async () => {
+    await render(React.createElement(NeighborWorkbenchModal, { open: true, onClose }));
+    const badge = dom.document.body.elements('span').find((element) => text(element) === '敲矿高手');
+    expect(badge?.className).toContain('text-text-primary');
+    expect(badge?.className).toContain('border-accent');
+    const selected = buttons().filter((element) => element.getAttribute('aria-pressed') === 'true');
+    expect(selected).toHaveLength(2);
+    for (const control of selected) {
+      expect(control.className).toContain('text-text-primary');
+      expect(control.className).toContain('border-accent');
+      expect(control.className).toContain('bg-accent/15');
+    }
+  });
+
+  it('mounts and removes the flower detail back button on repeated opens', async () => {
+    await render(React.createElement(FlowerWorkbenchModal, { open: true, onClose }));
+    expectBackCount(0);
+    for (let i = 0; i < 3; i++) {
+      await click(button(/粉月季/));
+      expectBackCount(1);
+      await escape();
+      expectBackCount(0);
+    }
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('mounts and removes the crop detail back button on repeated opens', async () => {
+    await render(React.createElement(CropWorkbenchModal, { open: true, onClose, initialTab: 'handbook' }));
+    expectBackCount(0);
+    for (let i = 0; i < 3; i++) {
+      await click(button(/^小麦handbook.price$/));
+      expectBackCount(1);
+      await click(button(BACK));
+      expectBackCount(0);
+    }
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['neighbor', () => React.createElement(NeighborWorkbenchModal, { open: true, onClose, initialNeighborId: 'manna' })],
+    ['creature', () => React.createElement(CreatureWorkbenchModal, { open: true, onClose, initialCreatureId: '41009' })],
+    ['starsea', () => React.createElement(StarseaWorkbenchModal, { open: true, onClose, initialIsletId: 'insect-chorus' })],
+  ] as const)('removes the back button from the %s list', async (_name, element) => {
+    await render(element());
+    expectBackCount(1);
+    await escape();
+    expectBackCount(0);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

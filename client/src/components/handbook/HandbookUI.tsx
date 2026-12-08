@@ -9,6 +9,7 @@ export type HandbookLayout = 'grid' | 'list';
 export type ProgressFilter = 'all' | 'missing' | 'owned';
 
 export const handbookControl = 'rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary hover:border-accent/60';
+export const handbookSelected = 'border-accent! bg-accent/15! text-text-primary ring-1 ring-accent/40';
 export const handbookGrid = 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4';
 
 export function HandbookModal({ open, onClose, onBack, title, children, saveFailed }: {
@@ -36,7 +37,7 @@ export function HandbookModal({ open, onClose, onBack, title, children, saveFail
               <X size={18} />
             </button>
           </header>
-          {saveFailed && <p role="alert" className="px-6 py-2 text-sm text-warning">{t('common.workbenchSaveFailed')}</p>}
+          {saveFailed && <p role="alert" className="border-b border-warning/30 bg-warning/10 px-6 py-2 text-sm text-text-primary">{t('common.workbenchSaveFailed')}</p>}
           <div className="min-h-0 overflow-y-auto p-4 sm:p-6">
             {onBack && <HandbookBack onBack={onBack} />}
             {children}
@@ -77,7 +78,7 @@ export function HandbookChoice<T extends string>({ value, options, onChange, lab
     <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
       {options.map((option) => (
         <button key={option.id} type="button" aria-pressed={option.id === value} onClick={() => onChange(option.id)}
-          className={clsx(handbookControl, option.id === value && 'border-accent bg-accent/10 text-accent')}>
+          className={clsx(handbookControl, option.id === value && handbookSelected)}>
           {option.label}
         </button>
       ))}
@@ -91,7 +92,7 @@ export function HandbookLayoutToggle({ value, onChange }: { value: HandbookLayou
     <div role="group" aria-label={t('handbook.layout')} className="inline-flex gap-1.5">
       {([['grid', Grid2X2], ['list', List]] as const).map(([mode, Icon]) => (
         <button key={mode} type="button" aria-label={t(`handbook.${mode}`)} aria-pressed={value === mode}
-          className={clsx(handbookControl, value === mode && 'border-accent bg-accent/10 text-accent')} onClick={() => onChange(mode)}>
+          className={clsx(handbookControl, value === mode && handbookSelected)} onClick={() => onChange(mode)}>
           <Icon size={16} />
         </button>
       ))}
@@ -103,7 +104,7 @@ export function HandbookMark({ checked, label, onToggle }: { checked: boolean; l
   return (
     <button type="button" aria-pressed={checked} onClick={onToggle} title={label} aria-label={label}
       className={clsx('grid h-8 w-8 shrink-0 place-items-center rounded-full border bg-bg-primary hover:border-accent',
-        checked ? 'border-success text-success' : 'border-border text-text-muted')}>
+        checked ? 'border-success text-success' : 'border-border text-text-secondary')}>
       <Check size={16} />
     </button>
   );
@@ -124,7 +125,7 @@ export function HandbookCard({ name, icon, subtitle, badge, layout = 'grid', onO
         layout === 'grid' ? 'flex-col items-center pt-10 text-center' : 'items-center pr-12 text-left')}>
         <HandbookItemIcon name={icon} size={layout === 'grid' ? 60 : 38} rounded />
         <span className="flex min-w-0 flex-col gap-1">
-          {badge && <span className={clsx('text-xs font-medium text-accent', layout === 'grid' && 'absolute left-3 top-3')}>{badge}</span>}
+          {badge && <span className={clsx('border-l-2 border-accent/70 pl-1.5 text-xs font-medium text-text-primary', layout === 'grid' && 'absolute left-3 top-3')}>{badge}</span>}
           <span className="break-words text-sm font-semibold text-text-primary">{name}</span>
           {subtitle && <span className="break-words text-xs text-text-secondary">{subtitle}</span>}
         </span>

@@ -65,7 +65,7 @@ function IsletDetails({ islet, visited, getRegion, onVisit, onHighlight, onSelec
       <section className="space-y-3 rounded-xl border border-border bg-gradient-to-br from-accent/15 to-bg-primary p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <p className="text-xs font-semibold text-accent">{getRegion(islet.region ?? 'encounter')} · {label(islet.type)}{islet.plus ? ' +' : ''}</p>
+            <p className="text-xs font-semibold text-text-primary">{getRegion(islet.region ?? 'encounter')} · {label(islet.type)}{islet.plus ? ' +' : ''}</p>
             <h3 className="text-2xl font-bold">{name}</h3>
             <p className="text-sm text-text-secondary">{islet.names.en} · {islet.names['zh-TW']}</p>
           </div>
@@ -95,7 +95,7 @@ function IsletDetails({ islet, visited, getRegion, onVisit, onHighlight, onSelec
                     <HandbookLink icon={item.names['zh-CN']} onClick={onJumpToCreature && (() => onJumpToCreature(item.id))}>
                       {handbookName(item.names, locale)} ›
                     </HandbookLink>
-                    <button type="button" className="block text-xs font-medium text-accent hover:underline" onClick={() => onHighlight(item.id)}>
+                    <button type="button" className="block text-xs font-medium text-text-primary hover:underline" onClick={() => onHighlight(item.id)}>
                       {t('handbook.highlightMap')} · {t('handbook.otherIslets', { count: Math.max(0, isletsForCreature(item.id).length - 1) })}
                     </button>
                   </div>

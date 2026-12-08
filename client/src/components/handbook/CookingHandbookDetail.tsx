@@ -32,7 +32,7 @@ export function CookingHandbookDetail({ recipe, owned, buff, onToggleOwned, onRe
   return (
     <div className="space-y-4">
       <HandbookHero name={name} icon={recipe.name} caption={detail ? [detail.enName, detail.twName].filter(Boolean).join(' · ') : undefined}>
-        <p className="text-sm font-semibold text-accent">{category} · {quality}</p>
+        <p className="text-sm font-semibold text-text-primary">{category} · {quality}</p>
         {detail?.description && <p className="text-sm text-text-secondary">{handbookName(detail.description, language)}</p>}
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {recipe.stamina !== null && <span>{t('handbook.stamina', { value: recipe.stamina })}</span>}
