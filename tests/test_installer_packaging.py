@@ -69,9 +69,12 @@ class InstallerPackagingTests(unittest.TestCase):
                     self.assertNotIn(forbidden, install)
                     self.assertNotIn(forbidden, uninstall)
                 self.assertEqual(definitions["APP_VERSION"], '0.2.2')
-                output.write_bytes(b"MZ-fixture-installer-not-a-real-build")
+                Path(definitions["OUTPUT_FILE"]).write_bytes(b"MZ-fixture-installer-not-a-real-build")
             with mock.patch.object(release.subprocess, "run", side_effect=compile_fixture):
-                self.assertEqual(release.build_installer(stage, "0.2.2", output, makensis_path=Path("fake-makensis.exe")), output)
+                self.assertEqual(
+                    release.build_installer(stage, "0.2.2", output, makensis_path=Path("fake-makensis.exe")),
+                    output.resolve(),
+                )
 
     def test_modes_require_compiler_or_skip_and_checksum_optional_installer(self):
         for mode, compiler in (("auto", None), ("skip", None), ("auto", Path("fake.exe")), ("required", Path("fake.exe"))):
