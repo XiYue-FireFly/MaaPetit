@@ -142,10 +142,24 @@ describe('R96 storage and recovery', () => {
     expect(loadPublishDraft('wanted')).toMatchObject({ itemName: 'x'.repeat(100), itemCount: '', post: 'p'.repeat(2048) });
   });
   it('retains the unsent vegetable rows after partial completion', () => {
-    const rows = [6, 12, 18].map((price, i) => ({ ...saved, gameUid: saved.authorUid, cropName: '小麦', price: String(price), note: String(i) }));
+    const rows = [6, 12, 18].map((price, i) => ({ starCode: saved.starCode, authorName: saved.authorName, gameUid: saved.authorUid, cropName: '小麦', price: String(price), note: String(i) }));
     const remaining = retainUnsentVegetableRows(rows, 1);
     expect(remaining).toEqual(rows.slice(1));
     expect(buildPublishDraftIfDirty('vegetable_price', { vegetables: remaining }, saved)).toMatchObject({ channel: 'vegetable_price', vegetables: rows.slice(1) });
+  });
+  it('does not leak hidden authorUid and clears dirty state after the saved identity UID changes', () => {
+    useStorage();
+    const oldIdentity: AggregatorIdentity = { starCode: 'AB12CD34', authorName: 'Saved', authorUid: '111111111' };
+    const original = { starCode: oldIdentity.starCode, authorName: oldIdentity.authorName, gameUid: oldIdentity.authorUid, cropName: '小麦', price: '12', note: '' };
+    savePublishDraft('vegetable_price', buildPublishDraftIfDirty('vegetable_price', { vegetables: [original] }, oldIdentity));
+    const recovered = loadPublishDraft('vegetable_price');
+    expect(recovered?.channel).toBe('vegetable_price');
+    if (!recovered || recovered.channel !== 'vegetable_price') throw new Error('vegetable draft was not restored');
+    expect(Object.keys(recovered.vegetables[0]).sort()).toEqual(['authorName', 'cropName', 'gameUid', 'note', 'price', 'starCode']);
+    const currentIdentity = { ...oldIdentity, authorUid: '222222222' };
+    const edited = { ...recovered.vegetables[0], gameUid: currentIdentity.authorUid, price: '' };
+    expect(hasUnsavedPublishDraft('vegetable_price', { vegetables: [edited] }, currentIdentity)).toBe(false);
+    expect(buildPublishDraftIfDirty('vegetable_price', { vegetables: [edited] }, currentIdentity)).toBeNull();
   });
 });
 

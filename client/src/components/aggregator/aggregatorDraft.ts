@@ -25,7 +25,10 @@ const identityOf = (value: unknown): AggregatorIdentity | null => {
 };
 const sameIdentity = (a: AggregatorIdentity, b: AggregatorIdentity) =>
   a.starCode === b.starCode && a.authorName === b.authorName && a.authorUid === b.authorUid;
-const defaultVegetable = (identity: AggregatorIdentity): VegetableRowInput => ({ ...identity, gameUid: identity.authorUid, cropName: '小麦', price: '', note: '' });
+const defaultVegetable = (identity: AggregatorIdentity): VegetableRowInput => ({
+  starCode: identity.starCode, authorName: identity.authorName, gameUid: identity.authorUid,
+  cropName: '小麦', price: '', note: '',
+});
 const crop = (value: unknown): string => typeof value === 'string' && DEFAULT_VEGETABLE_CROPS.includes(value) ? value : '小麦';
 const flower = (value: unknown): string => typeof value === 'string' && (FEATURED_FLOWER_TYPES as readonly string[]).includes(value) ? value : FEATURED_FLOWER_TYPES[0];
 const nonEmpty = (draft: PublishDraft): boolean => hasUnsavedPublishDraft(draft.channel, draft as unknown as Record<string, unknown>, { starCode: '', authorName: '', authorUid: '' });
@@ -41,9 +44,15 @@ function sanitizeDraft(channel: AggregatorChannel, value: unknown): PublishDraft
     case 'vegetable_price': {
       const rows = Array.isArray(value.vegetables) ? value.vegetables.slice(0, 50).flatMap(row => {
         if (!ownObject(row) || forbiddenKey(row)) return [];
-        const rowIdentity = identityOf(row);
-        if (!rowIdentity) return [];
-        return [{ ...rowIdentity, gameUid: clipped(row.gameUid, 9), cropName: crop(row.cropName), price: clipped(row.price, 32), note: clipped(row.note, 500) }];
+        if (!identityOf(row)) return [];
+        return [{
+          starCode: normalizeStarCode(clipped(row.starCode, 64)),
+          authorName: clipped(row.authorName, 30),
+          gameUid: clipped(row.gameUid ?? row.authorUid, 9),
+          cropName: crop(row.cropName),
+          price: clipped(row.price, 32),
+          note: clipped(row.note, 500),
+        }];
       }) : [];
       const draft: PublishDraft = { channel, vegetables: rows.length ? rows : [defaultVegetable({ starCode: '', authorName: '', authorUid: '' })] };
       return nonEmpty(draft) ? draft : null;
@@ -131,10 +140,19 @@ export function buildPublishDraftIfDirty(channel: AggregatorChannel, form: unkno
     }
     case 'vegetable_price': {
       const vegetables = (Array.isArray(form.vegetables) ? form.vegetables : []).slice(0, 50).filter(ownObject).map(row => {
-        const rowIdentity = identityOf(row) ?? savedIdentity;
-        return { ...rowIdentity, gameUid: clipped(row.gameUid, 9), cropName: crop(row.cropName), price: clipped(row.price, 32), note: clipped(row.note, 500) };
+        return {
+          starCode: normalizeStarCode(clipped(row.starCode, 64)),
+          authorName: clipped(row.authorName, 30),
+          gameUid: clipped(row.gameUid ?? row.authorUid, 9),
+          cropName: crop(row.cropName),
+          price: clipped(row.price, 32),
+          note: clipped(row.note, 500),
+        };
       });
-      const changed = vegetables.some(row => !sameIdentity(row, savedIdentity) || row.gameUid !== savedIdentity.authorUid || row.cropName !== '小麦' || !!row.price.trim() || !!row.note.trim());
+      const changed = vegetables.some(row => row.starCode !== savedIdentity.starCode
+        || row.authorName !== savedIdentity.authorName
+        || row.gameUid !== savedIdentity.authorUid
+        || row.cropName !== '小麦' || !!row.price.trim() || !!row.note.trim());
       return vegetables.length > 1 || changed ? { channel, vegetables: vegetables.length ? vegetables : [defaultVegetable(savedIdentity)] } : null;
     }
     case 'featured_flower': {

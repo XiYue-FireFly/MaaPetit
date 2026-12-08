@@ -37,7 +37,7 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
   const restoredIdentity = resolvePublishDraftIdentity(initialDraft, savedIdentityRef.current);
   const [identity, setIdentity] = useState<AggregatorIdentity>(restoredIdentity), [names, setNames] = useState(initialDraft?.channel === 'shop' ? initialDraft.names : ''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [itemName, setItemName] = useState(initialDraft?.channel === 'wanted' ? initialDraft.itemName : ''), [itemCount, setItemCount] = useState(initialDraft && 'itemCount' in initialDraft ? initialDraft.itemCount : '1'), [post, setPost] = useState(initialDraft?.channel === 'wanted' ? initialDraft.post : '');
-  const [vegetables, setVegetables] = useState<VegetableRowInput[]>(() => initialDraft?.channel === 'vegetable_price' ? initialDraft.vegetables : [{ ...savedIdentityRef.current, gameUid: savedIdentityRef.current.authorUid, cropName: '小麦', price: '', note: '' }]);
+  const [vegetables, setVegetables] = useState<VegetableRowInput[]>(() => initialDraft?.channel === 'vegetable_price' ? initialDraft.vegetables : [{ starCode: savedIdentityRef.current.starCode, authorName: savedIdentityRef.current.authorName, gameUid: savedIdentityRef.current.authorUid, cropName: '小麦', price: '', note: '' }]);
   const [flowers, setFlowers] = useState(() => initialDraft?.channel === 'featured_flower' ? initialDraft.flowers : [{ flower: FEATURED_FLOWER_TYPES[0] as string, starCode: savedIdentityRef.current.starCode }]);
   const [consignments, setConsignments] = useState(() => initialDraft?.channel === 'consignment' ? initialDraft.consignments : [{ itemName: '', itemCount: '1' }]);
   const [restoredFromDraft, setRestoredFromDraft] = useState(initialDraft !== null);
@@ -55,7 +55,7 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
   const resetDraft = () => {
     const latestIdentity = getAggregatorIdentity();
     savedIdentityRef.current = latestIdentity;
-    setIdentity(latestIdentity); setNames(''); setVegetables([{ ...latestIdentity, gameUid: latestIdentity.authorUid, cropName: '小麦', price: '', note: '' }]);
+    setIdentity(latestIdentity); setNames(''); setVegetables([{ starCode: latestIdentity.starCode, authorName: latestIdentity.authorName, gameUid: latestIdentity.authorUid, cropName: '小麦', price: '', note: '' }]);
     setFlowers([{ flower: FEATURED_FLOWER_TYPES[0], starCode: latestIdentity.starCode }]); setConsignments([{ itemName: '', itemCount: '1' }]);
     setItemName(''); setItemCount('1'); setPost(''); setError(''); setRestoredFromDraft(false); clearPublishDraft(channel);
   };
