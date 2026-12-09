@@ -253,9 +253,11 @@ class Publisher:
         # NUL is the worst legal JSON escaping (6 bytes per token character).
         return self._size(future)
 
-    def _store_report(self, report, keys, reservation_id=None):
+    def _store_report(self, report, keys, reservation_id=None, *, preserve_id=False):
         old = _read(self.report_path, REPORT_LIMIT)
         result = merge_report(old, report, keys)
+        if preserve_id:
+            result['report_id'] = report['report_id']
         for name in ('shop','vegetable_price'):
             channel = result[name]
             if channel['status']=='failed' and channel['published']:
@@ -282,10 +284,39 @@ class Publisher:
             if not isinstance(updates, dict) or not isinstance(report, dict) or set(keys) != {'shop','vegetable_price'}:
                 raise ValueError()
             state = self._state()
-            self._store_report(report, keys, reservation_id)
             for key, value in updates.items():
                 if value is None: state['entries'].pop(key, None)
-                else: state['entries'][key] = value
+                else:
+                    state['entries'][key] = deepcopy(value)
+                    if reservation_id not in state['reservations']:
+                        state['entries'][key].pop('reservation_id', None)
+            # Always close the token-free ledger first, even when the UI has
+            # already consumed the response or deletion previously failed.
+            write_json(self.state_path, state)
+            current = _read(self.report_path, REPORT_LIMIT)
+            report_id = report['report_id']
+            consumed = (report.get('consumed_by_ui_report_id') == report_id
+                        or current and current.get('consumed_by_ui_report_id') == report_id)
+            if not consumed and (not current or current.get('report_id') != report_id):
+                fresh = deepcopy(report)
+                has_data = False
+                for name in ('shop','vegetable_price'):
+                    channel = fresh[name]
+                    all_published = channel.get('published', [])
+                    # Case B ack has nulled only consumed IDs. Do not restore
+                    # those records; their observation metadata still prevents
+                    # treating confirmed publications as new editable drafts.
+                    channel['published'] = [p for p in all_published if p.get('owner_token')]
+                    has_draft = (channel.get('low_confidence_items') or channel.get('uncertain_items')
+                                 or any(o.get('reason') != 'already_published' for o in channel.get('items', [])))
+                    if name == 'shop':
+                        known_names = {p.get('item_name') for p in all_published}
+                        has_draft = has_draft or any(n not in known_names for n in channel.get('item_names', []))
+                    has_data = has_data or bool(channel['published'] or has_draft)
+                if has_data:
+                    self._store_report(fresh, keys, reservation_id, preserve_id=True)
+            # Keep the capacity allocation until credentials are committed or
+            # acknowledged. A failed report replay must not free their space.
             self._release_reservation(state, reservation_id)
             write_json(self.state_path, state)
             self.recovery_path.unlink()
@@ -300,11 +331,15 @@ class Publisher:
         # Caller holds the shared lock. On a failed snapshot replacement the
         # old report is intact and the new credentials remain in this journal.
         self._recover()
-        journal = dict(schema_version=1, report=report, windows=keys, updates=updates, reservation_id=reservation_id)
+        snapshot = deepcopy(report)
+        # The durable recovery fragment and its main snapshot share one ID.
+        # Rust ack can now mark both copies in the same lock transaction.
+        snapshot['report_id'] = str(uuid4())
+        journal = dict(schema_version=1, report=snapshot, windows=keys, updates=updates, reservation_id=reservation_id)
         if self._size(journal) > REPORT_LIMIT:
             raise PublishError('Automatic response recovery capacity reached')
         write_json(self.recovery_path, journal)
-        self._store_report(report, keys, reservation_id)
+        self._store_report(snapshot, keys, reservation_id, preserve_id=True)
         state = self._state()
         for key, value in updates.items():
             if value is None: state['entries'].pop(key, None)

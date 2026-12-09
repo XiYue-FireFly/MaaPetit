@@ -241,6 +241,70 @@ pub(crate) fn read_auto_report_disk(
     let _lock = auto_report_lock(root, LOCK_TIMEOUT)?;
     read_disk_unlocked(root)
 }
+fn acknowledge_recovery_unlocked(
+    root: &Path,
+    report: &AggregatorAutoReportDisk,
+) -> Result<(), String> {
+    let path = root.join("config/aggregator_auto_report_recovery.json");
+    let file = match File::open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err("Cannot read automatic report recovery".into()),
+    };
+    let mut bytes = Vec::new();
+    file.take(AUTO_REPORT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Cannot read automatic report recovery")?;
+    if bytes.len() as u64 > AUTO_REPORT_BYTES {
+        return Err("Automatic report recovery exceeds capacity".into());
+    }
+    // Preserve all non-sensitive transaction metadata verbatim. The journal
+    // is private snake_case data, not the public camelCase report DTO.
+    let mut journal: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid automatic report recovery")?;
+    let snapshot: AggregatorAutoReportDisk = serde_json::from_value(journal["report"].clone())
+        .map_err(|_| "Invalid automatic report recovery")?;
+    if journal["schema_version"].as_u64() != Some(1)
+        || snapshot.schema_version != 1
+        || !valid_auto_report_id(&snapshot.report_id)
+        || !journal["updates"].is_object()
+        || !journal["windows"].is_object()
+        || !journal["reservation_id"].is_string()
+    {
+        return Err("Invalid automatic report recovery".into());
+    }
+    let matching = snapshot.report_id == report.report_id;
+    if matching {
+        journal["report"]["consumed_by_ui_report_id"] =
+            serde_json::Value::String(report.report_id.clone());
+    }
+    for (name, channel) in [
+        ("shop", &report.shop),
+        ("vegetable_price", &report.vegetable_price),
+    ] {
+        // Keep new, not-yet-merged credentials when ack consumes an older main
+        // snapshot. IDs are scoped by channel to avoid cross-channel clashes.
+        if let Some(items) = journal["report"][name]["published"].as_array_mut() {
+            for item in items {
+                if matching
+                    || channel
+                        .published
+                        .iter()
+                        .any(|post| item["id"].as_str() == Some(&post.id))
+                {
+                    item["owner_token"] = serde_json::Value::Null;
+                }
+            }
+        }
+    }
+    let bytes = serde_json::to_vec_pretty(&journal)
+        .map_err(|_| "Cannot encode automatic report recovery acknowledgement")?;
+    if bytes.len() as u64 > AUTO_REPORT_BYTES {
+        return Err("Automatic report recovery exceeds capacity".into());
+    }
+    super::super::utils::write_atomic(&path, bytes)
+        .map_err(|_| "Cannot persist automatic report recovery acknowledgement".into())
+}
 pub(crate) fn ack_auto_report_disk(
     root: &Path,
     report_id: &str,
@@ -261,6 +325,9 @@ pub(crate) fn ack_auto_report_disk(
             matched: false,
         });
     }
+    // Same lock, recovery first. If either atomic replacement fails the caller
+    // gets an error and can safely retry; unrelated new journal IDs survive.
+    acknowledge_recovery_unlocked(root, &report)?;
     report.consumed_by_ui_report_id = Some(report_id.into());
     for item in report
         .vegetable_price
@@ -358,6 +425,109 @@ mod tests {
                 "published":[{"id":"v1","crop_name":"小麦","price":18,"owner_token":"synthetic-owner-a","star_code":"SYNTHA01"}],"status":"partial","error":null},
             "shop":{"window_key":"2026-12-09","item_names":["旋律音响桌"],"published":[{"id":"s1","item_name":"旋律音响桌","owner_token":"synthetic-owner-b"}],"status":"published","error":null},
             "consumed_by_ui_report_id":null})
+    }
+    fn journal(h: &Home, snapshot: Value) -> PathBuf {
+        let path = h.0.join("config/aggregator_auto_report_recovery.json");
+        std::fs::write(
+            &path,
+            serde_json::to_vec(&json!({"schema_version":1,
+            "report":snapshot,"windows":{"shop":"2026-12-09","vegetable_price":"2026-12-09#12"},
+            "updates":{"synthetic":{"state":"published"}},"reservation_id":"synthetic"}))
+            .unwrap(),
+        )
+        .unwrap();
+        path
+    }
+    #[test]
+    fn auto_report_ack_scrubs_matching_recovery_before_main() {
+        let h = Home::new();
+        h.write(&report());
+        let path = journal(&h, report());
+        assert!(ack_auto_report_disk(&h.0, "fixture-v1").unwrap().matched);
+        let recovery: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(recovery["report"]["consumed_by_ui_report_id"], "fixture-v1");
+        for name in ["shop", "vegetable_price"] {
+            assert!(recovery["report"][name]["published"][0]["owner_token"].is_null());
+        }
+        assert_eq!(recovery["updates"]["synthetic"]["state"], "published");
+        assert!(ack_auto_report_disk(&h.0, "fixture-v1").unwrap().matched);
+    }
+    #[test]
+    fn auto_report_ack_old_main_preserves_new_recovery_credentials() {
+        let h = Home::new();
+        h.write(&report());
+        let mut newer = report();
+        newer["report_id"] = json!("fixture-v2");
+        newer["shop"]["published"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"s2","owner_token":"synthetic-new"}));
+        let path = journal(&h, newer);
+        let before = std::fs::read(&path).unwrap();
+        assert!(!ack_auto_report_disk(&h.0, "wrong-id").unwrap().matched);
+        assert_eq!(before, std::fs::read(&path).unwrap());
+        assert!(ack_auto_report_disk(&h.0, "fixture-v1").unwrap().matched);
+        let recovery: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert!(recovery["report"]["consumed_by_ui_report_id"].is_null());
+        assert!(recovery["report"]["shop"]["published"][0]["owner_token"].is_null());
+        assert!(recovery["report"]["vegetable_price"]["published"][0]["owner_token"].is_null());
+        assert_eq!(
+            recovery["report"]["shop"]["published"][1]["owner_token"],
+            "synthetic-new"
+        );
+    }
+    #[test]
+    fn auto_report_ack_recovery_corrupt_oversize_or_write_failure_is_explicit() {
+        let h = Home::new();
+        h.write(&report());
+        let path = journal(&h, report());
+        let original = std::fs::read(h.path()).unwrap();
+        for bytes in [b"{".to_vec(), vec![b' '; AUTO_REPORT_BYTES as usize + 1]] {
+            std::fs::write(&path, bytes).unwrap();
+            assert!(ack_auto_report_disk(&h.0, "fixture-v1").is_err());
+            assert_eq!(original, std::fs::read(h.path()).unwrap());
+        }
+        journal(&h, report());
+        let original_journal = std::fs::read(&path).unwrap();
+        std::fs::create_dir(path.with_file_name("aggregator_auto_report_recovery.json.tmp"))
+            .unwrap();
+        assert!(ack_auto_report_disk(&h.0, "fixture-v1").is_err());
+        assert_eq!(original_journal, std::fs::read(path).unwrap());
+        assert_eq!(original, std::fs::read(h.path()).unwrap());
+    }
+    #[test]
+    fn auto_report_ack_missing_main_does_not_touch_recovery() {
+        let h = Home::new();
+        let path = journal(&h, report());
+        let before = std::fs::read(&path).unwrap();
+        assert!(!ack_auto_report_disk(&h.0, "fixture-v1").unwrap().matched);
+        assert_eq!(before, std::fs::read(path).unwrap());
+    }
+    #[test]
+    fn auto_report_ack_recovery_first_main_replace_failure_is_retryable() {
+        let h = Home::new();
+        h.write(&report());
+        let path = journal(&h, report());
+        let before = std::fs::read(h.path()).unwrap();
+        let blocked = h.path().with_file_name("aggregator_auto_report.json.tmp");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(ack_auto_report_disk(&h.0, "fixture-v1").is_err());
+        assert_eq!(before, std::fs::read(h.path()).unwrap());
+        let journal: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(journal["report"]["consumed_by_ui_report_id"], "fixture-v1");
+        assert!(journal["report"]["shop"]["published"][0]["owner_token"].is_null());
+        std::fs::remove_dir(blocked).unwrap();
+        assert!(ack_auto_report_disk(&h.0, "fixture-v1").unwrap().matched);
+        let once = std::fs::read(h.path()).unwrap();
+        assert!(ack_auto_report_disk(&h.0, "fixture-v1").unwrap().matched);
+        assert_eq!(once, std::fs::read(h.path()).unwrap());
+        assert!(read_auto_report_disk(&h.0)
+            .unwrap()
+            .unwrap()
+            .shop
+            .published
+            .iter()
+            .all(|p| p.owner_token.is_none()));
     }
     #[test]
     fn auto_report_disk_dto_all_fields_and_ack_preserve_attribution() {
@@ -534,6 +704,126 @@ with auto_report_lock(root): print('REACQUIRED',flush=True)
         assert!(child.wait().unwrap().success());
         assert!(auto_report_lock(&h.0, Duration::from_secs(1)).is_ok());
         println!("Windows Python byte 0 <-> Rust whole-file exclusion verified in both directions; exit released lock");
+    }
+    #[cfg(windows)]
+    #[test]
+    fn auto_report_lock_recovery_ack_restart_consumption_and_new_journal_interleaving() {
+        use std::process::Command;
+        let h = Home::new();
+        let python = |operation: &str| {
+            let script = r#"import json,sys
+from pathlib import Path
+from datetime import datetime
+from unittest.mock import patch
+from aggregator_publisher import Publisher, PublishError, auto_report_lock
+from glen_shop_vision import CST,load_catalog
+p=Publisher(Path(sys.argv[1]));op=sys.argv[2]
+ident=dict(star_code='SYNTHA01',author_name='',author_uid='')
+names=list(load_catalog())[:2]
+if op.startswith('seed'):
+ calls=[];original=__import__('aggregator_publisher').write_json
+ p._post=lambda *_:calls.append(1) or dict(id=op,ownerToken='synthetic-owner')
+ def write(path,value):
+  if path==p.state_path and calls:raise PermissionError('synthetic ledger failure')
+  return original(path,value)
+ with patch('aggregator_publisher.write_json',side_effect=write):
+  try:p.publish(ident,shop=[dict(raw_text=names[0 if op=='seed-first' else 1],confidence=.95)])
+  except PublishError:pass
+  else:raise AssertionError('expected ledger failure')
+ main=json.loads(p.report_path.read_bytes());journal=json.loads(p.recovery_path.read_bytes())
+ assert main['report_id']==journal['report']['report_id']
+ print(main['report_id'])
+elif op=='recover-delete-blocked':
+ before=p.report_path.read_bytes();unlink=Path.unlink
+ def blocked(path,*a,**kw):
+  if path==p.recovery_path:raise PermissionError('synthetic deletion failure')
+  return unlink(path,*a,**kw)
+ with patch.object(Path,'unlink',blocked):
+  try:
+   with auto_report_lock(p.root):p._recover()
+  except PermissionError:pass
+  else:raise AssertionError('delete failure not surfaced')
+ assert p.report_path.read_bytes()==before and p.recovery_path.exists()
+ print('delete-blocked')
+elif op=='recover-consumed':
+ before=p.report_path.read_bytes()
+ with auto_report_lock(p.root):p._recover();p._recover()
+ assert before==p.report_path.read_bytes() and not p.recovery_path.exists()
+ assert all(e['state']=='published' for e in p._state()['entries'].values())
+ p._post=lambda *_:(_ for _ in ()).throw(AssertionError('duplicate POST'))
+ p.publish(ident,shop=[dict(raw_text=names[0],confidence=.95)])
+ assert not any(x.get('owner_token') for x in json.loads(p.report_path.read_bytes())['shop']['published'])
+ print('consumed-not-revived')
+elif op=='new-journal':
+ main=json.loads(p.report_path.read_bytes())
+ old_id=main['report_id'];new=dict(main);new=json.loads(json.dumps(main))
+ new['report_id']='new-private-journal';new['consumed_by_ui_report_id']=None
+ new['shop']['published'].append(dict(id='new-only',owner_token='synthetic-new',star_code='SYNTHA01',item_name=names[1]))
+ journal=dict(schema_version=1,report=new,windows={'shop':new['shop']['window_key'],'vegetable_price':new['vegetable_price']['window_key']},updates={},reservation_id='00000000-0000-4000-8000-000000000001')
+ from file_io import write_json
+ write_json(p.recovery_path,journal)
+ print(old_id)
+elif op=='recover-new':
+ with auto_report_lock(p.root):p._recover();p._recover()
+ main=json.loads(p.report_path.read_bytes())
+ assert main['report_id']=='new-private-journal'
+ assert [x['id'] for x in main['shop']['published']]==['new-only']
+ assert main['shop']['published'][0]['owner_token']=='synthetic-new'
+ print(main['report_id'])
+else:raise AssertionError(op)
+"#;
+            let output = Command::new("py")
+                .args(["-3.11", "-B", "-X", "utf8", "-c", script])
+                .arg(&h.0)
+                .arg(operation)
+                .env(
+                    "PYTHONPATH",
+                    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agent"),
+                )
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        };
+        let first = python("seed-first");
+        assert!(ack_auto_report_disk(&h.0, &first).unwrap().matched);
+        let recovery: Value = serde_json::from_slice(
+            &std::fs::read(h.0.join("config/aggregator_auto_report_recovery.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(recovery["report"]["consumed_by_ui_report_id"], first);
+        assert!(recovery["report"]["shop"]["published"][0]["owner_token"].is_null());
+        assert_eq!(python("recover-delete-blocked"), "delete-blocked");
+        assert!(ack_auto_report_disk(&h.0, &first).unwrap().matched);
+        assert_eq!(python("recover-consumed"), "consumed-not-revived");
+        // A fresh producer and then a newer uncommitted recovery snapshot:
+        // old ack must not destroy its new-only token.
+        let second = python("seed-second");
+        assert_eq!(python("new-journal"), second);
+        assert!(ack_auto_report_disk(&h.0, &second).unwrap().matched);
+        let recovery: Value = serde_json::from_slice(
+            &std::fs::read(h.0.join("config/aggregator_auto_report_recovery.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(recovery["report"]["shop"]["published"][0]["owner_token"].is_null());
+        assert_eq!(
+            recovery["report"]["shop"]["published"][1]["owner_token"],
+            "synthetic-new"
+        );
+        let newer = python("recover-new");
+        assert!(ack_auto_report_disk(&h.0, &newer).unwrap().matched);
+        assert!(read_auto_report_disk(&h.0)
+            .unwrap()
+            .unwrap()
+            .shop
+            .published
+            .iter()
+            .all(|p| p.owner_token.is_none()));
+        println!("Real Python restart -> Rust ack scrubbed both copies -> Python recovery kept consumption; old ack preserved new-only recovery credential -> recovered and consumed once");
     }
     #[cfg(windows)]
     #[test]

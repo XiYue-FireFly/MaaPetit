@@ -319,6 +319,116 @@ class PublisherReviewRegressionTests(unittest.TestCase):
     def crop(self, name='小麦'):
         return dict(crop_name=name, price=18, icon_confidence=.95, ocr_confidence=.95)
 
+    def failed_ledger_response(self):
+        original = self.p.write_json
+        def write(path, data):
+            if path == self.publisher.state_path and self.calls:
+                raise PermissionError('synthetic ledger replacement failure')
+            return original(path, data)
+        with patch.object(self.p, 'write_json', side_effect=write):
+            with self.assertRaises(self.p.PublishError):
+                self.publisher.publish(self.ident, shop=self.shop(), now=self.now)
+        return (json.loads(self.publisher.report_path.read_bytes()),
+                json.loads(self.publisher.recovery_path.read_bytes()))
+
+    def test_f04_response_and_main_share_the_same_consumable_report_id(self):
+        main, journal = self.failed_ledger_response()
+        self.assertEqual(main['report_id'], journal['report']['report_id'])
+
+    def test_f04_consumed_journal_replays_ledger_without_reviving_main(self):
+        main, journal = self.failed_ledger_response()
+        report_id = main['report_id']
+        # The real Rust ack implements this same-lock transition separately.
+        journal['report']['report_id'] = report_id
+        for report in (main, journal['report']):
+            report['consumed_by_ui_report_id'] = report_id
+            for name in ('shop', 'vegetable_price'):
+                for item in report[name]['published']: item['owner_token'] = None
+        self.p.write_json(self.publisher.report_path, main)
+        self.p.write_json(self.publisher.recovery_path, journal)
+        before = self.publisher.report_path.read_bytes()
+        with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+        self.assertEqual(before, self.publisher.report_path.read_bytes())
+        self.assertFalse(self.publisher.recovery_path.exists())
+        self.assertTrue(all(e['state']=='published' for e in self.publisher._state()['entries'].values()))
+        self.publisher.publish(self.ident, shop=self.shop(), now=self.now)
+        self.assertEqual(1, len(self.calls))
+
+    def test_f04_partial_ack_keeps_only_new_credentials_and_unconsumed_draft(self):
+        main, journal = self.failed_ledger_response()
+        main['consumed_by_ui_report_id'] = main['report_id']
+        for item in main['shop']['published']: item['owner_token'] = None
+        self.p.write_json(self.publisher.report_path, main)
+        journal['report']['report_id'] = 'new-recovery-report'
+        for item in journal['report']['shop']['published'][:-1]: item['owner_token'] = None
+        self.p.write_json(self.publisher.recovery_path, journal)
+        with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+        result = json.loads(self.publisher.report_path.read_bytes())
+        self.assertEqual(1, len(result['shop']['published']))
+        self.assertEqual(journal['report']['shop']['published'][-1], result['shop']['published'][0])
+        self.assertNotEqual(result['report_id'], result['consumed_by_ui_report_id'])
+        self.assertFalse(self.publisher.recovery_path.exists())
+
+    def test_f04_delete_failure_and_repeated_recovery_are_idempotent(self):
+        self.failed_ledger_response()
+        original = Path.unlink
+        def unlink(path, *args, **kwargs):
+            if path == self.publisher.recovery_path: raise PermissionError('synthetic deletion failure')
+            return original(path, *args, **kwargs)
+        with patch.object(Path, 'unlink', unlink):
+            with self.assertRaises(PermissionError):
+                with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+        before = self.publisher.report_path.read_bytes()
+        with self.p.auto_report_lock(self.publisher.root):
+            self.publisher._recover()
+            self.publisher._recover()
+        self.assertEqual(before, self.publisher.report_path.read_bytes())
+        self.assertFalse(self.publisher.recovery_path.exists())
+        self.assertEqual(1, len(self.calls))
+
+    def test_f04_main_consumption_marker_alone_blocks_legacy_journal_revival(self):
+        main, journal = self.failed_ledger_response()
+        journal['report']['report_id'] = main['report_id']
+        self.p.write_json(self.publisher.recovery_path, journal)
+        main['consumed_by_ui_report_id'] = main['report_id']
+        for item in main['shop']['published']: item['owner_token'] = None
+        self.p.write_json(self.publisher.report_path, main)
+        before = self.publisher.report_path.read_bytes()
+        with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+        self.assertEqual(before, self.publisher.report_path.read_bytes())
+        self.assertFalse(self.publisher.recovery_path.exists())
+
+    def test_f04_replay_failure_keeps_capacity_reserved_until_snapshot_commits(self):
+        self.failed_ledger_response()
+        self.publisher.report_path.unlink()
+        original = self.p.write_json
+        def write(path, value):
+            if path == self.publisher.report_path: raise PermissionError('synthetic snapshot failure')
+            return original(path, value)
+        with patch.object(self.p, 'write_json', side_effect=write):
+            with self.assertRaises(PermissionError):
+                with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+        self.assertTrue(self.publisher._state()['reservations'])
+        self.assertTrue(self.publisher.recovery_path.exists())
+        with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+        self.assertEqual({}, self.publisher._state()['reservations'])
+        self.assertEqual(50, len(json.loads(self.publisher.report_path.read_bytes())['shop']['published']))
+
+    def test_f04_unconsumed_draft_survives_partial_credential_scrub(self):
+        main, journal = self.failed_ledger_response()
+        main['consumed_by_ui_report_id'] = main['report_id']
+        for item in main['shop']['published']: item['owner_token'] = None
+        self.p.write_json(self.publisher.report_path, main)
+        journal['report']['report_id'] = 'new-draft-report'
+        for item in journal['report']['shop']['published']: item['owner_token'] = None
+        journal['report']['shop']['low_confidence_items'] = [dict(raw_text='Synthetic review', confidence=.3)]
+        self.p.write_json(self.publisher.recovery_path, journal)
+        with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+        result = json.loads(self.publisher.report_path.read_bytes())
+        self.assertEqual('new-draft-report', result['report_id'])
+        self.assertEqual([], result['shop']['published'])
+        self.assertEqual('Synthetic review', result['shop']['low_confidence_items'][0]['raw_text'])
+
     def test_f01_capacity_shortage_is_zero_posts_and_preserves_exact_old_report(self):
         old = self.old_report(765)
         with self.assertRaises(self.p.PublishError):
