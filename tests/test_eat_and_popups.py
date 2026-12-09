@@ -238,6 +238,27 @@ class TestSafeEatingAndOvereatRecovery(unittest.TestCase):
         self.assertFalse(st_empty.food_configured)
         self.assertFalse(st_empty.should_eat)
 
+        for offset_y in (-5, 36):
+            with self.subTest(offset_y=offset_y):
+                for configured_food in (True, False):
+                    frame = _make_frame(with_toast=True, configured_food=configured_food)
+                    shifted = cv2.warpAffine(
+                        frame,
+                        np.float32([[1, 0, 0], [0, 0.9, offset_y]]),
+                        (1280, 720),
+                        borderMode=cv2.BORDER_REPLICATE,
+                    )
+                    # The toast and the food slot are anchored to different parts of the HUD.
+                    frame[:240] = shifted[:240]
+                    status = fv.inspect(frame)
+                    self.assertTrue(status.low_stamina_toast)
+                    self.assertEqual(status.should_eat, configured_food)
+
+        unrelated = _make_frame(with_toast=False, configured_food=True)
+        unrelated[148:185, 585:695] = (66, 72, 79)
+        unrelated[197:221, 432:498] = fv._no_stamina_gray[:, :, None]
+        self.assertFalse(fv.inspect(unrelated).should_eat)
+
         # Dark toast pill WITHOUT "没有力气" text (e.g. another toast) -> rejected!
         other_toast = _make_frame(with_toast=False, configured_food=True)
         other_toast[162:208, 410:872] = (66, 72, 79)
@@ -246,6 +267,44 @@ class TestSafeEatingAndOvereatRecovery(unittest.TestCase):
         st_other = fv.inspect(other_toast)
         self.assertFalse(st_other.low_stamina_toast)
         self.assertFalse(st_other.should_eat)
+
+    def test_shifted_watering_and_fullscreen_food_hud(self) -> None:
+        vision = FoodVision()
+        self.assertTrue(vision.ready)
+
+        def frame_for(key_xy, *, scale_y, empty=False, extra_digit=False, noise=False):
+            frame = np.full((720, 1280, 3), (184, 145, 79), dtype=np.uint8)
+            key = vision._z_tpl
+            zero = vision._zero_mask
+            zx, zy = key_xy
+            ki = cv2.resize(key, (key.shape[1], round(key.shape[0] * scale_y)))
+            h, w = ki.shape[:2]
+            frame[zy:zy + h, zx:zx + w] = ki
+            zero = cv2.resize(zero, (16, round(zero.shape[0] * scale_y)), interpolation=cv2.INTER_NEAREST)
+            dy, dx = zy - 31, zx - 61
+            dh, dw = zero.shape[:2]
+            patch = frame[dy:dy + dh, dx:dx + dw]
+            patch[zero > 127] = (45, 125, 240)
+            if extra_digit:
+                frame[dy + 3:dy + dh - 2, dx - 4:dx - 1] = (45, 125, 240)
+            if noise:
+                frame[dy - 12:dy - 8, dx + 9:dx + 20] = (45, 125, 240)
+            if empty:
+                image = vision._empty_gray
+                ih, iw = image.shape
+                frame[zy - 35:zy - 35 + ih, zx - 5:zx - 5 + iw] = image[:, :, None]
+            return frame
+
+        for key_xy, scale_y in (((1080, 590), 1.0), ((1097, 599), 1.05), ((1080, 606), 0.9)):
+            with self.subTest(key_xy=key_xy, scale_y=scale_y):
+                frame = frame_for(key_xy, scale_y=scale_y, noise=True)
+                self.assertTrue(vision.is_hud_visible(frame))
+                self.assertTrue(vision.inspect(frame).should_eat)
+                status = vision.inspect(frame_for(key_xy, scale_y=scale_y, empty=True))
+                self.assertTrue(status.hunger_zero)
+                self.assertFalse(status.food_configured)
+                self.assertFalse(status.should_eat)
+                self.assertFalse(vision.inspect(frame_for(key_xy, scale_y=scale_y, extra_digit=True)).should_eat)
 
     def test_perform_safe_eat_waits_for_slow_animation_without_double_z(self) -> None:
         # Hunger stays 0 for 3 polls while chewing (~1.5-2.0s), then updates to >0 on poll 4.
@@ -723,6 +782,155 @@ class TestMonthlyCardAndBlockingPopupRecovery(unittest.TestCase):
         self.assertEqual(state["dismiss_calls"], 1)
         self.assertEqual(res.outcome, "caught")
         self.assertNotIn(0, adapter.buttons)
+
+    def test_dismiss_fishing_blocking_popup_closes_phone_menu_and_quick_food_panel(self) -> None:
+        from food_vision import VK_ESCAPE
+
+        pressed: list[int] = []
+
+        class _MenuRuntime:
+            stopped = False
+
+            def __init__(self, frames, ocr_map):
+                self._frames = list(frames)
+                self._ocr_map = ocr_map
+
+            def capture(self):
+                return self._frames.pop(0) if self._frames else "hud_rod"
+
+            def ocr(self, *, roi=None, frame=None):
+                del roi
+                return list(self._ocr_map.get(frame, ()))
+
+            def press_key(self, vk: int, *, post_delay: float = 0.0) -> bool:
+                del post_delay
+                pressed.append(vk)
+                return True
+
+            def click(self, x: int, y: int, *, post_delay: float = 0.0) -> bool:
+                raise AssertionError(f"must press Esc, not click ({x}, {y})")
+
+            def log(self, text: str, *, detail: bool = False) -> None:
+                del text, detail
+
+        # 1. Left-side Phone menu (`Esc`) closes via Esc and lets ensure_fishing_rod_equipped succeed.
+        rt_phone = _MenuRuntime(
+            frames=["hud_rod"],
+            ocr_map={
+                "phone": [
+                    _FakeOCRHit("奇物商城", box=(130, 240, 60, 20)),
+                    _FakeOCRHit("星海唤舟", box=(223, 248, 60, 21)),
+                    _FakeOCRHit("活动中心", box=(315, 248, 60, 21)),
+                ],
+                "hud_rod": [],
+            },
+        )
+        fv = _FakeFishingVision(equipped_frames={"hud_rod"}, tab_visible_frames={"hud_rod"})
+        ok = ensure_fishing_rod_equipped(rt_phone, adapter=object(), vision=fv, frame="phone")
+        self.assertTrue(ok)
+        self.assertEqual(pressed, [VK_ESCAPE])
+
+        # 2. Right-side gameplay HUD keywords (box.x >= 560) must NOT falsely trigger phone_menu Esc.
+        pressed.clear()
+        rt_hud = _MenuRuntime(
+            frames=["hud_other"],
+            ocr_map={
+                "hud_other": [
+                    _FakeOCRHit("星海唤舟", box=(920, 70, 60, 20)),
+                    _FakeOCRHit("活动中心", box=(840, 70, 60, 20)),
+                    _FakeOCRHit("络米足迹", box=(1060, 70, 60, 20)),
+                ],
+            },
+        )
+        cleared_hud, _ = dismiss_fishing_blocking_popup(rt_hud, "hud_other")
+        self.assertFalse(cleared_hud)
+        self.assertEqual(pressed, [])
+
+        # 3. Quick-food / backpack panel ("力气耗尽时可依次食用") closes via Esc.
+        rt_food = _MenuRuntime(
+            frames=["hud_rod"],
+            ocr_map={
+                "food_panel": [_FakeOCRHit("力气耗尽时可依次食用", box=(200, 541, 173, 18))],
+                "hud_rod": [],
+            },
+        )
+        cleared_food, latest_food = dismiss_fishing_blocking_popup(rt_food, "food_panel")
+        self.assertTrue(cleared_food)
+        self.assertEqual(latest_food, "hud_rod")
+        self.assertEqual(pressed, [VK_ESCAPE])
+
+    def test_coastal_reel_dismiss_popup_callback_handles_tuple_and_bool(self) -> None:
+        from collections import Counter
+        from unittest.mock import patch
+        import action.coastal_fishing as cf_mod
+
+        fake_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        observed: list[bool] = []
+
+        class _FakeRuntime:
+            stopped = False
+
+            def capture(self):
+                return fake_frame
+
+            def sleep(self, _dt: float) -> None:
+                return None
+
+            def log(self, *_args, **_kwargs) -> None:
+                return None
+
+            def find_text(self, *_args, **_kwargs):
+                return None
+
+        class _FakeVision:
+            tool_tab_ready = False
+
+            def detect_bite(self, _frame):
+                return SimpleNamespace(scale=1.0)
+
+            def is_tool_visible(self, _frame) -> bool:
+                return False
+
+        class _FakeDetector:
+            def detect(self, _frame):
+                return None
+
+        def _fake_run_reel_loop(*_args, dismiss_blocking_popup=None, **_kwargs):
+            self.assertIsNotNone(dismiss_blocking_popup)
+            observed.append(dismiss_blocking_popup(fake_frame))
+            observed.append(dismiss_blocking_popup(fake_frame))
+            observed.append(dismiss_blocking_popup(fake_frame))
+            return SimpleNamespace(
+                outcome="caught",
+                red_events=0,
+                dialogue_frame=None,
+                catch_toast_frames=(),
+                toast_detected=False,
+            )
+
+        action = cf_mod.CoastalFishingAction()
+        with (
+            patch.object(cf_mod, "run_reel_loop", side_effect=_fake_run_reel_loop),
+            patch.object(
+                cf_mod,
+                "dismiss_fishing_blocking_popup",
+                side_effect=[(True, fake_frame), (False, None), False],
+            ),
+        ):
+            outcome, _ = action._finish_cast_and_reel(
+                _FakeRuntime(),
+                SimpleNamespace(),
+                _FakeVision(),
+                _FakeDetector(),
+                SimpleNamespace(),
+                bite_timeout=1.0,
+                reel_timeout=1.0,
+                record_harvest=False,
+                harvest_counts=Counter(),
+                cast_idx=1,
+            )
+        self.assertEqual(outcome, "caught")
+        self.assertEqual(observed, [True, False, False])
 
 
 if __name__ == "__main__":

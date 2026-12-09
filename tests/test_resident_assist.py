@@ -361,6 +361,204 @@ class TestResidentCollectionClaimAssist(unittest.TestCase):
         self.assertEqual(clicks[-1], ENCYCLOPEDIA_RETURN_PT)
         self.assertTrue(is_encyclopedia_main_header(rt, blank))
 
+    def test_collection_value_page_waits_through_new_record_tally_and_clicks_confirm(self) -> None:
+        from claim_assist import (
+            ENCYCLOPEDIA_SETTLE_CONFIRM_ROI,
+            ENCYCLOPEDIA_SETTLE_TEXT_ROI,
+            REWARD_POPUP_PROMPT_ROI,
+        )
+
+        # Build localized progress-bar animation frames (bar at y=155..180 filling across screen)
+        # so full-frame mean diff stays < 1.0 while localized pixel change detects animation.
+        base_settle = np.full((720, 1280, 3), (225, 240, 238), dtype=np.uint8)
+        base_settle[0:160, :] = (15, 138, 200)
+        anim_frames = []
+        for bar_x in (200, 340, 500, 680, 860):
+            f = base_settle.copy()
+            f[155:180, 120:bar_x] = (60, 225, 155)
+            anim_frames.append(f)
+
+        # Timeline:
+        # 0-1: intro splash ("有64条新的万象记录" / "其中包含14条稀有记录")
+        # 2-6: progress bar filling animation (no "确认" yet)
+        # 7: settlement breakdown ready with bottom-right "确认" button
+        # 8: slide-in transition ("得心应手的记录员", before "万象收藏值" settles)
+        # 9: "万象收藏值" milestone page with claimable "领取"
+        # 10: reward popup ("点击屏幕继续")
+        # 11: "万象收藏值" page with only "已领取" left
+        # 12: returned to "万象收藏" main desk
+        stage = ["splash_0"]
+        clock = [0.0]
+        clicks: list[tuple[int, int]] = []
+        logs: list[str] = []
+
+        def _capture():
+            st = stage[0]
+            if st == "splash_0":
+                return base_settle
+            if st == "splash_1":
+                return base_settle
+            if st.startswith("anim_"):
+                idx = int(st.split("_")[1])
+                return anim_frames[idx]
+            return anim_frames[-1]
+
+        def _sleep(sec: float) -> bool:
+            clock[0] += max(0.0, float(sec))
+            transitions = {
+                "splash_0": "splash_1",
+                "splash_1": "anim_0",
+                "anim_0": "anim_1",
+                "anim_1": "anim_2",
+                "anim_2": "anim_3",
+                "anim_3": "anim_4",
+                "anim_4": "confirm",
+                "slide_in": "value_claimable",
+            }
+            if stage[0] in transitions:
+                stage[0] = transitions[stage[0]]
+            return True
+
+        class _FakeRuntime:
+            stopped = False
+
+            def log(self, msg: str, **_kw):
+                logs.append(msg)
+
+            def find_text(self, keywords, *, roi=None, frame=None, exact=False):
+                del frame
+                kws = (keywords,) if isinstance(keywords, str) else tuple(keywords)
+                st = stage[0]
+                if roi == ENCYCLOPEDIA_HEADER_ROI:
+                    if st == "main":
+                        text = "万象收藏"
+                    elif st in ("value_claimable", "value_done"):
+                        text = "万象收藏值"
+                    elif st == "slide_in":
+                        text = "得心应手的记录员"
+                    else:
+                        return None
+                    for kw in kws:
+                        if (text == kw) if exact else (kw in text):
+                            return SimpleNamespace(text=text, box=(72, 29, 107, 23))
+                    return None
+                if roi == ENCYCLOPEDIA_SETTLE_CONFIRM_ROI and st == "confirm":
+                    if "确认" in kws:
+                        return SimpleNamespace(text="确认", box=(1010, 650, 52, 26))
+                    return None
+                if roi == ENCYCLOPEDIA_SETTLE_TEXT_ROI and st in ("splash_0", "splash_1"):
+                    for kw in kws:
+                        if kw in "有64条新的万象记录":
+                            return SimpleNamespace(text="有64条新的万象记录", box=(433, 256, 411, 42))
+                    return None
+                if roi == REWARD_POPUP_PROMPT_ROI and st == "reward_popup":
+                    for kw in kws:
+                        if kw in "点击屏幕继续":
+                            return SimpleNamespace(text="点击屏幕继续", box=(588, 647, 102, 22))
+                    return None
+                if st == "value_claimable" and "领取" in kws:
+                    return SimpleNamespace(text="领取", box=(926, 543, 50, 30))
+                if st == "value_done" and not exact and "领取" in kws:
+                    return SimpleNamespace(text="已领取", box=(915, 543, 71, 28))
+                return None
+
+        def _click(x: int, y: int, delay: float) -> bool:
+            clock[0] += max(0.0, float(delay))
+            clicks.append((x, y))
+            st = stage[0]
+            if st == "confirm" and 930 <= x <= 1140 and 635 <= y <= 690:
+                stage[0] = "slide_in"
+            elif st == "value_claimable" and 920 <= x <= 985 and 540 <= y <= 580:
+                stage[0] = "reward_popup"
+            elif st == "reward_popup":
+                stage[0] = "value_done"
+            elif st == "value_done" and (x, y) == ENCYCLOPEDIA_RETURN_PT:
+                stage[0] = "main"
+            return True
+
+        got = claim_encyclopedia_collection_value_page(
+            _FakeRuntime(),
+            None,
+            return_to_main=True,
+            capture_fn=_capture,
+            click_fn=_click,
+            sleep_fn=_sleep,
+            now_fn=lambda: clock[0],
+            is_stopped=lambda: False,
+        )
+        self.assertEqual(got, 1)
+        self.assertEqual(stage[0], "main")
+        # Must click confirm first, then claim, then dismiss reward popup, then return (never return early!).
+        self.assertEqual(clicks[0], (1036, 663))
+        self.assertEqual(clicks[1], (951, 558))
+        self.assertEqual(clicks[2], (640, 675))
+        self.assertEqual(clicks[3], ENCYCLOPEDIA_RETURN_PT)
+        self.assertEqual(len(clicks), 4)
+        self.assertTrue(any("确认" in msg for msg in logs))
+
+    def test_collection_value_settle_confirm_right_anchored_on_ultrawide_and_exits_quiet_screen(self) -> None:
+        # 21:9 normalized frame (1680x720): bottom-right confirm pill shifts right by +400px.
+        wide = np.full((720, 1680, 3), (225, 240, 238), dtype=np.uint8)
+        state = ["confirm"]
+        clock = [0.0]
+        clicks: list[tuple[int, int]] = []
+
+        class _WideRuntime:
+            stopped = False
+
+            def find_text(self, keywords, *, roi=None, frame=None, exact=False):
+                del frame, exact
+                kws = (keywords,) if isinstance(keywords, str) else tuple(keywords)
+                if state[0] == "confirm" and "确认" in kws and roi is not None:
+                    # Right-anchored ROI on 1680px width starts at x=1260 (1680 - 60 - 360).
+                    if roi[0] == 1260 and roi[2] == 360:
+                        return SimpleNamespace(text="确认", box=(1410, 650, 52, 26))
+                if state[0] == "value_done" and roi == ENCYCLOPEDIA_HEADER_ROI and "万象收藏" in kws:
+                    return SimpleNamespace(text="万象收藏值", box=(72, 29, 107, 23))
+                return None
+
+        def _click(x: int, y: int, delay: float) -> bool:
+            clock[0] += delay
+            clicks.append((x, y))
+            if state[0] == "confirm" and x == 1436 and y == 663:
+                state[0] = "value_done"
+            return True
+
+        got = claim_encyclopedia_collection_value_page(
+            _WideRuntime(),
+            None,
+            return_to_main=False,
+            capture_fn=lambda: wide,
+            click_fn=_click,
+            sleep_fn=lambda s: (clock.__setitem__(0, clock[0] + s), True)[1],
+            now_fn=lambda: clock[0],
+            is_stopped=lambda: False,
+        )
+        self.assertEqual(got, 0)
+        self.assertEqual(clicks, [(1436, 663)])
+
+        # Static unrecognized screen (no header, no splash, no confirm): exits promptly without hanging.
+        static_clock = [0.0]
+
+        class _EmptyRuntime:
+            stopped = False
+
+            def find_text(self, *_a, **_kw):
+                return None
+
+        got_empty = claim_encyclopedia_collection_value_page(
+            _EmptyRuntime(),
+            None,
+            return_to_main=False,
+            capture_fn=lambda: wide,
+            click_fn=lambda *_a: True,
+            sleep_fn=lambda s: (static_clock.__setitem__(0, static_clock[0] + s), True)[1],
+            now_fn=lambda: static_clock[0],
+            is_stopped=lambda: False,
+        )
+        self.assertEqual(got_empty, 0)
+        self.assertLessEqual(static_clock[0], 2.5)
+
     def test_footprints_and_encyclopedia_options_wired(self) -> None:
         exp_opts = json.loads((ROOT / "tasks" / "Exploration.json").read_text(encoding="utf-8"))
         exp_pipe = json.loads((ROOT / "resource" / "pipeline" / "exploration.json").read_text(encoding="utf-8"))

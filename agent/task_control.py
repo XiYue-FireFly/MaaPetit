@@ -202,6 +202,15 @@ class ForegroundSession:
             if not self._background_observation and not bg_capable and not adapter.foreground():
                 if not adapter.controller.post_key_up(18).wait().succeeded:
                     raise NavigationError("未能自动聚焦游戏，请检查窗口连接。")
+                # Give Unity ~180ms after WM_ACTIVATE so Raw Input re-binds and won't swallow the first key
+                # (matching the 0.15s foreground stability settle used on mid-task refocus recovery).
+                deadline = wall_time.monotonic() + 0.35
+                while not adapter.foreground() and wall_time.monotonic() < deadline:
+                    if self.stopped() or adapter.stopped():
+                        raise TaskStopped("任务已停止。")
+                    wall_time.sleep(0.015)
+                if adapter.foreground() and not self.stopped():
+                    wall_time.sleep(0.18)
         if bg_capable:
             if self.stopped():
                 raise TaskStopped("任务已停止。")

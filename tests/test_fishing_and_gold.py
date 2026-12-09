@@ -193,6 +193,18 @@ class TestFishingHarvestAndRodEquip(unittest.TestCase):
             self.assertTrue(vision.is_tool_visible(with_tab))
             self.assertFalse(vision.is_fishing_rod_active(with_tab))
 
+        # Bordered-window vertical/horizontal HUD shift (-6, -25 px) must still recognize
+        # an equipped idle fishing rod and Tab badge instead of falsely failing rod check.
+        shifted = np.zeros((720, 1280, 3), dtype=np.uint8)
+        sh_patch = shifted[623 : 623 + th, 1127 : 1127 + tw]
+        sh_patch[mask > 0] = (248, 248, 248)
+        if vision.tool_tab_ready and vision._tool_tab is not None:
+            tab_h, tab_w = vision._tool_tab.shape[:2]
+            shifted[561 : 561 + tab_h, 1193 : 1193 + tab_w] = vision._tool_tab
+            self.assertTrue(vision.is_tool_visible(shifted))
+        self.assertTrue(vision.is_fishing_rod_equipped(shifted))
+        self.assertFalse(vision.is_fishing_rod_active(shifted))
+
     def test_ensure_fishing_rod_equipped_recovers_from_active_cast_without_tab(self) -> None:
         ctrl = _FakeController()
         adapter = _FakeAdapter(ctrl)
@@ -284,7 +296,7 @@ class TestGoldFishTargetFiltering(unittest.TestCase):
         with patch.object(cf_mod, "relative_camera", side_effect=lambda _c, dx, dy: (moves.append((dx, dy)), True)[1]):
             # gold_only: frame1 has gold, both frame2 & transient retry frame2b only have ordinary fish -> reject & restore yaw.
             with patch.object(cf_mod, "detect_fish_shadows", side_effect=[[g1], [n1], [n1]]):
-                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "left", target_quality="gold_only")
+                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "left", g1, target_quality="gold_only")
             self.assertIsNone(fish)
             self.assertEqual(yaw, 0)
             self.assertEqual(moves, [(-65, 0), (65, 0)])
@@ -292,7 +304,7 @@ class TestGoldFishTargetFiltering(unittest.TestCase):
             # Transient surf-shimmer retry: frame2 misses once, frame2b recovers -> confirms without restoring yaw.
             moves.clear()
             with patch.object(cf_mod, "detect_fish_shadows", side_effect=[[g1], [], [g1]]):
-                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "left", target_quality="gold_only")
+                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "left", g1, target_quality="gold_only")
             self.assertIsNotNone(fish)
             self.assertTrue(fish.is_gold)
             self.assertEqual(yaw, -65)
@@ -300,10 +312,18 @@ class TestGoldFishTargetFiltering(unittest.TestCase):
 
             moves.clear()
             with patch.object(cf_mod, "detect_fish_shadows", side_effect=[[n1, g1], [n1, g1]]):
-                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "right", target_quality="gold_priority")
+                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "right", g1, target_quality="gold_priority")
             self.assertIsNotNone(fish)
             self.assertTrue(fish.is_gold)
             self.assertEqual(yaw, 65)
+
+            moves.clear()
+            distant = _fish(810, 305, dist=206, is_gold=True)
+            with patch.object(cf_mod, "detect_fish_shadows", side_effect=[[g1], [distant], [distant]]):
+                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "left", g1, target_quality="all")
+            self.assertIsNone(fish)
+            self.assertEqual(yaw, 0)
+            self.assertEqual(moves, [(-65, 0), (65, 0)])
 
     def test_aim_gold_only_pass_through_and_flicker_guard(self) -> None:
         gold_target = _fish(250, 300, dist=300, is_gold=True)

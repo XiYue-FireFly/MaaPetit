@@ -1321,13 +1321,20 @@ export function CropWorkbenchModal({
                             <span>·</span>
                             <span
                               className={clsx('rounded px-1 text-text-primary',
-                                combo.evalResult.overflowScore === 0 ? 'bg-success/15 font-semibold' : 'bg-warning/15',
+                                combo.evalResult.outputBags === effectiveTargetBags && combo.evalResult.overflowScore === 0
+                                  ? 'bg-success/15 font-semibold'
+                                  : 'bg-warning/15',
                               )}
                             >
-                              {t('cropWorkbench.overflowShort', {
-                                val: combo.evalResult.overflowScore,
-                              })}
+                              {combo.evalResult.outputBags === effectiveTargetBags && combo.evalResult.overflowScore === 0
+                                ? t('cropWorkbench.exactFertilizerTier')
+                                : t('cropWorkbench.overflowShort', { val: combo.evalResult.overflowScore })}
                             </span>
+                            {combo.evalResult.outputBags !== effectiveTargetBags && (
+                              <span className="text-warning">
+                                {t('cropWorkbench.fertilizerTierDiffers', { count: effectiveTargetBags })}
+                              </span>
+                            )}
                           </div>
                         </div>
                       ))}

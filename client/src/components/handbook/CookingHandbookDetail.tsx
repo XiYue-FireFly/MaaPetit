@@ -1,6 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getApplianceLabel, getCategoryLabel, getQualityLabel, getRecipeName, getRecipeNote, getSlotLabel, getStaminaPerIngredient, type CuisineRecipe } from '@/utils/cuisineRecipes';
+import {
+  formatMaterialCost, formatStaminaPerCoin, getApplianceLabel, getCategoryLabel, getQualityLabel,
+  getRecipeMaterialCost, getRecipeName, getRecipeNote, getSlotLabel, getStaminaPerCoin, type CuisineRecipe,
+} from '@/utils/cuisineRecipes';
+import type { SlotSelections } from '@/utils/materialPrices';
 import { handbookName } from '@/utils/handbook';
 import { cookingDetails, cookingItems, relatedRecipes } from '@/utils/handbookCooking';
 import { neighborById } from '@/utils/handbookNeighbors';
@@ -10,19 +14,21 @@ interface Props {
   recipe: CuisineRecipe;
   owned: ReadonlySet<string>;
   buff: ReactNode;
+  slotSelections?: SlotSelections;
   onToggleOwned: () => void;
   onRecipe: (id: string) => void;
   onIngredient: (id: string) => void;
   onNeighbor?: (id: string) => void;
 }
 
-export function CookingHandbookDetail({ recipe, owned, buff, onToggleOwned, onRecipe, onIngredient, onNeighbor }: Props) {
+export function CookingHandbookDetail({ recipe, owned, buff, slotSelections, onToggleOwned, onRecipe, onIngredient, onNeighbor }: Props) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
   const [expanded, setExpanded] = useState<number[]>([]);
   const detail = cookingDetails[recipe.name];
   const similar = useMemo(() => relatedRecipes(recipe), [recipe]);
-  const efficiency = getStaminaPerIngredient(recipe);
+  const materialCost = getRecipeMaterialCost(recipe, slotSelections);
+  const efficiency = getStaminaPerCoin(recipe, slotSelections);
   const learned = owned.has(recipe.id);
   const category = getCategoryLabel(recipe.category);
   const quality = getQualityLabel(recipe.quality);
@@ -36,8 +42,8 @@ export function CookingHandbookDetail({ recipe, owned, buff, onToggleOwned, onRe
         {detail?.description && <p className="text-sm text-text-secondary">{handbookName(detail.description, language)}</p>}
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {recipe.stamina !== null && <span>{t('handbook.stamina', { value: recipe.stamina })}</span>}
-          <span>{t('handbook.price', { price: recipe.price })}</span>
-          {efficiency != null && <span>{t('cookingWorkbench.staminaPerItem', { ratio: efficiency })}</span>}
+          {materialCost !== null && <span>{t('handbook.price', { price: formatMaterialCost(materialCost) })}</span>}
+          {efficiency !== null && <span>{t('cookingWorkbench.staminaPerCoin', { ratio: formatStaminaPerCoin(efficiency) })}</span>}
           {buff}
         </div>
         <div className="flex flex-wrap gap-2 text-sm">

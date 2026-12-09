@@ -16,6 +16,7 @@ import type {
 import { loggers } from '@/utils/logger';
 import { redactSecretsInText } from '@/utils/passwordOptionValues';
 import { isTauri } from '@/utils/paths';
+import { randomUUID } from '@/utils/randomUUID';
 import i18n from '@/i18n';
 import { apiDelete, apiGet, apiPost, apiPut, getApiBase } from '@/utils/backendApi';
 import * as wsService from '@/services/wsService';
@@ -448,6 +449,21 @@ export const maaService = {
   },
 
   /**
+   * 取走「用户主动停止」标记。
+   * 标记由后端在 stop_task_impl 里统一记录，桌面端与 Web UI 的停止都会留下它，
+   * 通知结算据此判断本轮是否被用户取消。
+   */
+  async takeStopRequest(instanceId: string): Promise<boolean> {
+    if (!isTauri()) return false;
+    try {
+      return await invoke<boolean>('maa_take_stop_request', { instanceId });
+    } catch (error) {
+      log.warn('读取停止标记失败:', error);
+      return false;
+    }
+  },
+
+  /**
    * 覆盖已提交任务的 Pipeline 配置（用于运行中修改尚未执行的任务选项）
    * @param instanceId 实例 ID
    * @param taskId MAA 任务 ID
@@ -567,7 +583,7 @@ export const maaService = {
       PI_MAAPETIT_BLESSING_STATS: helpImproveBlessingStats ? '1' : '0',
       PI_MAAPETIT_RUN_PLAN: JSON.stringify({
         schema_version: 1,
-        id: crypto.randomUUID(),
+        id: randomUUID(),
         instance: instanceId,
         entries: tasks.map(task => task.entry),
       }),
