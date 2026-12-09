@@ -241,6 +241,117 @@ pub(crate) fn read_auto_report_disk(
     let _lock = auto_report_lock(root, LOCK_TIMEOUT)?;
     read_disk_unlocked(root)
 }
+fn standard_recovery_uuid(value: &str) -> bool {
+    value.len() == 36
+        && value.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+}
+fn recovery_text(value: &serde_json::Value, minimum: usize, maximum: usize) -> bool {
+    value
+        .as_str()
+        .is_some_and(|text| (minimum..=maximum).contains(&text.chars().count()))
+}
+fn validate_recovery_journal(
+    journal: &serde_json::Value,
+) -> Result<AggregatorAutoReportDisk, String> {
+    // Keep this transaction schema in sync with _validate_recovery_journal in
+    // Python. All checks precede any acknowledgement or ledger/report write.
+    let invalid = || "Invalid automatic report recovery".to_owned();
+    let object = journal.as_object().ok_or_else(invalid)?;
+    let required = [
+        "schema_version",
+        "report",
+        "windows",
+        "updates",
+        "reservation_id",
+    ];
+    if object.len() != required.len()
+        || !required.iter().all(|key| object.contains_key(*key))
+        || journal["schema_version"].as_u64() != Some(1)
+        || !journal["reservation_id"]
+            .as_str()
+            .is_some_and(standard_recovery_uuid)
+    {
+        return Err(invalid());
+    }
+    let windows = journal["windows"].as_object().ok_or_else(invalid)?;
+    if windows.len() != 2
+        || !["shop", "vegetable_price"].iter().all(|key| {
+            windows
+                .get(*key)
+                .is_some_and(|value| recovery_text(value, 1, 64))
+        })
+    {
+        return Err(invalid());
+    }
+    let updates = journal["updates"].as_object().ok_or_else(invalid)?;
+    for (key, value) in updates {
+        if !(1..=128).contains(&key.chars().count()) {
+            return Err(invalid());
+        }
+        if value.is_null() {
+            continue;
+        }
+        let entry = value.as_object().ok_or_else(invalid)?;
+        if !["state", "channel", "window_key"]
+            .iter()
+            .all(|key| entry.contains_key(*key))
+            || !entry.keys().all(|key| {
+                matches!(
+                    key.as_str(),
+                    "state" | "channel" | "window_key" | "reservation_id" | "reason"
+                )
+            })
+            || !matches!(
+                value["state"].as_str(),
+                Some("pending" | "uncertain" | "published")
+            )
+            || !matches!(value["channel"].as_str(), Some("shop" | "vegetable_price"))
+            || !recovery_text(&value["window_key"], 1, 64)
+            || entry
+                .get("reservation_id")
+                .is_some_and(|id| id != &journal["reservation_id"])
+            || entry
+                .get("reason")
+                .is_some_and(|reason| reason.as_str() != Some("window_rollover"))
+        {
+            return Err(invalid());
+        }
+    }
+    let snapshot: AggregatorAutoReportDisk =
+        serde_json::from_value(journal["report"].clone()).map_err(|_| invalid())?;
+    let report = &journal["report"];
+    if !report.is_object() || !report["identity"].is_object() {
+        return Err(invalid());
+    }
+    for name in ["shop", "vegetable_price"] {
+        if !report[name].is_object() {
+            return Err(invalid());
+        }
+        for key in [
+            "items",
+            "low_confidence_items",
+            "uncertain_items",
+            "published",
+        ] {
+            if report[name][key]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| !row.is_object()))
+            {
+                return Err(invalid());
+            }
+        }
+    }
+    if snapshot.schema_version != 1 || !valid_auto_report_id(&snapshot.report_id) {
+        return Err(invalid());
+    }
+    Ok(snapshot)
+}
 fn acknowledge_recovery_unlocked(
     root: &Path,
     report: &AggregatorAutoReportDisk,
@@ -262,17 +373,7 @@ fn acknowledge_recovery_unlocked(
     // is private snake_case data, not the public camelCase report DTO.
     let mut journal: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| "Invalid automatic report recovery")?;
-    let snapshot: AggregatorAutoReportDisk = serde_json::from_value(journal["report"].clone())
-        .map_err(|_| "Invalid automatic report recovery")?;
-    if journal["schema_version"].as_u64() != Some(1)
-        || snapshot.schema_version != 1
-        || !valid_auto_report_id(&snapshot.report_id)
-        || !journal["updates"].is_object()
-        || !journal["windows"].is_object()
-        || !journal["reservation_id"].is_string()
-    {
-        return Err("Invalid automatic report recovery".into());
-    }
+    let snapshot = validate_recovery_journal(&journal)?;
     let matching = snapshot.report_id == report.report_id;
     if matching {
         journal["report"]["consumed_by_ui_report_id"] =
@@ -432,7 +533,8 @@ mod tests {
             &path,
             serde_json::to_vec(&json!({"schema_version":1,
             "report":snapshot,"windows":{"shop":"2026-12-09","vegetable_price":"2026-12-09#12"},
-            "updates":{"synthetic":{"state":"published"}},"reservation_id":"synthetic"}))
+            "updates":{"synthetic":{"state":"published","channel":"shop","window_key":"2026-12-09"}},
+            "reservation_id":"00000000-0000-4000-8000-000000000001"}))
             .unwrap(),
         )
         .unwrap();
@@ -451,6 +553,186 @@ mod tests {
         }
         assert_eq!(recovery["updates"]["synthetic"]["state"], "published");
         assert!(ack_auto_report_disk(&h.0, "fixture-v1").unwrap().matched);
+    }
+    #[test]
+    fn auto_report_ack_r3_semantic_damage_preserves_both_files() {
+        let h = Home::new();
+        h.write(&report());
+        let path = journal(&h, report());
+        let base: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let original_main = std::fs::read(h.path()).unwrap();
+        let mut cases = Vec::new();
+        for value in [
+            json!("not-a-uuid"),
+            json!("0".repeat(32)),
+            json!("{00000000-0000-4000-8000-000000000001}"),
+            json!(7),
+            Value::Null,
+        ] {
+            let mut row = base.clone();
+            row["reservation_id"] = value;
+            cases.push(row);
+        }
+        for key in [
+            "schema_version",
+            "report",
+            "windows",
+            "updates",
+            "reservation_id",
+        ] {
+            let mut row = base.clone();
+            row.as_object_mut().unwrap().remove(key);
+            cases.push(row);
+        }
+        let mut extra = base.clone();
+        extra["extra"] = json!(true);
+        cases.push(extra);
+        for value in [json!(true), json!(1.0), json!("1"), json!(2)] {
+            let mut row = base.clone();
+            row["schema_version"] = value;
+            cases.push(row);
+        }
+        for value in [
+            Value::Null,
+            json!([]),
+            json!({}),
+            json!({"shop":"x"}),
+            json!({"shop":"x","vegetable_price":"y","extra":"z"}),
+            json!({"shop":"","vegetable_price":"y"}),
+            json!({"shop":"x".repeat(65),"vegetable_price":"y"}),
+            json!({"shop":true,"vegetable_price":"y"}),
+        ] {
+            let mut row = base.clone();
+            row["windows"] = value;
+            cases.push(row);
+        }
+        let entry = json!({"state":"published","channel":"shop","window_key":"2026-12-09"});
+        for value in [
+            json!([]),
+            Value::Null,
+            json!({"":null}),
+            json!({"x".repeat(129):null}),
+            json!({"bad":false}),
+            json!({"bad":[]}),
+            json!({"bad":{}}),
+        ] {
+            let mut row = base.clone();
+            row["updates"] = value;
+            cases.push(row);
+        }
+        for (key, value) in [
+            ("state", json!("invalid")),
+            ("channel", json!("invalid")),
+            ("window_key", json!("")),
+            ("window_key", json!("x".repeat(65))),
+            ("window_key", json!(1)),
+            ("extra", json!(true)),
+            ("reason", json!("invalid")),
+            (
+                "reservation_id",
+                json!("00000000-0000-4000-8000-000000000002"),
+            ),
+        ] {
+            let mut invalid = entry.clone();
+            invalid[key] = value;
+            let mut row = base.clone();
+            row["updates"] = json!({"bad":invalid});
+            cases.push(row);
+        }
+        let mut report_array = base.clone();
+        report_array["report"] = json!([]);
+        cases.push(report_array);
+        let mut report_schema = base.clone();
+        report_schema["report"]["schema_version"] = json!(true);
+        cases.push(report_schema);
+        let mut report_id = base.clone();
+        report_id["report"]["report_id"] = json!("");
+        cases.push(report_id);
+        let mut identity = base.clone();
+        identity["report"]["identity"]["star_code"] = json!(7);
+        cases.push(identity);
+        let mut channel = base.clone();
+        channel["report"]["shop"]["published"] = json!("invalid");
+        cases.push(channel);
+        for row in &cases {
+            std::fs::write(&path, serde_json::to_vec(&row).unwrap()).unwrap();
+            let before = std::fs::read(&path).unwrap();
+            assert!(
+                ack_auto_report_disk(&h.0, "fixture-v1").is_err(),
+                "accepted invalid recovery: {row}"
+            );
+            assert_eq!(original_main, std::fs::read(h.path()).unwrap());
+            assert_eq!(before, std::fs::read(&path).unwrap());
+        }
+        // Feed identical serialized records to Python's production validator.
+        // Include valid extrema so agreement cannot result from blanket denial.
+        let invalid_count = cases.len();
+        cases.push(base.clone());
+        for uuid in [
+            "ABCDEF12-ABCD-ABCD-ABCD-ABCDEF123456",
+            "00000000-0000-0000-0000-000000000000",
+        ] {
+            let mut row = base.clone();
+            row["reservation_id"] = json!(uuid);
+            cases.push(row);
+        }
+        for outcome in ["pending", "uncertain", "published"] {
+            let mut row = base.clone();
+            row["updates"] = json!({"界".repeat(128):{"state":outcome,"channel":"vegetable_price",
+                "window_key":"界".repeat(64),"reservation_id":base["reservation_id"],"reason":"window_rollover"},"delete":null});
+            row["windows"] = json!({"shop":"x","vegetable_price":"界".repeat(64)});
+            cases.push(row);
+        }
+        let expected: Vec<bool> = cases
+            .iter()
+            .map(|row| validate_recovery_journal(row).is_ok())
+            .collect();
+        assert!(expected[..invalid_count].iter().all(|valid| !valid));
+        assert!(expected[invalid_count..].iter().all(|valid| *valid));
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("py")
+            .args([
+                "-3.11",
+                "-B",
+                "-X",
+                "utf8",
+                "-c",
+                r#"import json,sys
+from aggregator_publisher import _validate_recovery_journal
+def valid(value):
+ try:_validate_recovery_journal(value);return True
+ except (ValueError,TypeError,KeyError,AttributeError):return False
+print(json.dumps([valid(row) for row in json.load(sys.stdin)]))
+"#,
+            ])
+            .env(
+                "PYTHONPATH",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agent"),
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(&serde_json::to_vec(&cases).unwrap())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let python: Vec<bool> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            expected, python,
+            "Rust and Python recovery journal validation drifted"
+        );
+        println!("Recovery journal validation parity: {} invalid and {} valid records agreed; invalid ack left both files byte-identical", invalid_count, cases.len() - invalid_count);
     }
     #[test]
     fn auto_report_ack_old_main_preserves_new_recovery_credentials() {

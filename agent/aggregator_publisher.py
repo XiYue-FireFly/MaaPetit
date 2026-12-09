@@ -145,6 +145,89 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _validate_recovery_journal(journal):
+    """Keep in sync with validate_recovery_journal in the Rust disk bridge.
+
+    Validate the entire transaction before its first write, including the
+    serde disk-report shape (unknown nested report fields stay compatible).
+    """
+    # serde_json rejects non-JSON numeric constants and unpaired surrogates
+    # even in unknown nested fields. Reject them before the ledger is touched.
+    json.dumps(journal, ensure_ascii=False, allow_nan=False).encode('utf-8')
+    def text(value, minimum=0, maximum=None):
+        return (isinstance(value, str) and len(value) >= minimum
+                and (maximum is None or len(value) <= maximum))
+
+    def optional(value, kind):
+        if value is None:
+            return True
+        if kind == 'text':
+            return text(value)
+        if type(value) not in (int, float):
+            return False
+        try:
+            return float('-inf') < float(value) < float('inf')
+        except OverflowError:
+            return False
+
+    def observation(value, published=False):
+        if not isinstance(value, dict):
+            return False
+        strings = ('owner_token','star_code','crop_name','item_name') if published else (
+            'crop_name','trend','raw_text','candidate','item_name','reason')
+        numbers = ('price',) if published else ('price','confidence')
+        return ((not published or text(value.get('id')))
+                and all(optional(value.get(k), 'text') for k in strings)
+                and all(optional(value.get(k), 'number') for k in numbers))
+
+    def channel(value):
+        if not isinstance(value, dict) or not all(text(value.get(k)) for k in ('window_key','status')):
+            return False
+        if not optional(value.get('error'), 'text'):
+            return False
+        for key in ('items','item_names','low_confidence_items','uncertain_items','published'):
+            rows = value.get(key, [])
+            if not isinstance(rows, list):
+                return False
+            if not all(text(row) if key == 'item_names' else observation(row, key == 'published') for row in rows):
+                return False
+        return True
+
+    if (not isinstance(journal, dict) or set(journal) != {'schema_version','report','windows','updates','reservation_id'}
+            or type(journal['schema_version']) is not int or journal['schema_version'] != 1):
+        raise ValueError()
+    reservation = journal['reservation_id']
+    if not isinstance(reservation, str) or not re.fullmatch(
+            r'[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}', reservation):
+        raise ValueError()
+    keys, updates, report = (journal[k] for k in ('windows','updates','report'))
+    if (not isinstance(keys, dict) or set(keys) != {'shop','vegetable_price'}
+            or not all(text(v, 1, 64) for v in keys.values()) or not isinstance(updates, dict)):
+        raise ValueError()
+    for key, entry in updates.items():
+        if not text(key, 1, 128):
+            raise ValueError()
+        if entry is None:
+            continue
+        if (not isinstance(entry, dict) or not {'state','channel','window_key'} <= set(entry)
+                or set(entry) - {'state','channel','window_key','reservation_id','reason'}
+                or entry['state'] not in ('pending','uncertain','published')
+                or entry['channel'] not in ('shop','vegetable_price') or not text(entry['window_key'], 1, 64)
+                or 'reservation_id' in entry and entry['reservation_id'] != reservation
+                or 'reason' in entry and entry['reason'] != 'window_rollover'):
+            raise ValueError()
+    if (not isinstance(report, dict) or type(report.get('schema_version')) is not int or report['schema_version'] != 1
+            or not all(text(report.get(k)) for k in ('updated_at','report_id','mode'))
+            or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', report['report_id'])
+            or not optional(report.get('consumed_by_ui_report_id'), 'text')):
+        raise ValueError()
+    ident = report.get('identity')
+    if (not isinstance(ident, dict) or not text(ident.get('star_code'))
+            or not all(text(ident.get(k, '')) for k in ('author_name','author_uid'))
+            or not all(channel(report.get(k)) for k in ('shop','vegetable_price'))):
+        raise ValueError()
+
+
 class Publisher:
     def __init__(self, root=None, *, test_origin=None, timeout=20):
         self.root = Path(root) if root is not None else app_data_dir()
@@ -279,10 +362,8 @@ class Publisher:
         if journal is None:
             return
         try:
+            _validate_recovery_journal(journal)
             report, keys, updates, reservation_id = (journal[k] for k in ('report','windows','updates','reservation_id'))
-            UUID(reservation_id)
-            if not isinstance(updates, dict) or not isinstance(report, dict) or set(keys) != {'shop','vegetable_price'}:
-                raise ValueError()
             state = self._state()
             for key, value in updates.items():
                 if value is None: state['entries'].pop(key, None)
@@ -320,7 +401,7 @@ class Publisher:
             self._release_reservation(state, reservation_id)
             write_json(self.state_path, state)
             self.recovery_path.unlink()
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, AttributeError):
             raise PublishError('Automatic report recovery data invalid; manual review required') from None
 
     def _write_report(self, report, keys, reservation_id=None):

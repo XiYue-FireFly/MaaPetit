@@ -335,6 +335,46 @@ class PublisherReviewRegressionTests(unittest.TestCase):
         main, journal = self.failed_ledger_response()
         self.assertEqual(main['report_id'], journal['report']['report_id'])
 
+    def test_f04_r3_semantic_damage_never_changes_ledger_or_reports(self):
+        from copy import deepcopy
+        _, journal = self.failed_ledger_response()
+        entry = dict(state='published', channel='shop', window_key='2026-12-09')
+        damaged = []
+        def case(name, path, value):
+            altered = deepcopy(journal)
+            target = altered
+            for part in path[:-1]: target = target[part]
+            target[path[-1]] = value
+            damaged.append((name, altered))
+        for value in ('not-a-uuid', '0'*32, '{00000000-0000-4000-8000-000000000001}', 7, None):
+            case('reservation', ['reservation_id'], value)
+        for key in journal:
+            altered = deepcopy(journal);del altered[key]
+            damaged.append(('missing-'+key, altered))
+        case('extra-top', ['extra'], True)
+        for value in (True, 1.0, '1', 2): case('schema', ['schema_version'], value)
+        for value in (None, [], {}, {'shop':'x'}, {'shop':'x','vegetable_price':'y','extra':'z'},
+                      {'shop':'','vegetable_price':'y'}, {'shop':'x'*65,'vegetable_price':'y'},
+                      {'shop':True,'vegetable_price':'y'}): case('windows', ['windows'], value)
+        for value in ([], None, {'':None}, {'x'*129:None}, {'bad':False}, {'bad':[]}, {'bad':{}},
+                      {'bad':dict(entry, state='invalid')}, {'bad':dict(entry, channel='invalid')},
+                      {'bad':dict(entry, window_key='')}, {'bad':dict(entry, window_key='x'*65)},
+                      {'bad':dict(entry, window_key=1)}, {'bad':dict(entry, extra=True)},
+                      {'bad':dict(entry, reservation_id='00000000-0000-4000-8000-000000000001')},
+                      {'bad':dict(entry, reason='invalid')}): case('updates', ['updates'], value)
+        for value in (None, [], True): case('report', ['report'], value)
+        case('report-id', ['report','report_id'], '')
+        case('report-schema', ['report','schema_version'], True)
+        case('report-identity', ['report','identity','star_code'], 7)
+        case('report-channel', ['report','shop','published'], 'invalid')
+        for name, altered in damaged:
+            with self.subTest(name=name):
+                self.p.write_json(self.publisher.recovery_path, altered)
+                before = {path:path.read_bytes() for path in (self.publisher.state_path,self.publisher.report_path,self.publisher.recovery_path)}
+                with self.assertRaises(self.p.PublishError):
+                    with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+                self.assertEqual(before, {path:path.read_bytes() for path in before})
+
     def test_f04_consumed_journal_replays_ledger_without_reviving_main(self):
         main, journal = self.failed_ledger_response()
         report_id = main['report_id']
