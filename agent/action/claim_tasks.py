@@ -31,6 +31,7 @@ from claim_assist import (
     FOOTPRINTS_SCROLL_WHEEL_DELTA,
     FOOTPRINTS_SCROLL_WHEEL_STEPS,
     claim_encyclopedia_category_page,
+    claim_encyclopedia_collection_value_page,
 )
 from client_config import parse_custom_param
 from daily.runtime import RESOURCE, Runtime
@@ -1331,41 +1332,7 @@ class ClaimEncyclopediaAction(CustomAction):
     """Open 万象收藏 via Phone and claim all milestone / collection rewards without clicking orange badges directly."""
 
     def _claim_collection_value_page(self, runtime: Runtime, badge_tpl: np.ndarray | None) -> int:
-        claimed = 0
-        for _ in range(8):
-            if runtime.stopped:
-                break
-            frame = runtime.capture()
-            if _is_encyclopedia_main_header(runtime, frame):
-                break
-            hit = runtime.find_text(
-                ("一键领取", "全部领取", "领取全部", "领取奖励", "领取"),
-                roi=(100, 90, 1080, 600),
-                frame=frame,
-                exact=True,
-            )
-            if hit is not None:
-                runtime.click_box(hit.box, post_delay=0.75)
-                _dismiss_encyclopedia_reward(runtime)
-                claimed += 1
-                continue
-            badges = _find_gift_badges_roi(frame, badge_tpl, (80, 90, 1120, 600), threshold=0.76)
-            if badges:
-                bx, by = badges[0]
-                runtime.click(max(60, bx - 24), min(685, by + 20), post_delay=0.75)
-                _dismiss_encyclopedia_reward(runtime)
-                claimed += 1
-                continue
-            break
-
-        for _ in range(3):
-            if runtime.stopped:
-                break
-            frame = runtime.capture()
-            if _is_encyclopedia_main_header(runtime, frame):
-                break
-            runtime.click(ENCYCLOPEDIA_RETURN_PT[0], ENCYCLOPEDIA_RETURN_PT[1], post_delay=0.75)
-        return claimed
+        return claim_encyclopedia_collection_value_page(runtime, badge_tpl, return_to_main=True)
 
     def _claim_category_page(self, runtime: Runtime, badge_tpl: np.ndarray | None) -> int:
         return claim_encyclopedia_category_page(runtime, badge_tpl, return_to_main=True)

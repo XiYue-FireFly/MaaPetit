@@ -1,6 +1,7 @@
 """Offline regression tests for AI fish detector, coastal ocean/pier segmentation, and pier bypass."""
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -36,6 +37,41 @@ class _FakeNet:
 
 
 class TestCoastalAIHelpers(unittest.TestCase):
+    def test_fish_detection_keeps_water_between_actual_quest_glyphs(self) -> None:
+        if not hasattr(cv_mod.cv2, "rectangle"):
+            self.skipTest("requires real OpenCV runtime")
+        frame = np.full((720, 1280, 3), (100, 75, 30), dtype=np.uint8)
+        ocean = np.full((720, 1280), 255, dtype=np.uint8)
+        cv_mod.cv2.rectangle(frame, (122, 216), (137, 235), (145, 209, 239), -1)
+        detector = ai_mod.FishDetectorAI.__new__(ai_mod.FishDetectorAI)
+        detector.input_w, detector.input_h = 640, 384
+        detector._lock = threading.Lock()
+        detector._net = _FakeNet([
+            (125.0, 112.0, 20.0, 12.0, 0.94, 0.01),  # aquatic shadow at (250, 200)
+            (515.0, 112.0, 20.0, 12.0, 0.94, 0.01),  # mirror control
+            (65.0, 124.0, 16.0, 10.0, 0.94, 0.01),  # overlapping the quest text
+        ])
+        with patch.object(cv_mod, "get_fish_detector", return_value=detector):
+            found = cv_mod.detect_fish_shadows(frame, ocean_mask=ocean)
+        self.assertEqual({(fish.cx, fish.cy) for fish in found}, {(250.0, 200.0), (1030.0, 200.0)})
+
+    def test_red_reticle_survives_outside_tool_buttons_on_both_shores(self) -> None:
+        if not hasattr(cv_mod.cv2, "ellipse"):
+            self.skipTest("requires real OpenCV runtime")
+        vision = cv_mod.CoastalVision()
+        for scale in (0.9, 1.0):
+            for x in (220, 1060):
+                with self.subTest(scale=scale, x=x):
+                    frame = np.full((720, 1280, 3), (78, 105, 134), dtype=np.uint8)
+                    color = (25, 15, 242)
+                    cv_mod.cv2.ellipse(frame, (x, 630), (44, round(36 * scale)), 0, 0, 360, color, 5)
+                    cv_mod.cv2.line(frame, (x - 5, 626), (x + 5, 634), color, 2)
+                    cv_mod.cv2.line(frame, (x + 5, 626), (x - 5, 634), color, 2)
+                    reticle = vision.detect_cast_reticle(frame, vertical_scale=scale)
+                    self.assertIsNotNone(reticle)
+                    self.assertEqual(reticle.state, "red")
+                    self.assertAlmostEqual(reticle.cx, x, delta=4)
+
     def test_fish_detector_unmaps_letterbox_respects_exclude_hud_pier_and_water_gate(self) -> None:
         if not hasattr(cv_mod.cv2, "cvtColor"):
             self.skipTest("requires real OpenCV runtime")
@@ -867,6 +903,8 @@ class TestCoastalAIHelpers(unittest.TestCase):
         self.assertEqual(pp.pier_yaw_align_dx("right", 2.0), 0)
         self.assertEqual(pp.pier_yaw_align_dx("left", -168.0), -62)
         self.assertEqual(pp.pier_yaw_align_dx("left", 168.0), 62)
+        # Heavily skewed entries (e.g. +80° facing the pier wall) still square back smoothly, while 90°+ is rejected.
+        self.assertEqual(pp.pier_yaw_align_dx("right", 80.0), -180)
         self.assertEqual(pp.pier_yaw_align_dx("right", 90.0), 0)  # outlier rejected
 
     def test_pier_bypass_with_3dof_pose_tracks_waypoints_and_hands_off_on_exit(self) -> None:
@@ -2501,6 +2539,314 @@ class TestCoastalAIHelpers(unittest.TestCase):
         self.assertEqual(action._last_pier_bypass_mode, "3dof")
         self.assertEqual(probe_calls[0], 2)
         mock_3dof.assert_called_once()
+
+    def test_pier_atlas_supports_both_legacy_and_upgraded_piers_without_starvation(self) -> None:
+        import coastal_pier_pose as pp
+
+        loc = pp.CoastalPierLocalizer()
+        self.assertTrue(loc.ready)
+
+        left_legacy = [k for k in loc._keyframes if abs(k[1][2]) >= 80.0 and not k[0].startswith("p2_")]
+        left_p2 = [k for k in loc._keyframes if abs(k[1][2]) >= 80.0 and k[0].startswith("p2_")]
+        right_legacy = [k for k in loc._keyframes if abs(k[1][2]) <= 100.0 and not k[0].startswith("p2_")]
+        right_p2 = [k for k in loc._keyframes if abs(k[1][2]) <= 100.0 and k[0].startswith("p2_")]
+        self.assertGreaterEqual(len(left_legacy), 10)
+        self.assertGreaterEqual(len(right_legacy), 15)
+        self.assertGreaterEqual(len(left_p2), 8)
+        self.assertGreaterEqual(len(right_p2), 8)
+
+        # Even inside dense legacy approach clusters, full-hemisphere distance ordering keeps
+        # ALL legacy and upgraded keyframes searchable without skin classification or truncation.
+        right_ordered = loc._select_ordered_keyframes(hint_xy=(292.0, -414.0), ocean_side="right")
+        self.assertEqual(len(right_ordered), len(right_legacy) + len(right_p2))
+        self.assertTrue(any(k[0].startswith("p2_") for k in right_ordered))
+        self.assertTrue(any(not k[0].startswith("p2_") for k in right_ordered))
+
+        left_ordered = loc._select_ordered_keyframes(hint_xy=(170.0, 312.0), ocean_side="left")
+        self.assertEqual(len(left_ordered), len(left_legacy) + len(left_p2))
+        self.assertTrue(any(k[0].startswith("p2_") for k in left_ordered))
+        self.assertTrue(any(not k[0].startswith("p2_") for k in left_ordered))
+
+    def test_pier_3dof_clears_upgraded_bevel_and_never_orbits_return_wp3(self) -> None:
+        import coastal_pier_pose as pp
+        from coastal_ai import PierObstacleState
+
+        # 1. Tiny far-seaward dock sliver above feet (`side_front_px=404`) must not falsely
+        #    hold `pier_in_side_front` once the main pier body is behind the player.
+        sliver_st = PierObstacleState(
+            detected=False,
+            ahead_px=0,
+            near_feet_px=0,
+            total_px=6328,
+            pier_cx=375.0,
+            pier_bottom_y=714.0,
+            blocking_center=False,
+            pier_left_x=209.0,
+            pier_right_x=422.0,
+            pier_top_y=41.0,
+            side_front_px=404,
+        )
+        self.assertFalse(cf_mod._is_pier_in_side_front(sliver_st))
+        real_wall_st = PierObstacleState(
+            detected=False,
+            ahead_px=0,
+            near_feet_px=0,
+            total_px=40000,
+            pier_cx=375.0,
+            pier_bottom_y=620.0,
+            blocking_center=False,
+            pier_left_x=180.0,
+            pier_right_x=520.0,
+            pier_top_y=360.0,
+            side_front_px=12000,
+        )
+        self.assertTrue(cf_mod._is_pier_in_side_front(real_wall_st))
+
+        # 2. Approaching the upgraded ramp bevel at `(-17.1, -131.8)` must keep diagonal
+        #    `forward+left` toward `WP1=(-52,-105)` instead of prematurely switching to pure `forward`.
+        action = cf_mod.CoastalFishingAction()
+        held_history: list[frozenset[str]] = []
+        active: set[str] = set()
+
+        class _Bindings:
+            def get(self, k, default=None):
+                return k if k in ("forward", "backward", "left", "right") else default
+
+        class _Adapter:
+            bindings = _Bindings()
+
+            def release(self):
+                active.clear()
+
+            def _down(self, k):
+                active.add(k)
+
+            def _up(self, k):
+                active.discard(k)
+
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        empty = np.zeros((720, 1280), dtype=np.uint8)
+        shore_r = np.zeros((720, 1280), dtype=np.uint8)
+        shore_r[:, 780:] = 255
+        rt = SimpleNamespace(
+            stopped=False,
+            controller=object(),
+            capture=lambda: frame,
+            sleep=lambda _s: held_history.append(frozenset(active)),
+            log=lambda *a, **kw: None,
+        )
+        poses_r = iter([
+            pp.PierPose(x=-17.1, y=-131.8, yaw_deg=0.8, inliers=16, keyframe="p2_r06"),
+            pp.PierPose(x=-48.0, y=-102.0, yaw_deg=0.5, inliers=24, keyframe="p2_r07"),
+            pp.PierPose(x=-50.0, y=120.0, yaw_deg=0.5, inliers=24, keyframe="p2_r09"),
+            pp.PierPose(x=185.0, y=215.0, yaw_deg=0.0, inliers=24, keyframe="p2_r12"),
+        ])
+        seg_r = iter([(empty, empty), (empty, empty), (empty, empty), (shore_r, empty)])
+
+        class _Loc:
+            ready = True
+
+            def estimate_pose_tracked(self, *_a, **_kw):
+                return (next(poses_r, None), None)
+
+        t_now = [0.0]
+
+        def _mono():
+            t_now[0] += 0.14
+            return t_now[0]
+
+        with (
+            patch.object(cf_mod, "segment_coastal_scene", side_effect=lambda *_a, **_kw: next(seg_r, (shore_r, empty))),
+            patch.object(cf_mod, "coastal_scene_motion", return_value=8.0),
+            patch.object(cf_mod, "relative_camera", return_value=True),
+            patch.object(cf_mod.task_time, "monotonic", side_effect=_mono),
+        ):
+            res_r = action._bypass_pier_with_pose(
+                rt,
+                _Adapter(),
+                "right",
+                pp.PierPose(x=120.0, y=-240.0, yaw_deg=1.0, inliers=26, keyframe="p2_r03"),
+                _Loc(),
+                desired_offset_px=45.0,
+            )
+        self.assertEqual(res_r, "ok")
+        # Tick 1 (at x=-17.1, y=-131.8) must hold diagonal `forward+left`, never pure `forward`.
+        self.assertEqual(held_history[1], frozenset({"forward", "left"}))
+
+        # 3. On `ocean_side="left"` final return leg overshooting `WP3=(+210,-280)` to `(+265,-310)`
+        #    beside the south promenade (`ocean_ratio=0.097, has_ahead_coast=True, side_front_px=404`),
+        #    must NEVER reverse (`backward`) or pull inland (`right`) and must exit cleanly.
+        held_history.clear()
+        active.clear()
+        poses_l = iter([
+            pp.PierPose(x=-50.0, y=-115.0, yaw_deg=-178.0, inliers=26, keyframe="p2_l07"),
+            pp.PierPose(x=265.0, y=-310.0, yaw_deg=-172.0, inliers=24, keyframe="p2_l11"),
+        ])
+        coast_low = SimpleNamespace(
+            ocean_side="left",
+            ocean_ratio=0.097,
+            ahead_x=403.0,
+            side_x=447.0,
+            steer_err_x=-179.7,
+            ahead_rows=20,
+            side_rows=14,
+            has_ahead_coast=True,
+            front_ocean_ratio=0.0,
+            inland_ocean_ratio=0.0,
+        )
+
+        class _LocL:
+            ready = True
+
+            def estimate_pose_tracked(self, *_a, **_kw):
+                return (next(poses_l, None), None)
+
+        with (
+            patch.object(cf_mod, "segment_coastal_scene", return_value=(empty, empty)),
+            patch.object(cf_mod, "analyze_pier_obstacle", return_value=sliver_st),
+            patch.object(cf_mod, "analyze_coastline", return_value=coast_low),
+            patch.object(cf_mod, "coastal_scene_motion", return_value=8.0),
+            patch.object(cf_mod, "relative_camera", return_value=True),
+            patch.object(cf_mod.task_time, "monotonic", side_effect=_mono),
+        ):
+            res_l = action._bypass_pier_with_pose(
+                rt,
+                _Adapter(),
+                "left",
+                pp.PierPose(x=-50.0, y=105.0, yaw_deg=-178.0, inliers=28, keyframe="p2_l05"),
+                _LocL(),
+                desired_offset_px=45.0,
+            )
+        self.assertEqual(res_l, "ok")
+        self.assertFalse(any("backward" in s for s in held_history))
+        self.assertFalse(any("right" in s for s in held_history))
+
+        # 4. Once well past the ramp (`ocean_side="left"`, `y <= -200`) on the return leg,
+        #    an offshore dock in far-left water (`blocking_center=False`, large `side_front_px`)
+        #    must NOT trap the player in pure `forward` inland; it must cut seaward (`forward+left`)
+        #    and exit cleanly once back on the shoreline lane.
+        held_history.clear()
+        active.clear()
+        offshore_dock_st = PierObstacleState(
+            detected=True,
+            ahead_px=25000,
+            near_feet_px=0,
+            total_px=104000,
+            pier_cx=220.0,
+            pier_bottom_y=512.0,
+            blocking_center=False,
+            pier_left_x=0.0,
+            pier_right_x=380.0,
+            pier_top_y=76.0,
+            side_front_px=89000,
+        )
+        coast_inland = SimpleNamespace(
+            ocean_side="left",
+            ocean_ratio=0.05,
+            ahead_x=200.0,
+            side_x=200.0,
+            steer_err_x=-350.0,
+            ahead_rows=10,
+            side_rows=10,
+            has_ahead_coast=True,
+            front_ocean_ratio=0.0,
+            inland_ocean_ratio=0.0,
+        )
+        coast_shore_l = SimpleNamespace(
+            ocean_side="left",
+            ocean_ratio=0.16,
+            ahead_x=560.0,
+            side_x=575.0,
+            steer_err_x=-20.0,
+            ahead_rows=20,
+            side_rows=20,
+            has_ahead_coast=True,
+            front_ocean_ratio=0.0,
+            inland_ocean_ratio=0.0,
+        )
+        poses_offshore = iter([
+            pp.PierPose(x=130.0, y=-240.0, yaw_deg=-178.0, inliers=20, keyframe="p2_l11"),
+            None,
+            None,
+        ])
+        coasts_offshore = iter([coast_inland, coast_inland, coast_shore_l])
+
+        class _LocOff:
+            ready = True
+
+            def estimate_pose_tracked(self, *_a, **_kw):
+                return (next(poses_offshore, None), None)
+
+        with (
+            patch.object(cf_mod, "segment_coastal_scene", return_value=(empty, empty)),
+            patch.object(cf_mod, "analyze_pier_obstacle", return_value=offshore_dock_st),
+            patch.object(cf_mod, "analyze_coastline", side_effect=lambda *_a, **_kw: next(coasts_offshore, coast_shore_l)),
+            patch.object(cf_mod, "coastal_scene_motion", return_value=8.0),
+            patch.object(cf_mod, "relative_camera", return_value=True),
+            patch.object(cf_mod.task_time, "monotonic", side_effect=_mono),
+        ):
+            res_off = action._bypass_pier_with_pose(
+                rt,
+                _Adapter(),
+                "left",
+                pp.PierPose(x=-50.0, y=-115.0, yaw_deg=-178.0, inliers=24, keyframe="p2_l07"),
+                _LocOff(),
+                desired_offset_px=45.0,
+            )
+        self.assertEqual(res_off, "ok")
+        self.assertIn(frozenset({"forward", "left"}), held_history)
+
+        # 5. If a static HUD popup (e.g. area-building card) freezes `live_vo` at the same
+        #    pose while ground motion is high (`mot=8.0`), `_bypass_pier_with_pose` must reject
+        #    the frozen VO lock instead of marching straight inland forever, and must drop
+        #    `live_vo` immediately once the pier leaves view (`total_px == 0`) to cut seaward.
+        held_history.clear()
+        active.clear()
+        frozen_vo = pp.PierPose(x=-50.0, y=40.0, yaw_deg=-178.0, inliers=55, keyframe="live_vo")
+        saw_vo_anchor_after_clear: list[object] = []
+
+        class _LocFrozenVo:
+            ready = True
+
+            def estimate_pose_tracked(self, *_a, **kw):
+                saw_vo_anchor_after_clear.append(kw.get("vo_anchor"))
+                return (frozen_vo, kw.get("vo_anchor"))
+
+        coasts_clear = iter([coast_inland, coast_shore_l])
+        with (
+            patch.object(cf_mod, "segment_coastal_scene", return_value=(empty, empty)),
+            patch.object(cf_mod, "analyze_coastline", side_effect=lambda *_a, **_kw: next(coasts_clear, coast_shore_l)),
+            patch.object(cf_mod, "coastal_scene_motion", return_value=8.0),
+            patch.object(cf_mod, "relative_camera", return_value=True),
+            patch.object(cf_mod.task_time, "monotonic", side_effect=_mono),
+        ):
+            res_clear = action._bypass_pier_with_pose(
+                rt,
+                _Adapter(),
+                "left",
+                pp.PierPose(x=-50.0, y=40.0, yaw_deg=-178.0, inliers=24, keyframe="p2_l06"),
+                _LocFrozenVo(),
+                desired_offset_px=45.0,
+                init_vo_anchor=pp.PierVoAnchor(
+                    pose=frozen_vo,
+                    pts=np.zeros((24, 2), dtype=np.float32),
+                    desc=np.zeros((24, 128), dtype=np.float32),
+                ),
+            )
+        self.assertEqual(res_clear, "ok")
+        self.assertEqual(saw_vo_anchor_after_clear[0], None)
+        self.assertIn(frozenset({"forward", "left"}), held_history)
+
+        # 6. Late 3-DOF reprobe after already clearing the ramp (e.g. `(+48, +228)` on right
+        #    or `(+40, -145)` on left) must go straight to return WP3, NEVER prepend WP1 behind player!
+        wps_past_r = pp.plan_pier_bypass_waypoints(
+            "right", pp.PierPose(x=48.0, y=228.0, yaw_deg=28.0, inliers=27, keyframe="p2_r10")
+        )
+        self.assertEqual(wps_past_r, [(185.0, 245.0)])
+        wps_past_l = pp.plan_pier_bypass_waypoints(
+            "left", pp.PierPose(x=40.0, y=-145.0, yaw_deg=-175.0, inliers=24, keyframe="p2_l08")
+        )
+        self.assertEqual(wps_past_l, [(210.0, -280.0)])
 
 
 if __name__ == "__main__":

@@ -13,6 +13,74 @@ This guide covers setting up a Windows x64 build machine, compiling the Tauri de
 - **Python**: Python `3.11` or newer on the build host (standard library only). The packaged release downloads and embeds standalone CPython `3.12.10`.
 - **Shell & Network**: PowerShell (`pwsh` 7+ or Windows PowerShell) and HTTPS access to `npmjs.org`, `crates.io`, `pypi.org` (`files.pythonhosted.org`), `python.org`, and `github.com`.
 
+## Linux Development Run (Phase 1)
+
+Phase 1 only covers compiling and launching the desktop client (Tauri 2 + WebKitGTK) on Linux: the main window, reading/writing `interface.json` and configuration, the offline workbenches, and window/tray behavior. Linux controllers and cross-platform Python Agent support belong to Phase 2; the frontend filters `interface.json`'s `petit_windows` by backend OS, so on Linux the connection panel has no usable controller and starting tasks does not work either.
+
+### System dependencies
+
+Fedora:
+
+```bash
+sudo dnf install webkit2gtk4.1-devel gtk3-devel libappindicator-gtk3-devel \
+  librsvg2-devel openssl-devel libsoup3-devel \
+  pkgconf-pkg-config gcc gcc-c++ make perl
+```
+
+Debian/Ubuntu:
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+  libssl-dev libsoup-3.0-dev build-essential pkg-config
+```
+
+Arch:
+
+```bash
+sudo pacman -S webkit2gtk-4.1 libappindicator-gtk3 librsvg openssl libsoup3 base-devel
+```
+
+- Rust `1.99.0` is pinned by the root `rust-toolchain.toml`; the first `cargo` invocation also installs the Windows target listed under `targets`, which is expected.
+- Node.js `24.13.0` (`.node-version`) and pnpm `10.28.0` (`packageManager` in `client/package.json`). `scripts/linux-dev.sh` installs pnpm into `.build/build-tools/` without touching your global environment; other Node versions work for local debugging, but release builds must use the pinned version.
+- MaaFramework `5.14.2` Linux x86_64:
+  `https://github.com/MaaXYZ/MaaFramework/releases/download/v5.14.2/MAA-linux-x86_64-v5.14.2.zip`
+  SHA-256: `638d61b914861f9cb7b500fe3fcc3232f552421fe5f0f65d7e88352c929a7706`. Point `MAAFW_LINUX_DIR` at the directory you extracted it to.
+
+### Commands
+
+```bash
+# Compile check: frontend tsc/vite + Rust cargo check
+scripts/linux-dev.sh check
+
+# Compile the debug client (client/src-tauri/target/debug/mxu, with embedded frontend dist)
+scripts/linux-dev.sh build
+
+# Assemble the .build/linux-dev/ run directory and launch (picks newer of debug/release, or pass debug|release)
+MAAFW_LINUX_DIR=/path/to/MAA-linux-x86_64-v5.14.2 scripts/linux-dev.sh run
+```
+
+`run` does not require Node.js or pnpm: it copies the selected client binary to `.build/linux-dev/mxu`, copies all `.so*` files from `libMaaFramework.so`'s directory (including `libMaaToolkit.so`, `libMaaAgentClient.so`, and runtime dependencies) into `.build/linux-dev/maafw/`, and symlinks the repository's `interface.json`, `options/`, `tasks/`, `resource/`, `agent/`, and `ai/`. Configuration and logs go to `.build/linux-dev/config/` and `.build/linux-dev/debug/`, so the repository root stays clean.
+
+A release-grade Tauri build (without an installer) uses the same entry point as Windows:
+
+```bash
+# Run scripts/linux-dev.sh check first so pnpm 10.28.0 exists in .build/build-tools
+export PATH="$PWD/.build/build-tools/node_modules/.bin:$PATH"
+pnpm --dir client install --frozen-lockfile
+pnpm --dir client run build:app
+```
+
+The output is `client/src-tauri/target/release/mxu`. Phase 1 produces no Linux release package and does not change `scripts/build.ps1`.
+
+### Known limitations and troubleshooting
+
+- Linux controller entries and a cross-platform `agent.child_exec` belong to Phase 2; this build can open the UI on Linux but cannot connect to the game or start tasks.
+- GNOME hides tray icons by default; install and enable the AppIndicator/KStatusNotifierItem extension. A failed tray init is only logged and does not affect the main window.
+- If WebKitGTK shows a blank window under Wayland, retry with `WEBKIT_DISABLE_DMABUF_RENDERER=1 MAAFW_LINUX_DIR=... scripts/linux-dev.sh run`.
+- If `libMaaFramework.so` is present on disk but fails to load (`dlopen`), verify the `MAAFW_LINUX_DIR` extraction is complete; the UI itself still opens. However, in release builds, if `libMaaFramework.so` is missing altogether, the install-integrity check displays a blocking modal.
+- A bare `cargo build --release` or `cargo build` still points the webview at the Vite dev server (the window shows `Could not connect to localhost:1420`); use `scripts/linux-dev.sh build` (which runs `tauri build --no-bundle --debug`) or `pnpm --dir client run build:app` (`tauri build --no-bundle`) for release builds.
+- Fedora 45 and newer ship OpenSSL 4.0, while `openssl-sys 0.9.111` (pulled in through `native-tls` and pinned by `Cargo.lock`) only supports up to OpenSSL 3.x, so `cargo check` aborts inside that dependency's build script. Build on a distribution with OpenSSL 3.x (Fedora 44 and Debian 13 are verified); bumping that dependency is left to Phase 2.
+
 ## Building From a Clean Checkout
 
 Run `scripts/build.ps1` from the repository root:
@@ -27,7 +95,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Action Package
 2. Verifies Node `v24.13.0`, bootstraps `pnpm@10.28.0` into `.build/build-tools/`, runs `pnpm install --frozen-lockfile`, and compiles the frontend (`client/dist`) plus Tauri release executable (`client/src-tauri/target/release/mxu.exe`) via `pnpm build:app`.
 3. Downloads CPython `3.12.10`, MaaFramework SDK `5.14.2`, and all pinned Windows x64 wheels into `.build/downloads/`, checking every SHA-256 digest against `build/runtime.lock.json`.
 4. Assembles a clean runtime staging tree, generates `maafw/integrity.json`, collects third-party npm and Cargo dependency licenses, and runs two isolated embedded-Python verification subprocesses (MaaFramework CPU bundle load + `agent/main.py` custom action/recognition registration).
-5. Emits three release files under `artifacts/` (where `{version}` comes from `interface.json`):
+5. Emits release archives, optional installer and checksums under `artifacts/` (where `{version}` comes from `interface.json`):
    - `artifacts/MaaPetit-v{version}-win-x86_64.zip`: portable Windows x64 runtime package.
    - `artifacts/MaaPetit-v{version}-source.zip`: corresponding public source tree and build scripts.
    - `artifacts/MaaPetit-v{version}-SHA256SUMS.txt`: SHA-256 checksums for the archives above.
@@ -101,3 +169,15 @@ Personal local AI editor files (such as `AGENTS*.md`, `CLAUDE*.md`, `GEMINI*.md`
 MaaPetit source code is licensed under `AGPL-3.0-only` (root `LICENSE`), with upstream licenses stored under `licenses/` and `THIRD_PARTY_NOTICES.md`. Game assets and OCR models carry their own respective terms separate from the code license.
 
 For automated GitHub Releases, incremental `.patch.zip` generation, and mirror synchronization, continue to [Testing, CI & Release](testing-and-ci.md).
+
+## NSIS 3 Installer and Silent Updates
+
+Use `./scripts/build.ps1 -Action Package -InstallerMode Required` to require NSIS 3. `Auto` (default) creates the installer when available and reports a skip otherwise; `Skip` creates archives only. The Python equivalent is `python scripts/release.py package --installer auto|required|skip`.
+
+> Uninstall uses a static file whitelist generated at install time. Files added by later in-app ZIP or incremental updates may remain after uninstall; this avoids deleting user files outside the manifest.
+
+To wrap an existing portable ZIP or staged directory, run `python scripts/release.py installer --input artifacts/MaaPetit-v<version>-win-x86_64.zip`. Compiler discovery checks `MAAPETIT_MAKENSIS`, PATH, `NSISDIR`, Program Files and `.build/nsis/*/makensis.exe`. No global software is installed. Windows 2022 CI uses `Auto`: it logs the compiler version and builds the setup package when NSIS is available, and skips that optional package otherwise. A generated setup executable is included in SHA256SUMS.
+
+The Unicode NSIS wizard supports Simplified Chinese and English. It installs per user at `%LOCALAPPDATA%\Programs\MaaPetit`, rejecting drive roots, Temp, Program Files and Windows folders. Close MaaPetit before installing. Upgrades preserve `config/`, `cache/`, `logs/` and `debug/`. Uninstall keeps user data by default, including silent `/S` removal.
+
+Background update checks are enabled by default every 30 minutes. Settings offer 15/30/60/360 minutes or disable automatic updates. The top bar shows a progress ring, then a download arrow. Only clicking the ready arrow while tasks are idle applies the update and restarts. In-app updates prefer the runtime ZIP and incremental patches over setup.exe. Release notes open in a centered dialog after an interactive upgrade launch, never on first install or unattended autostart.

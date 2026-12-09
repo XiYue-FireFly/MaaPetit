@@ -193,6 +193,142 @@ class TestFishingHarvestAndRodEquip(unittest.TestCase):
             self.assertTrue(vision.is_tool_visible(with_tab))
             self.assertFalse(vision.is_fishing_rod_active(with_tab))
 
+        # Bordered-window vertical/horizontal HUD shift (-6, -25 px) must still recognize
+        # an equipped idle fishing rod and Tab badge instead of falsely failing rod check.
+        shifted = np.zeros((720, 1280, 3), dtype=np.uint8)
+        sh_patch = shifted[623 : 623 + th, 1127 : 1127 + tw]
+        sh_patch[mask > 0] = (248, 248, 248)
+        if vision.tool_tab_ready and vision._tool_tab is not None:
+            tab_h, tab_w = vision._tool_tab.shape[:2]
+            shifted[561 : 561 + tab_h, 1193 : 1193 + tab_w] = vision._tool_tab
+            self.assertTrue(vision.is_tool_visible(shifted))
+        self.assertTrue(vision.is_fishing_rod_equipped(shifted))
+        self.assertFalse(vision.is_fishing_rod_active(shifted))
+
+    def test_dim_idle_rod_is_recognized_without_opening_the_wheel(self) -> None:
+        if not hasattr(cv_mod.cv2, "cvtColor"):
+            self.skipTest("requires real OpenCV runtime")
+        vision = fv_mod.FishingVision()
+        mask = vision._load_gray("rod_action_icon.png")
+        tab = vision._tool_tab
+        if mask is None or tab is None:
+            self.skipTest("rod action and Tab templates required")
+
+        bare = np.full((720, 1280, 3), (36, 59, 51), dtype=np.uint8)
+        h, w = mask.shape
+        bare[648:648 + h, 1133:1133 + w][mask > 0] = (165, 173, 179)
+        self.assertLess(vision.rod_action_score(bare), fv_mod.ROD_ACTION_CC_THRESHOLD)
+        self.assertFalse(vision.is_fishing_rod_equipped(bare))
+
+        idle = bare.copy()
+        th, tw = tab.shape[:2]
+        idle[561:561 + th, 1193:1193 + tw] = tab
+        self.assertTrue(vision.is_tool_visible(idle))
+        self.assertTrue(vision.is_fishing_rod_equipped(idle))
+
+        controller = _FakeController()
+        adapter = _FakeAdapter(controller)
+        runtime = SimpleNamespace(stopped=False, controller=controller)
+        self.assertTrue(fv_mod.ensure_fishing_rod_equipped(runtime, adapter, vision, frame=idle))
+        self.assertEqual(controller.downs, [])
+
+        idle[648:648 + h, 1133:1133 + w] = (36, 59, 51)
+        self.assertFalse(vision.is_fishing_rod_equipped(idle))
+
+    def test_dim_active_rod_is_recognized_in_shifted_slot_when_tab_is_hidden(self) -> None:
+        if not hasattr(cv_mod.cv2, "cvtColor"):
+            self.skipTest("requires real OpenCV runtime")
+        vision = fv_mod.FishingVision()
+        mask = vision._load_gray("rod_action_icon.png")
+        tab = vision._tool_tab
+        if mask is None or tab is None:
+            self.skipTest("rod action and Tab templates required")
+
+        frame = np.full((720, 1280, 3), (36, 59, 51), dtype=np.uint8)
+        h, w = mask.shape
+        frame[648:648 + h, 1203:1203 + w][mask > 0] = (165, 173, 179)
+        self.assertLess(
+            vision.rod_action_score(frame, roi=fv_mod.ROD_ACTION_ACTIVE_ROI),
+            fv_mod.ROD_ACTION_CC_THRESHOLD,
+        )
+        self.assertTrue(vision.is_fishing_rod_active(frame))
+        self.assertFalse(vision.is_fishing_rod_equipped(frame))
+
+        th, tw = tab.shape[:2]
+        frame[561:561 + th, 1193:1193 + tw] = tab
+        self.assertFalse(vision.is_fishing_rod_active(frame))
+
+    def test_bright_snow_background_still_recognizes_rod_and_rejects_plain_snow(self) -> None:
+        if not hasattr(cv_mod.cv2, "cvtColor"):
+            self.skipTest("requires real OpenCV runtime")
+        vision = fv_mod.FishingVision()
+        mask = vision._load_gray("rod_action_icon.png")
+        if mask is None:
+            self.skipTest("rod action template required")
+
+        # Bright winter snow (V~204, low S) floods the default V>=195 mask, but the white rod
+        # stroke (V~242) must still be recognized while plain snow without the glyph stays False.
+        snow = np.full((720, 1280, 3), (200, 206, 202), dtype=np.uint8)
+        self.assertFalse(vision.is_fishing_rod_equipped(snow))
+
+        h, w = mask.shape
+        snow_with_rod = snow.copy()
+        snow_with_rod[648 : 648 + h, 1133 : 1133 + w][mask > 0] = (242, 244, 243)
+        self.assertGreaterEqual(vision.rod_action_score(snow_with_rod), fv_mod.ROD_ACTION_CC_THRESHOLD)
+        self.assertTrue(vision.is_fishing_rod_equipped(snow_with_rod))
+
+    def test_toggle_wheel_without_refresh_badge_still_clicks_rod_slot_to_close(self) -> None:
+        ctrl = _FakeController()
+        adapter = _FakeAdapter(ctrl)
+        clicks: list[tuple[int, int]] = []
+        state = {"wheel_open": False, "equipped": False}
+
+        class _ToggleRuntime:
+            stopped = False
+            controller = ctrl
+            game_keys = SimpleNamespace(get=lambda _name: Binding("key", fv_mod.VK_TAB))
+
+            def capture(self):
+                return ("wheel" if state["wheel_open"] else "idle", state["equipped"])
+
+            def sleep(self, _seconds):
+                pass
+
+            def find_text(self, *_args, **_kwargs):
+                return None  # No "工具焕新" badge present
+
+            def click(self, x, y, post_delay=0.0):
+                clicks.append((int(x), int(y)))
+                state["wheel_open"] = False
+                state["equipped"] = True
+                return True
+
+            def move(self, _x, _y):
+                pass
+
+            def log(self, *_args, **_kwargs):
+                pass
+
+        orig_down = ctrl.post_key_down
+
+        def _toggle_down(vk):
+            state["wheel_open"] = True
+            return orig_down(vk)
+
+        ctrl.post_key_down = _toggle_down
+        vision = SimpleNamespace(
+            rod_action_ready=True,
+            tool_tab_ready=False,
+            is_fishing_rod_equipped=lambda f: bool(f[1]),
+            find_wheel_rod_slot=lambda f: (579, 528) if f[0] == "wheel" else None,
+            is_wheel_slot_highlighted=lambda _f, _xy: True,
+        )
+
+        with patch("navigation.controller.relative_camera", return_value=True):
+            ok = fv_mod.ensure_fishing_rod_equipped(_ToggleRuntime(), adapter, vision)
+        self.assertTrue(ok)
+        self.assertEqual(clicks, [(579, 528)])
+
     def test_ensure_fishing_rod_equipped_recovers_from_active_cast_without_tab(self) -> None:
         ctrl = _FakeController()
         adapter = _FakeAdapter(ctrl)
@@ -284,7 +420,7 @@ class TestGoldFishTargetFiltering(unittest.TestCase):
         with patch.object(cf_mod, "relative_camera", side_effect=lambda _c, dx, dy: (moves.append((dx, dy)), True)[1]):
             # gold_only: frame1 has gold, both frame2 & transient retry frame2b only have ordinary fish -> reject & restore yaw.
             with patch.object(cf_mod, "detect_fish_shadows", side_effect=[[g1], [n1], [n1]]):
-                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "left", target_quality="gold_only")
+                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "left", g1, target_quality="gold_only")
             self.assertIsNone(fish)
             self.assertEqual(yaw, 0)
             self.assertEqual(moves, [(-65, 0), (65, 0)])
@@ -292,7 +428,7 @@ class TestGoldFishTargetFiltering(unittest.TestCase):
             # Transient surf-shimmer retry: frame2 misses once, frame2b recovers -> confirms without restoring yaw.
             moves.clear()
             with patch.object(cf_mod, "detect_fish_shadows", side_effect=[[g1], [], [g1]]):
-                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "left", target_quality="gold_only")
+                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "left", g1, target_quality="gold_only")
             self.assertIsNotNone(fish)
             self.assertTrue(fish.is_gold)
             self.assertEqual(yaw, -65)
@@ -300,10 +436,18 @@ class TestGoldFishTargetFiltering(unittest.TestCase):
 
             moves.clear()
             with patch.object(cf_mod, "detect_fish_shadows", side_effect=[[n1, g1], [n1, g1]]):
-                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "right", target_quality="gold_priority")
+                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "right", g1, target_quality="gold_priority")
             self.assertIsNotNone(fish)
             self.assertTrue(fish.is_gold)
             self.assertEqual(yaw, 65)
+
+            moves.clear()
+            distant = _fish(810, 305, dist=206, is_gold=True)
+            with patch.object(cf_mod, "detect_fish_shadows", side_effect=[[g1], [distant], [distant]]):
+                fish, yaw = action._verify_fish_multi_angle(rt, adapter, "left", g1, target_quality="all")
+            self.assertIsNone(fish)
+            self.assertEqual(yaw, 0)
+            self.assertEqual(moves, [(-65, 0), (65, 0)])
 
     def test_aim_gold_only_pass_through_and_flicker_guard(self) -> None:
         gold_target = _fish(250, 300, dist=300, is_gold=True)

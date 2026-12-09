@@ -79,6 +79,10 @@ ENCYCLOPEDIA_MAX_SCROLL_STEPS = 16
 ENCYCLOPEDIA_RETURN_PT = (1222, 40)
 ENCYCLOPEDIA_CATEGORY_HEADER_ROI = (70, 15, 220, 75)
 ENCYCLOPEDIA_CATEGORY_KEYWORDS = ("生物", "植物", "杂物", "家具", "服饰", "菜肴")
+# New-record tally splash ("有XX条新的万象记录" / "其中包含XX条稀有记录") & settlement confirm pill ("确认").
+ENCYCLOPEDIA_SETTLE_CONFIRM_ROI = (860, 610, 360, 100)
+ENCYCLOPEDIA_SETTLE_TEXT_ROI = (260, 180, 760, 260)
+ENCYCLOPEDIA_SETTLE_KEYWORDS = ("新的万象记录", "万象记录", "稀有记录")
 
 # Shared reward overlay detection.
 REWARD_POPUP_PROMPT_KEYWORDS = ("点击屏幕继续", "点击空白处继续", "点击任意位置继续", "点击继续")
@@ -716,6 +720,114 @@ def is_encyclopedia_value_header(runtime, frame: np.ndarray | None) -> bool:
     return "收藏值" in (getattr(hit, "text", "") or "")
 
 
+def _frame_animating(prev: np.ndarray | None, curr: np.ndarray) -> bool:
+    """Detect full-screen transitions or localized progress-bar animations on settlement screens."""
+    if prev is None or prev.shape != curr.shape:
+        return True
+    fh, fw = curr.shape[:2]
+    margin_x = min(40, fw // 10)
+    margin_y = min(40, fh // 10)
+    a = prev[margin_y : fh - margin_y, margin_x : fw - margin_x]
+    b = curr[margin_y : fh - margin_y, margin_x : fw - margin_x]
+    if a.size == 0:
+        return False
+    diff = cv2.absdiff(a, b)
+    if float(np.mean(diff)) > 1.0:
+        return True
+    max_ch = np.max(diff, axis=2)
+    return int(np.count_nonzero(max_ch > 20)) >= 150
+
+
+def _find_encyclopedia_settle_confirm(runtime, frame: np.ndarray | None):
+    if frame is None or frame.ndim != 3:
+        return None
+    confirm_roi = _right_anchored_roi(frame, ENCYCLOPEDIA_SETTLE_CONFIRM_ROI)
+    return runtime.find_text("确认", roi=confirm_roi, frame=frame, exact=True)
+
+
+def _settle_encyclopedia_value_intro(
+    runtime,
+    *,
+    max_wait: float = 15.0,
+    capture_fn: Callable[[], np.ndarray | None] | None = None,
+    click_fn: Callable[[int, int, float], bool] | None = None,
+    sleep_fn: Callable[[float], bool] | None = None,
+    now_fn: Callable[[], float] | None = None,
+    is_stopped: Callable[[], bool] | None = None,
+) -> np.ndarray | None:
+    """Wait through the new-record tally splash & breakdown 「确认」 screen until 万象收藏值 is ready."""
+    cap = capture_fn or runtime.capture
+    clk = click_fn or (lambda x, y, d: runtime.click(x, y, post_delay=d))
+    slp = sleep_fn or (lambda s: (runtime.sleep(s), True)[1])
+    now = now_fn or wall_time.monotonic
+    stopped = is_stopped or (lambda: runtime.stopped)
+
+    deadline = now() + max_wait
+    prev_frame: np.ndarray | None = None
+    quiet_polls = 0
+    splash_static_polls = 0
+    confirm_clicks = 0
+
+    frame = cap()
+    while not stopped() and frame is not None:
+        if is_encyclopedia_main_header(runtime, frame) or is_encyclopedia_value_header(runtime, frame):
+            return frame
+        if has_reward_popup(runtime, frame):
+            dismiss_encyclopedia_reward(runtime, capture_fn=cap, click_fn=clk, is_stopped=stopped)
+            prev_frame = None
+            quiet_polls = 0
+            splash_static_polls = 0
+            frame = cap()
+            continue
+
+        confirm_hit = _find_encyclopedia_settle_confirm(runtime, frame)
+        if confirm_hit is not None and confirm_clicks < 4:
+            x, y, w, h = confirm_hit.box
+            clk(x + w // 2, y + h // 2, 0.9)
+            confirm_clicks += 1
+            if hasattr(runtime, "log"):
+                runtime.log("检测到万象收藏值新增记录结算界面，已自动点击「确认」。", detail=True)
+            prev_frame = None
+            quiet_polls = 0
+            splash_static_polls = 0
+            frame = cap()
+            continue
+
+        animating = prev_frame is not None and _frame_animating(prev_frame, frame)
+        splash_hit = runtime.find_text(
+            ENCYCLOPEDIA_SETTLE_KEYWORDS,
+            roi=ENCYCLOPEDIA_SETTLE_TEXT_ROI,
+            frame=frame,
+        )
+        if splash_hit is not None:
+            quiet_polls = 0
+            if animating:
+                splash_static_polls = 0
+            else:
+                splash_static_polls += 1
+                if splash_static_polls >= 5:
+                    fh, fw = frame.shape[:2]
+                    clk(fw // 2, min(fh - 40, 660), 0.7)
+                    splash_static_polls = 0
+                    prev_frame = None
+                    frame = cap()
+                    continue
+        elif animating or prev_frame is None:
+            quiet_polls = 0
+        else:
+            quiet_polls += 1
+            if quiet_polls >= 4:
+                return frame
+
+        if now() >= deadline:
+            return frame
+        prev_frame = frame
+        if slp(0.35) is False:
+            return frame
+        frame = cap()
+    return frame
+
+
 def claim_encyclopedia_collection_value_page(
     runtime,
     badge_tpl: np.ndarray | None,
@@ -723,21 +835,52 @@ def claim_encyclopedia_collection_value_page(
     return_to_main: bool = True,
     capture_fn: Callable[[], np.ndarray | None] | None = None,
     click_fn: Callable[[int, int, float], bool] | None = None,
+    sleep_fn: Callable[[float], bool] | None = None,
+    now_fn: Callable[[], float] | None = None,
     is_stopped: Callable[[], bool] | None = None,
+    max_settle_wait: float = 15.0,
 ) -> int:
     cap = capture_fn or runtime.capture
     clk = click_fn or (lambda x, y, d: runtime.click(x, y, post_delay=d))
     stopped = is_stopped or (lambda: runtime.stopped)
 
     claimed = 0
-    for _ in range(8):
+    frame = _settle_encyclopedia_value_intro(
+        runtime,
+        max_wait=max_settle_wait,
+        capture_fn=cap,
+        click_fn=clk,
+        sleep_fn=sleep_fn,
+        now_fn=now_fn,
+        is_stopped=stopped,
+    )
+    for step in range(8):
         if stopped():
             break
-        frame = cap()
+        if step > 0:
+            frame = cap()
         if frame is None:
             break
         if is_encyclopedia_main_header(runtime, frame):
             break
+        if has_reward_popup(runtime, frame):
+            dismiss_encyclopedia_reward(runtime, capture_fn=cap, click_fn=clk, is_stopped=stopped)
+            continue
+        if not is_encyclopedia_value_header(runtime, frame):
+            confirm_hit = _find_encyclopedia_settle_confirm(runtime, frame)
+            if confirm_hit is not None:
+                x, y, w, h = confirm_hit.box
+                clk(x + w // 2, y + h // 2, 0.9)
+                frame = _settle_encyclopedia_value_intro(
+                    runtime,
+                    max_wait=max_settle_wait,
+                    capture_fn=cap,
+                    click_fn=clk,
+                    sleep_fn=sleep_fn,
+                    now_fn=now_fn,
+                    is_stopped=stopped,
+                )
+                continue
         hit = runtime.find_text(
             ("一键领取", "全部领取", "领取全部", "领取奖励", "领取"),
             roi=(100, 90, 1080, 600),
@@ -768,6 +911,15 @@ def claim_encyclopedia_collection_value_page(
                 break
             if is_encyclopedia_main_header(runtime, frame):
                 break
+            if has_reward_popup(runtime, frame):
+                dismiss_encyclopedia_reward(runtime, capture_fn=cap, click_fn=clk, is_stopped=stopped)
+                continue
+            if not is_encyclopedia_value_header(runtime, frame):
+                confirm_hit = _find_encyclopedia_settle_confirm(runtime, frame)
+                if confirm_hit is not None:
+                    x, y, w, h = confirm_hit.box
+                    clk(x + w // 2, y + h // 2, 0.9)
+                    continue
             clk(ENCYCLOPEDIA_RETURN_PT[0], ENCYCLOPEDIA_RETURN_PT[1], 0.75)
     return claimed
 
@@ -955,6 +1107,8 @@ def claim_encyclopedia_main_page(
     click_fn: Callable[[int, int, float], bool] | None = None,
     scroll_fn: Callable[[int, int, int, int, float], bool] | None = None,
     swipe_fn: Callable[[int, int, int, int, int, float], bool] | None = None,
+    sleep_fn: Callable[[float], bool] | None = None,
+    now_fn: Callable[[], float] | None = None,
     is_stopped: Callable[[], bool] | None = None,
 ) -> int:
     """Claim all badged categories & collection-value rewards from 万象收藏 main desk."""
@@ -996,6 +1150,8 @@ def claim_encyclopedia_main_page(
                 return_to_main=True,
                 capture_fn=cap,
                 click_fn=clk,
+                sleep_fn=sleep_fn,
+                now_fn=now_fn,
                 is_stopped=stopped,
             )
         else:

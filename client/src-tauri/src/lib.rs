@@ -235,6 +235,8 @@ pub fn run() {
                 .find(|w| w.label == "main")
                 .cloned()
             {
+                // 仅 Windows 分支会改写 builder；非 Windows（Linux/macOS）只读取配置，不需要 mut。
+                #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
                 let mut builder =
                     tauri::WebviewWindowBuilder::from_config(app.handle(), &main_cfg)?;
                 #[cfg(target_os = "windows")]
@@ -246,6 +248,12 @@ pub fn run() {
                     // Windows 下移除系统标题栏（使用自定义标题栏）
                     builder = builder.decorations(false);
                 }
+                // WebKitGTK 在映射之前不会运行页面脚本，而前端首屏流程又要自己调用 show()，
+                // 于是 Linux 上窗口会永远停在隐藏状态。这里建窗后直接显示；Windows 仍由前端控制，
+                // 保持原有的防闪烁行为。
+                #[cfg(target_os = "linux")]
+                builder.build()?.show()?;
+                #[cfg(not(target_os = "linux"))]
                 builder.build()?;
             }
 
@@ -305,6 +313,7 @@ pub fn run() {
             commands::maa_core::maa_run_task,
             commands::maa_core::maa_get_task_status,
             commands::maa_core::maa_stop_task,
+            commands::maa_core::maa_take_stop_request,
             commands::maa_core::maa_override_pipeline,
             commands::maa_core::maa_is_running,
             commands::maa_core::maa_post_click,
@@ -358,8 +367,12 @@ pub fn run() {
             commands::download::get_github_releases,
             commands::download::download_file,
             commands::download::cancel_download,
+            // 外部通知命令
+            commands::notification::send_external_notifications,
+            commands::notification::test_external_notification,
+            commands::notification::qq_bind_start,
+            commands::notification::qq_bind_poll,
             // 系统相关命令
-            commands::system::send_run_webhook,
             commands::system::set_mouse_hotkeys,
             commands::system::is_elevated,
             commands::system::is_workstation_locked,

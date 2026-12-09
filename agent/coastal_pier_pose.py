@@ -73,7 +73,7 @@ def pier_yaw_align_dx(
     px_per_deg: float = 8.0,
     gain: float = 0.65,
     deadband_deg: float = 4.5,
-    max_err_deg: float = 55.0,
+    max_err_deg: float = 85.0,
     max_step_dx: int = 180,
 ) -> int:
     """Return bounded horizontal camera mouse delta `dx` to square the camera parallel to the pier.
@@ -154,11 +154,11 @@ def plan_pier_bypass_waypoints(
 ) -> list[tuple[float, float]]:
     """Return ordered `(x, y)` pier-world waypoints to smoothly bypass the pier on open sand.
 
-    All waypoints lie strictly inside the verified 23-keyframe atlas visibility zone (safe sand
-    corridor `x = -32` clears the wooden ramp tip at `x = 0` while keeping the entire ramp in
-    view for continuous SIFT tracking):
-    - `ocean_side == "right"`: travels in `+Y` (`WP1=(-32, -90) -> WP2=(-32, +105) -> WP3=(+185, +210)`).
-    - `ocean_side == "left"`: travels in `-Y` (`WP1=(-32, +115) -> WP2=(-32, -95) -> WP3=(+210, -280)`).
+    All waypoints lie inside the verified atlas visibility zone (safe sand corridor `x = -52`
+    cleanly clears both the legacy wooden ramp tip at `x = 0` and the upgraded pier's beveled
+    inland trim at `x ≈ -20`, while keeping the entire ramp in view for continuous SIFT tracking):
+    - `ocean_side == "right"`: travels in `+Y` (`WP1=(-52, -105) -> WP2=(-52, +115) -> WP3=(+185, +210)`).
+    - `ocean_side == "left"`: travels in `-Y` (`WP1=(-52, +120) -> WP2=(-52, -110) -> WP3=(+210, -280)`).
     - If `start_pose` is already on the raised wooden ramp/deck, prepends a straight ramp-exit
       waypoint `(-50, 10)` so the player walks cleanly down the ramp centerline onto sand first.
     """
@@ -167,18 +167,20 @@ def plan_pier_bypass_waypoints(
         wps.append((-50.0, 10.0))
 
     if ocean_side == "right":
-        # Patrol advances toward +Y (north).
-        if not (start_pose.y >= -80.0 and start_pose.x <= -18.0) and not is_pose_on_pier_deck(start_pose):
-            wps.append((-32.0, -90.0))
-        if start_pose.y < 100.0:
-            wps.append((-32.0, 105.0))
-        wps.append((185.0, 210.0))
+        # Patrol advances toward +Y (north). If already north of the ramp (`y >= 110`),
+        # skip both inland bypass waypoints and return directly seaward to the shoreline.
+        if start_pose.y < 110.0:
+            if not (start_pose.y >= -95.0 and start_pose.x <= -28.0) and not is_pose_on_pier_deck(start_pose):
+                wps.append((-52.0, -105.0))
+            wps.append((-52.0, 115.0))
+        wps.append((185.0, 245.0))
     else:
-        # Patrol advances toward -Y (south, passing clear of the white sun umbrella).
-        if not (start_pose.y <= 105.0 and start_pose.x <= -18.0) and not is_pose_on_pier_deck(start_pose):
-            wps.append((-32.0, 115.0))
-        if start_pose.y > -90.0:
-            wps.append((-32.0, -95.0))
+        # Patrol advances toward -Y (south). If already south of the ramp (`y <= -105`),
+        # skip both inland bypass waypoints and return directly seaward to the shoreline.
+        if start_pose.y > -105.0:
+            if not (start_pose.y <= 110.0 and start_pose.x <= -28.0) and not is_pose_on_pier_deck(start_pose):
+                wps.append((-52.0, 120.0))
+            wps.append((-52.0, -110.0))
         wps.append((210.0, -280.0))
     return wps
 
@@ -235,7 +237,7 @@ class CoastalPierLocalizer:
         im = bgr if (bgr.shape[1] == 1280 and bgr.shape[0] == 720) else cv2.resize(bgr, (1280, 720))
         mask = np.full((720, 1280), 255, dtype=np.uint8)
         mask[:92, :180] = 0
-        mask[:230, :225] = 0
+        mask[:395, :255] = 0
         mask[:92, 830:] = 0
         mask[610:, :225] = 0
         mask[515:, 955:] = 0
@@ -306,7 +308,6 @@ class CoastalPierLocalizer:
         *,
         hint_xy: tuple[float, float] | None,
         ocean_side: str | None,
-        max_hint_kfs: int | None = None,
     ) -> list[tuple[str, tuple[float, float, float], np.ndarray, np.ndarray]]:
         if ocean_side == "right":
             ordered = [k for k in self._keyframes if abs(k[1][2]) <= 100.0] or self._keyframes
@@ -320,8 +321,6 @@ class CoastalPierLocalizer:
                 ordered,
                 key=lambda k: (k[1][0] - hx) ** 2 + (k[1][1] - hy) ** 2,
             )
-            if max_hint_kfs is not None and max_hint_kfs > 0:
-                ordered = ordered[:max_hint_kfs]
         return ordered
 
     def _match_live_vo_anchor(
@@ -365,14 +364,16 @@ class CoastalPierLocalizer:
         vo_anchor: PierVoAnchor | None = None,
         min_inliers: int = 10,
         vo_min_inliers: int = 12,
-        max_vo_hops: int = 18,
+        max_vo_hops: int = 10,
         vo_promote_dist_px: float = 65.0,
         vo_promote_yaw_deg: float = 15.0,
     ) -> tuple[PierPose | None, PierVoAnchor | None]:
         """Hybrid Atlas + same-lighting live BEV visual odometry 3-DOF pose estimation.
 
-        1. First searches the static pier atlas (bounded to the 10 nearest keyframes when
-           `hint_xy` is supplied to keep latency low under CPU/GPU stutter).
+        1. First searches all same-hemisphere keyframes in the unified pier atlas (sorted by
+           distance to `hint_xy` when available, with early exit once a strong `>= 22`-inlier
+           lock is found) so legacy and upgraded piers never starve each other or require skin
+           classification.
         2. Whenever the atlas hits, resets the live VO anchor to eliminate cumulative drift.
         3. Whenever the atlas misses (e.g., night/overcast/sunset mid-pier corridor not yet
            present in the static atlas), reuses the already-extracted BEV SIFT features to
@@ -389,7 +390,6 @@ class CoastalPierLocalizer:
             ordered = self._select_ordered_keyframes(
                 hint_xy=hint_xy,
                 ocean_side=ocean_side,
-                max_hint_kfs=10 if hint_xy is not None else None,
             )
 
             best: PierPose | None = None

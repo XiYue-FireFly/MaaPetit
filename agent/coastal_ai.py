@@ -83,6 +83,7 @@ class PierObstacleState:
     pier_left_x: float | None = None
     pier_right_x: float | None = None
     pier_top_y: float | None = None
+    side_front_px: int | None = None
 
 
 def _load_onnx_net(model_path: Path, *, prefer_ort: bool = True):
@@ -420,6 +421,10 @@ def analyze_pier_obstacle(
     ys, xs = np.nonzero(ahead_roi)
     pier_cx = (float(x0) + float(np.mean(xs))) if xs.size > 0 else float(np.mean(all_xs))
 
+    # Pier pixels still ahead of / level with player feet (`y < 460` at 720p) so tiny far-seaward
+    # dock slivers in the top corner cannot falsely hold `pier_in_side_front` after clearing the pier.
+    side_front_px = int(np.count_nonzero(pier_mask[: int(h * 0.64), :]))
+
     blocking_center = center_px >= 6000 or near_feet_px >= 2500
     detected = ahead_px >= ahead_min_px and (blocking_center or ahead_px >= 32000)
     return PierObstacleState(
@@ -433,6 +438,7 @@ def analyze_pier_obstacle(
         pier_left_x=pier_left_x,
         pier_right_x=pier_right_x,
         pier_top_y=pier_top_y,
+        side_front_px=side_front_px,
     )
 
 
