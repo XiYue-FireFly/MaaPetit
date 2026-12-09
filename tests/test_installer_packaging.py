@@ -73,6 +73,9 @@ class InstallerPackagingTests(unittest.TestCase):
         self.assertNotIn('lstrcmpiW', check_running)
         on_init = text.split('Function .onInit', 1)[1].split('FunctionEnd', 1)[0]
         self.assertNotIn('ReadRegStr $0 HKCU "Software\\MaaPetit" "InstallDir"', on_init)
+        self.assertIn('Call InitInstallDirectory', on_init)
+        self.assertIn('MUI_DIRECTORYPAGE_VERIFYONLEAVE', text)
+        self.assertIn('MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave', text)
 
     def test_build_uses_clean_stage_and_a_file_specific_uninstaller(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -152,6 +155,140 @@ class InstallerPackagingTests(unittest.TestCase):
             self.assertGreater(output.stat().st_size, 0)
 
     @unittest.skipUnless(release.find_makensis() is not None, "NSIS makensis not installed")
+    def test_real_makensis_command_line_preserves_install_directory(self):
+        # No fixture normalization: run the real .onInit with a real /D= argument.
+        # Removing the production input handling must change the observed target.
+        text = (ROOT / "build/installer/maapetit.nsi").read_text(encoding="utf-8-sig")
+        definitions = "\n".join(
+            match.group(0) for match in
+            re.finditer(r"(?ms)^!macro (\w+)[^\n]*\n.*?^!macroend[^\S\n]*$", text)
+            if match.group(1) != "CheckRunning"
+        )
+        on_init = re.search(r"(?ms)^Function \.onInit\n.*?^FunctionEnd", text).group(0)
+        input_instance = ('!insertmacro DefineInstallDirectoryInput'
+                          if '!macro DefineInstallDirectoryInput' in text else '')
+        suffix = "MaaPetit-cli-test-" + uuid.uuid4().hex
+        with tempfile.TemporaryDirectory(prefix="maapetit-nsis-input-") as temp:
+            root = Path(temp)
+            executable = root / "input.exe"
+            source = root / "input.nsi"
+            source.write_text('\n'.join([
+                'Unicode true', '!include "MUI2.nsh"', '!include "LogicLib.nsh"',
+                '!include "FileFunc.nsh"', 'Name "MaaPetit directory input test"',
+                f'OutFile "{release.nsis_string(str(executable))}"',
+                'InstallDir "$LOCALAPPDATA\\Programs\\MaaPetit-cli-default"',
+                'RequestExecutionLevel user', 'SilentInstall silent',
+                '!insertmacro MUI_LANGUAGE "SimpChinese"', '!insertmacro MUI_LANGUAGE "English"',
+                'LangString InvalidPath ${LANG_ENGLISH} "Invalid path"',
+                'LangString InvalidPath ${LANG_SIMPCHINESE} "Invalid path"',
+                definitions, '!insertmacro DefineNormalizePath ""',
+                '!insertmacro SafeDirectory ""', input_instance,
+                'Function CheckRunning', 'FunctionEnd', on_init,
+                'Section', '  ClearErrors', '  Call VerifyDirectory',
+                '  FileOpen $R9 "$EXEDIR\\input.txt" w',
+                '  FileWriteUTF16LE $R9 "$INSTDIR$\\r$\\n"',
+                '  ${If} ${Errors}', '    FileWriteUTF16LE $R9 "REJECT"',
+                '  ${Else}', '    FileWriteUTF16LE $R9 "ACCEPT"', '  ${EndIf}',
+                '  FileClose $R9', 'SectionEnd',
+            ]) + '\n', encoding="utf-8-sig")
+            subprocess.run([str(release.find_makensis()), "/INPUTCHARSET", "UTF8", str(source)],
+                           cwd=root, check=True, capture_output=True, text=True, timeout=30)
+            candidates = [
+                f"D:/Games/{suffix}", f"D:\\Games/{suffix}", f"D:\\Games\\{suffix}",
+                f"E:/星布谷地/Name (space)/{suffix}/", f"A:/Games/{suffix}",
+                f"D:/Games/sub/../{suffix}",
+            ]
+            for candidate in candidates:
+                with self.subTest(candidate=candidate):
+                    (root / 'input.txt').unlink(missing_ok=True)
+                    # NSIS requires /D= last and unquoted, even when its value has spaces.
+                    result = subprocess.run(f'"{executable}" /S /D={candidate}',
+                                            cwd=root, timeout=30)
+                    actual = (root / "input.txt").read_text(encoding="utf-16-le").splitlines()
+                    expected = candidate.replace('/', '\\').rstrip('\\').replace('sub\\..\\', '')
+                    print(f"NSIS /D= input={candidate!r}, actual={actual!r}, exit={result.returncode}")
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(actual, [expected, "ACCEPT"])
+                    self.assertFalse(Path(expected).exists(), "Probe must not create its install target")
+            for candidate in ('', 'D:/', 'D:relative', 'relative', '//server/share/MaaPetit',
+                              '1:/MaaPetit', 'D:/foo/..', 'C:/Windows/MaaPetit',
+                              'C:/Program Files/MaaPetit', f'D:/Games/literal"/{suffix}',
+                              'D:/' + 'a' * 1100):
+                with self.subTest(rejected=candidate):
+                    (root / 'input.txt').unlink(missing_ok=True)
+                    result = subprocess.run(f'"{executable}" /S /D={candidate}',
+                                            cwd=root, timeout=30)
+                    print(f"NSIS /D= rejected={candidate!r}, exit={result.returncode}")
+                    self.assertEqual(result.returncode, 1)
+                    self.assertFalse((root / 'input.txt').exists(), 'Invalid /D= must abort before the section')
+            # Preserve default selection and ignore /D= embedded in a quoted earlier argument.
+            for options in ('/S', '/S "/NOTE=ignore /D=D:/wrong"'):
+                result = subprocess.run(f'"{executable}" {options}', cwd=root, timeout=30)
+                self.assertEqual(result.returncode, 0)
+                actual = (root / 'input.txt').read_text(encoding='utf-16-le').splitlines()
+                self.assertEqual(actual, [str(Path(os.environ['LOCALAPPDATA']) / 'Programs' /
+                                              'MaaPetit-cli-default'), 'ACCEPT'])
+
+    @unittest.skipUnless(release.find_makensis() is not None, "NSIS makensis not installed")
+    def test_real_makensis_directory_page_preserves_raw_input(self):
+        # Run an isolated real MUI directory page, never the product installer.
+        # The fixture only types raw text and clicks Next; the product leave callback
+        # must preserve its hierarchy before NSIS sanitizes the special variable.
+        text = (ROOT / 'build/installer/maapetit.nsi').read_text(encoding='utf-8-sig')
+        definitions = '\n'.join(
+            match.group(0) for match in
+            re.finditer(r'(?ms)^!macro (\w+)[^\n]*\n.*?^!macroend[^\S\n]*$', text)
+            if match.group(1) != 'CheckRunning'
+        )
+        directory_page = re.search(
+            r'(?ms)^!define MUI_DIRECTORYPAGE_VERIFYONLEAVE\n.*?^!insertmacro MUI_PAGE_DIRECTORY', text,
+        ).group(0)
+        directory_leave = re.search(r'(?ms)^Function DirectoryLeave\n.*?^FunctionEnd', text).group(0)
+        on_verify = re.search(r'(?ms)^Function \.onVerifyInstDir\n.*?^FunctionEnd', text).group(0)
+        suffix = 'MaaPetit-page-test-' + uuid.uuid4().hex
+        with tempfile.TemporaryDirectory(prefix='maapetit-nsis-page-') as temp:
+            root = Path(temp)
+            executable = root / 'page.exe'
+            source = root / 'page.nsi'
+            source.write_text('\n'.join([
+                'Unicode true', '!include "MUI2.nsh"', '!include "LogicLib.nsh"',
+                '!include "FileFunc.nsh"', 'Name "MaaPetit directory page test"',
+                f'OutFile "{release.nsis_string(str(executable))}"',
+                'InstallDir "$LOCALAPPDATA\\Programs\\MaaPetit-page-default"',
+                'RequestExecutionLevel user', 'AutoCloseWindow true',
+                '!define MUI_PAGE_CUSTOMFUNCTION_SHOW TypeDirectory', directory_page,
+                '!insertmacro MUI_PAGE_INSTFILES', '!insertmacro MUI_LANGUAGE "English"',
+                'LangString InvalidPath ${LANG_ENGLISH} "Invalid path"', definitions,
+                '!insertmacro DefineNormalizePath ""', '!insertmacro SafeDirectory ""',
+                '!insertmacro DefineInstallDirectoryInput', directory_leave, on_verify,
+                'Function TypeDirectory',
+                '  FileOpen $0 "$EXEDIR\\candidate.txt" r',
+                '  FileReadUTF16LE $0 $1', '  FileClose $0',
+                '  SendMessage $mui.DirectoryPage.Directory ${WM_SETTEXT} 0 "STR:$1"',
+                '  GetDlgItem $0 $HWNDPARENT 1',
+                "  System::Call 'user32::IsWindowEnabled(p r0) i.r0'",
+                '  FileOpen $R9 "$EXEDIR\\page.txt" w',
+                '  FileWriteUTF16LE $R9 "$0$\\r$\\n"', '  FileClose $R9',
+                "  System::Call 'user32::PostMessageW(p $HWNDPARENT, i ${WM_COMMAND}, p 1, p 0)'", 'FunctionEnd',
+                'Section', '  FileOpen $R9 "$EXEDIR\\page.txt" a', '  FileSeek $R9 0 END',
+                '  FileWriteUTF16LE $R9 "$INSTDIR$\\r$\\n"', '  FileClose $R9', 'SectionEnd',
+            ]) + '\n', encoding='utf-8-sig')
+            compiled = subprocess.run([str(release.find_makensis()), '/INPUTCHARSET', 'UTF8', str(source)],
+                                      cwd=root, capture_output=True, text=True, timeout=30)
+            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            for candidate in (f'D:/Games/{suffix}', f'D:\\Games/{suffix}',
+                              f'D:\\Games\\{suffix}', f'D:/星布谷地/Name (space)/{suffix}/'):
+                with self.subTest(candidate=candidate):
+                    (root / 'candidate.txt').write_text(candidate, encoding='utf-16-le')
+                    result = subprocess.run([str(executable)], cwd=root, timeout=30)
+                    actual = (root / 'page.txt').read_text(encoding='utf-16-le').splitlines()
+                    expected = candidate.replace('/', '\\').rstrip('\\')
+                    print(f'NSIS page input={candidate!r}, actual={actual!r}, exit={result.returncode}')
+                    self.assertEqual(result.returncode, 0)
+                    self.assertEqual(actual, ['1', expected])
+                    self.assertFalse(Path(expected).exists(), 'Probe must not install files')
+
+    @unittest.skipUnless(release.find_makensis() is not None, "NSIS makensis not installed")
     def test_real_makensis_verify_directory_accepts_nonexistent_and_rejects_unsafe(self):
         # Compile the production macros, not a Python reimplementation of their policy.
         text = (ROOT / "build/installer/maapetit.nsi").read_text(encoding="utf-8-sig")
@@ -171,7 +308,6 @@ class InstallerPackagingTests(unittest.TestCase):
             ("alternate_drive_new", f"D:\\{suffix}", True),
             ("unicode_new", f"E:\\星布谷地\\{suffix}", True),
             ("trailing_separator", f"D:\\Games\\{suffix}\\", True),
-            ("forward_separators", f"D:/Games/{suffix}", True),
             ("safe_parent", f"D:\\Games\\sub\\..\\{suffix}", True),
             ("spaces_and_parentheses", f'D:\\Games\\Name (space)\\{suffix}', True),
             ("temp_sibling", f"$TEMP-safe\\{suffix}", True),
@@ -197,11 +333,7 @@ class InstallerPackagingTests(unittest.TestCase):
         statements = []
         absent_labels = []
         for label, candidate, _accepted in cases:
-            # NSIS sanitizes '/' out of its special $INSTDIR variable on assignment.
-            # Exercise the real lexical helper first for raw forward-slash input.
             assignment = [f'  StrCpy $INSTDIR "{candidate}"']
-            if label == "forward_separators" and "DefineNormalizePath" in macros:
-                assignment = [f'  Push "{candidate}"', '  Call ${PREFIX}NormalizePath', '  Pop $INSTDIR']
             if _accepted:
                 absent_labels.append(label + '_absent')
                 assignment.extend([

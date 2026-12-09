@@ -17,6 +17,10 @@ SetCompressor /SOLID lzma
 !define MUI_FINISHPAGE_RUN "$INSTDIR\MaaPetit.exe"
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
+; The built-in page rejects A:/ before .onVerifyInstDir. Read its raw edit on
+; leave, normalize it, then retain both our policy and NSIS's disk-space check.
+!define MUI_DIRECTORYPAGE_VERIFYONLEAVE
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -180,6 +184,127 @@ FunctionEnd
 !insertmacro SafeDirectory ""
 !insertmacro SafeDirectory "un."
 
+; Accept raw input only before it reaches the special $INSTDIR variable: NSIS
+; strips '/' when that variable is expanded. Both entry points use this setter.
+!macro DefineInstallDirectoryInput
+Function SetInstallDirectory
+  Exch $0
+  Push $1
+  Push $2
+  System::Call 'shlwapi::PathGetDriveNumberW(w r0) i.r1'
+  ${If} $1 < 0
+    Goto invalid_input
+  ${EndIf}
+  StrCpy $1 $0 1 1
+  StrCmp $1 ":" 0 invalid_input
+  StrCpy $1 $0 1 2
+  ${If} $1 != "\"
+  ${AndIf} $1 != "/"
+    Goto invalid_input
+  ${EndIf}
+  Push $0
+  Call NormalizePath
+  Pop $0
+  StrCmp $0 "" invalid_input
+  StrCpy $INSTDIR $0
+  ; Do not accept a target changed by NSIS's remaining filename filtering.
+  StrCmp $INSTDIR $0 0 invalid_input
+  Call VerifyDirectory
+  Goto input_done
+invalid_input:
+  SetErrors
+input_done:
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+Function InitInstallDirectory
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  ; $CMDLINE no longer contains /D=. Windows retains the original command line.
+  System::Call 'kernel32::GetCommandLineW() p.r0'
+  System::Call 'kernel32::lstrlenW(p r0) i.r1'
+  ${If} $1 >= ${NSIS_MAX_STRLEN}
+    SetErrors
+    Goto command_done
+  ${EndIf}
+  System::Call '*$0(&w${NSIS_MAX_STRLEN}.r0)'
+  StrCpy $2 0
+  ; Skip the executable, then whole space-delimited or quoted arguments. Like
+  ; NSIS, /D= is case-sensitive, unquoted and consumes the rest (including spaces).
+skip_argument:
+  StrCpy $1 " "
+  StrCpy $3 $0 1 $2
+  ${If} $3 == '$\"'
+    StrCpy $1 '$\"'
+    IntOp $2 $2 + 1
+  ${EndIf}
+skip_character:
+  StrCpy $3 $0 1 $2
+  StrCmp $3 "" no_directory_argument
+  IntOp $2 $2 + 1
+  StrCmp $3 $1 next_argument
+  Goto skip_character
+next_argument:
+  StrCpy $3 $0 1 $2
+  StrCmp $3 "" no_directory_argument
+  ${If} $3 == " "
+    IntOp $2 $2 + 1
+    Goto next_argument
+  ${EndIf}
+  StrCpy $3 $0 3 $2
+  StrCmp $3 "/D=" directory_argument
+  Goto skip_argument
+directory_argument:
+  IntOp $2 $2 + 3
+  StrCpy $0 $0 "" $2
+  Push $0
+  Call SetInstallDirectory
+  Goto command_done
+no_directory_argument:
+  ClearErrors
+command_done:
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+!macroend
+!insertmacro DefineInstallDirectoryInput
+
+Function DirectoryLeave
+  Push $0
+  Push $1
+  ; Read the control itself, not the already filtered $INSTDIR.
+  System::Call 'user32::GetWindowTextLengthW(p $mui.DirectoryPage.Directory) i.r1'
+  ${If} $1 >= ${NSIS_MAX_STRLEN}
+    SetErrors
+  ${Else}
+    System::Call 'user32::GetWindowTextW(p $mui.DirectoryPage.Directory, w .r0, i ${NSIS_MAX_STRLEN})'
+    Push $0
+    Call SetInstallDirectory
+  ${EndIf}
+  ${IfNot} ${Errors}
+    ; WM_SETTEXT also refreshes NSIS's path/disk-space status synchronously.
+    SendMessage $mui.DirectoryPage.Directory ${WM_SETTEXT} 0 "STR:$INSTDIR"
+    GetInstDirError $1
+    ${If} $1 != 0
+      SetErrors
+    ${EndIf}
+  ${EndIf}
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONSTOP "$(InvalidPath)"
+    Pop $1
+    Pop $0
+    Abort
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
 ; NSIS 3's Unicode System plugin is 32-bit, PROCESSENTRY32W is 556 bytes.
 ; The uninstall manifest is a static file whitelist. Files added by later in-app ZIP/patch
 ; updates may remain after uninstall; this avoids deleting user files outside the manifest.
@@ -268,6 +393,12 @@ Function .onInit
   IntOp $0 $0 & 1023
   ${If} $0 == 4
     StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
+  ${EndIf}
+  Call InitInstallDirectory
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONSTOP "$(InvalidPath)" /SD IDOK
+    SetErrorLevel 1
+    Abort
   ${EndIf}
   Call CheckRunning
 FunctionEnd
