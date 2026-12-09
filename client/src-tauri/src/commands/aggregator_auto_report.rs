@@ -735,6 +735,126 @@ print(json.dumps([valid(row) for row in json.load(sys.stdin)]))
         println!("Recovery journal validation parity: {} invalid and {} valid records agreed; invalid ack left both files byte-identical", invalid_count, cases.len() - invalid_count);
     }
     #[test]
+    fn auto_report_ack_r4_raw_number_parity_before_any_write() {
+        let reservation = "00000000-0000-4000-8000-000000000001";
+        let ledger = json!({"schema_version":1,"client_token":"00000000-0000-4000-8000-000000000002",
+            "entries":{"synthetic":{"state":"pending","channel":"shop","window_key":"2026-12-09",
+                "reservation_id":reservation}},"reservations":{reservation:{"reserved_bytes":4096}}});
+        let mut cases = Vec::new();
+        // Use raw JSON: constructing a serde Value first cannot represent the
+        // rejected numbers and would erase the parser boundary under test.
+        for (number, valid) in [
+            ("1".to_owned(), true),
+            ("18446744073709551616".to_owned(), true),
+            ("-9223372036854775809".to_owned(), true),
+            (format!("1{}", "0".repeat(308)), true),
+            (format!("-1{}", "0".repeat(308)), true),
+            ("1.7976931348623157e308".to_owned(), true),
+            ("5e-324".to_owned(), true),
+            ("179769313486231560835325876058105298516207002341652166261661174625869553267292326574530099287946549246750631490335877017522087105926987962906277604735569213290190919152394180476217125334960946356387261286640198029037799514183602981511756283727771403830521483963923935633133642802139091669457927874464075218944".to_owned(), true),
+            ("-179769313486231560835325876058105298516207002341652166261661174625869553267292326574530099287946549246750631490335877017522087105926987962906277604735569213290190919152394180476217125334960946356387261286640198029037799514183602981511756283727771403830521483963923935633133642802139091669457927874464075218944".to_owned(), true),
+            (format!("1{}", "0".repeat(309)), false),
+            (format!("-1{}", "0".repeat(309)), false),
+            ("1e309".to_owned(), false),
+            ("-1e309".to_owned(), false),
+            ("179769313486231590772930519078902473361797697894230657273430081157732675805500963132708477322407536021120113879871393357658789768814416622492847430639474124377767893424865485276302219601246094119453082952085005768838150682342462881473913110540827237163350510684586298239947245938479716304835356329624224137215".to_owned(), false),
+        ] {
+            let h = Home::new();
+            h.write(&report());
+            let path = journal(&h, report());
+            let ledger_path = h.0.join("config/aggregator_publish_state.json");
+            std::fs::write(&ledger_path, serde_json::to_vec(&ledger).unwrap()).unwrap();
+            let mut row: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            row["report"]["synthetic_extension"] =
+                json!({"nested":[true,null,{"value":"__NUMBER__"}]});
+            let raw = serde_json::to_string(&row)
+                .unwrap()
+                .replace("\"__NUMBER__\"", &number);
+            std::fs::write(&path, &raw).unwrap();
+            let paths = [h.path(), path.clone(), ledger_path];
+            let before: Vec<_> = paths.iter().map(|p| std::fs::read(p).unwrap()).collect();
+            let result = ack_auto_report_disk(&h.0, "fixture-v1");
+            if valid {
+                assert!(result.unwrap().matched, "rejected {number}");
+                let after: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                let original: Value = serde_json::from_str(&raw).unwrap();
+                assert_eq!(
+                    after["report"]["synthetic_extension"],
+                    original["report"]["synthetic_extension"]
+                );
+                assert_eq!(after["report"]["consumed_by_ui_report_id"], "fixture-v1");
+                assert_eq!(before[2], std::fs::read(&paths[2]).unwrap());
+            } else {
+                assert_eq!(
+                    result.err().as_deref(),
+                    Some("Invalid automatic report recovery")
+                );
+                for (p, original) in paths.iter().zip(&before) {
+                    assert_eq!(
+                        *original,
+                        std::fs::read(p).unwrap(),
+                        "changed {p:?} for {number}"
+                    );
+                }
+            }
+            cases.push(json!({"raw":raw,"valid":valid}));
+        }
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("py").args(["-3.11", "-B", "-X", "utf8", "-c", r#"
+import json,sys,tempfile
+from pathlib import Path
+from unittest.mock import patch
+import aggregator_publisher as m
+data=json.load(sys.stdin)
+for row in data['cases']:
+ with tempfile.TemporaryDirectory(prefix='maapetit-r4-number-') as home:
+  p=m.Publisher(Path(home))
+  m.write_json(p.report_path,data['main']);m.write_json(p.state_path,data['ledger'])
+  p.recovery_path.write_bytes(row['raw'].encode('utf-8'))
+  assert p._state()['reservations'] # A valid ledger must reach actual recovery.
+  journal=json.loads(row['raw'])
+  assert journal['report']['report_id']==data['main']['report_id']
+  try:m._validate_recovery_journal(journal);accepted=True
+  except (ValueError,OverflowError):accepted=False
+  assert accepted==row['valid'], 'numeric validator parity drifted'
+  paths=(p.report_path,p.recovery_path,p.state_path)
+  before={path:path.read_bytes() for path in paths}
+  with patch.object(m,'write_json',wraps=m.write_json) as writes:
+   try:
+    with m.auto_report_lock(p.root):p._recover()
+   except m.PublishError:
+    assert not row['valid'];writes.assert_not_called()
+    assert before=={path:path.read_bytes() for path in paths}
+   else:
+    assert row['valid'] and writes.call_count==2
+    assert not p.recovery_path.exists() and p.report_path.read_bytes()==before[p.report_path]
+    state=p._state()
+    assert state['entries']['synthetic']['state']=='published' and not state['reservations']
+accepted = sum(case['valid'] for case in data['cases'])
+print(f"Raw JSON numeric parity: {accepted} accepted / {len(data['cases'])-accepted} rejected")
+"#])
+            .env("PYTHONPATH", Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agent"))
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(
+                &serde_json::to_vec(&json!({
+            "main":report(),"ledger":ledger,"cases":cases}))
+                .unwrap(),
+            )
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        println!("{}", String::from_utf8_lossy(&output.stdout));
+    }
+    #[test]
     fn auto_report_ack_old_main_preserves_new_recovery_credentials() {
         let h = Home::new();
         h.write(&report());

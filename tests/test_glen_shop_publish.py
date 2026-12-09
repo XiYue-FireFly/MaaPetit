@@ -375,6 +375,59 @@ class PublisherReviewRegressionTests(unittest.TestCase):
                     with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
                 self.assertEqual(before, {path:path.read_bytes() for path in before})
 
+    def test_f04_r4_unknown_nested_numbers_rejected_before_any_write(self):
+        from copy import deepcopy
+        main, journal = self.failed_ledger_response()
+        self.assertEqual(main['report_id'], journal['report']['report_id'])
+        self.assertTrue(self.publisher._state()['reservations'])
+        paths = (self.publisher.state_path, self.publisher.report_path, self.publisher.recovery_path)
+        initial = {path: path.read_bytes() for path in paths}
+        for location in ((), ('identity',), ('shop',), ('shop','published',0), ('vegetable_price',)):
+            for number in (10**309, -(10**309)):
+                with self.subTest(location=location, number=number):
+                    for path, raw in initial.items(): path.write_bytes(raw)
+                    altered = deepcopy(journal)
+                    target = altered['report']
+                    for key in location: target = target[key]
+                    target['synthetic_extension'] = {'nested': [True, None, {'value': number}]}
+                    self.p.write_json(self.publisher.recovery_path, altered)
+                    before = {path: path.read_bytes() for path in paths}
+                    with patch.object(self.p, 'write_json', wraps=self.p.write_json) as writes:
+                        with self.assertRaises(self.p.PublishError):
+                            with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+                        writes.assert_not_called()
+                    self.assertEqual(before, {path: path.read_bytes() for path in paths})
+
+    def test_f04_r4_finite_unknown_numbers_survive_recovery(self):
+        main, journal = self.failed_ledger_response()
+        numbers = [1, 2**64, -(2**63)-1, 10**308, -(10**308),
+                   2**1024-3*2**970, .5, 1e-308]
+        extension = {'nested': [True, None, {'values': numbers}]}
+        journal['report']['synthetic_extension'] = extension
+        main['report_id'] = 'older-synthetic'
+        self.p.write_json(self.publisher.report_path, main)
+        self.p.write_json(self.publisher.recovery_path, journal)
+        with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+        recovered = json.loads(self.publisher.report_path.read_bytes())
+        self.assertEqual(extension, recovered['synthetic_extension'])
+        self.assertEqual(journal['report']['report_id'], recovered['report_id'])
+        self.assertFalse(self.publisher.recovery_path.exists())
+        state = self.publisher._state()
+        self.assertEqual({}, state['reservations'])
+        self.assertTrue(all(e['state']=='published' for e in state['entries'].values()))
+        self.publisher.publish(self.ident, shop=self.shop(), now=self.now)
+        self.assertEqual(1, len(self.calls))
+
+    def test_f04_r4_serde_f64_rounding_overflow_is_rejected(self):
+        main, journal = self.failed_ledger_response()
+        journal['report']['synthetic_extension'] = {'value': 2**1024-1}
+        self.p.write_json(self.publisher.recovery_path, journal)
+        paths = (self.publisher.state_path, self.publisher.report_path, self.publisher.recovery_path)
+        before = {path: path.read_bytes() for path in paths}
+        with self.assertRaises(self.p.PublishError):
+            with self.p.auto_report_lock(self.publisher.root): self.publisher._recover()
+        self.assertEqual(before, {path: path.read_bytes() for path in paths})
+
     def test_f04_consumed_journal_replays_ledger_without_reviving_main(self):
         main, journal = self.failed_ledger_response()
         report_id = main['report_id']

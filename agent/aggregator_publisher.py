@@ -13,6 +13,7 @@ import errno
 import hashlib
 from http.client import HTTPException
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import re
@@ -29,6 +30,8 @@ ORIGIN = 'https://xbgd.sanha2333.cn'
 ROOT = Path(__file__).resolve().parents[1]
 REPORT_LIMIT = 512 * 1024
 RESPONSE_LIMIT = 1024 * 1024
+_U64_MAX = (1 << 64) - 1
+_I64_MIN = -(1 << 63)
 
 
 def app_data_dir():
@@ -154,6 +157,57 @@ def _validate_recovery_journal(journal):
     # serde_json rejects non-JSON numeric constants and unpaired surrogates
     # even in unknown nested fields. Reject them before the ledger is touched.
     json.dumps(journal, ensure_ascii=False, allow_nan=False).encode('utf-8')
+
+    def finite_number(value):
+        if type(value) not in (int, float):
+            return False
+        try:
+            return isfinite(value)
+        except OverflowError:
+            return False
+
+    def serde_json_integer(value):
+        # serde_json 1.0.149 first parses i64/u64, then keeps at most a u64
+        # significand and multiplies it by 10**remaining_digits as f64. Match
+        # that fallback (including its rounding overflow boundary), rather
+        # than merely asking whether Python can round the whole integer to a
+        # finite float.
+        if _I64_MIN <= value < 0 or 0 <= value <= _U64_MAX:
+            return True
+        magnitude = abs(value)
+        digits = (magnitude.bit_length() - 1) * 1233 // 4096 + 1
+        while magnitude >= 10**digits:
+            digits += 1
+        while magnitude < 10 ** (digits - 1):
+            digits -= 1
+        if digits > 20:
+            significand = magnitude // 10 ** (digits - 20)
+            if significand > _U64_MAX:
+                significand //= 10
+                exponent = digits - 19
+            else:
+                exponent = digits - 20
+        else:
+            significand, exponent = magnitude, 0
+        if exponent > 308:
+            return False
+        return isfinite(float(significand) * float(10**exponent))
+
+    # Python JSON integers have arbitrary precision; serde_json falls back to
+    # finite f64 outside i64/u64. Check every value, including retained unknown
+    # objects/arrays, without converting numbers or dropping extension fields.
+    pending = [journal]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+        elif type(value) is int and not serde_json_integer(value):
+            raise ValueError()
+        elif type(value) is float and not finite_number(value):
+            raise ValueError()
+
     def text(value, minimum=0, maximum=None):
         return (isinstance(value, str) and len(value) >= minimum
                 and (maximum is None or len(value) <= maximum))
@@ -163,12 +217,7 @@ def _validate_recovery_journal(journal):
             return True
         if kind == 'text':
             return text(value)
-        if type(value) not in (int, float):
-            return False
-        try:
-            return float('-inf') < float(value) < float('inf')
-        except OverflowError:
-            return False
+        return finite_number(value)
 
     def observation(value, published=False):
         if not isinstance(value, dict):
