@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import i18n from '@/i18n';
 import type { FishingSessionEntry, FishingStatsResponse } from '@/components/FishingReportPanel';
+import { useAccountStateStore } from '@/stores/accountStateStore';
+import { getFishRarity } from '@/utils/fishRarity';
 import { loggers } from '@/utils/logger';
 
 const log = loggers.app;
@@ -35,13 +37,15 @@ function parseTime(value?: string | null): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
-/** 挑出与 [runStartMs, runEndMs] 真正重叠的已结束场次（不做前后放宽，避免相邻运行串场）。 */
+/** 挑出与本轮重叠的已结束场次。 */
 export function collectFishingSessions(
   stats: FishingStatsResponse,
   runStartMs: number,
   runEndMs: number,
 ): FishingSessionEntry[] {
   const sessions: FishingSessionEntry[] = [];
+  // 账本只记录到秒，同秒结束的场次也可能属于本轮。
+  const runStartSecMs = Math.floor(runStartMs / 1000) * 1000;
   for (const day of Object.values(stats.stats.days ?? {})) {
     for (const session of day.sessions ?? []) {
       if (session.status === 'running') continue;
@@ -49,7 +53,7 @@ export function collectFishingSessions(
       if (started === null) continue;
       const ended =
         parseTime(session.ended_at) ?? parseTime(session.updated_at) ?? started;
-      if (started <= runEndMs && ended >= runStartMs) {
+      if (started <= runEndMs && ended >= runStartSecMs) {
         sessions.push(session);
       }
     }
@@ -84,7 +88,7 @@ export function aggregateFishingSessions(sessions: FishingSessionEntry[]): Fishi
     aggregate.timeouts += session.timeouts ?? 0;
     aggregate.durationSecs += session.duration_secs ?? 0;
     for (const [name, count] of Object.entries(session.fish ?? {})) {
-      const rarity = session.fish_rarity?.[name];
+      const rarity = getFishRarity(name, session.fish_rarity?.[name]);
       if ((rarity === 'gold' || rarity === 'purple') && count > 0) {
         const existing = rare.get(name);
         if (existing) existing.count += count;
@@ -160,10 +164,25 @@ export async function buildFishingSummary(
   runEndMs: number,
 ): Promise<string | null> {
   try {
-    const stats = await invoke<FishingStatsResponse>('get_fishing_stats', {
-      accountKey: null,
+    const first = await invoke<FishingStatsResponse>('get_fishing_stats', {
+      accountKey: useAccountStateStore.getState().data?.account_key ?? null,
     });
-    const sessions = collectFishingSessions(stats, runStartMs, runEndMs);
+    let sessions = collectFishingSessions(first, runStartMs, runEndMs);
+    if (sessions.length === 0) {
+      // 优先查最近有记录的账号，最后检查没有更新时间的旧账本。
+      const accounts = first.accounts
+        .filter(({ key }) => key !== first.selected_key)
+        .map(({ key, updated_at }) => ({
+          key,
+          updatedAt: parseTime(updated_at) ?? Number.MIN_SAFE_INTEGER,
+        }))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
+      for (const { key } of accounts) {
+        const stats = await invoke<FishingStatsResponse>('get_fishing_stats', { accountKey: key });
+        sessions = collectFishingSessions(stats, runStartMs, runEndMs);
+        if (sessions.length > 0) break;
+      }
+    }
     if (sessions.length === 0) return null;
     const aggregate = aggregateFishingSessions(sessions);
     if (aggregate.casts === 0 && aggregate.catches === 0) return null;

@@ -35,7 +35,9 @@ import agent.recognition.ui_template
 
 
 def main():
-    Tasker.set_log_dir(str(project_dir / "debug"))
+    agent_log_dir = project_dir / "debug" / "agent"
+    agent_log_dir.mkdir(parents=True, exist_ok=True)
+    Tasker.set_log_dir(str(agent_log_dir))
     if len(sys.argv) < 2:
         print("Usage: python main.py <socket_id>")
         print("socket_id is provided by AgentIdentifier.")

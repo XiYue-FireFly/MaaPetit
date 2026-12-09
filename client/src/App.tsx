@@ -64,7 +64,7 @@ async function getGlobalShortcut() {
 import { loggers } from '@/utils/logger';
 import { setBackendPort, getApiBase, apiGet } from '@/utils/backendApi';
 import { getAllLogsFromBackend, type LogEntryDto } from '@/utils/logStdout';
-import { cleanupExpiredLogs, cleanupOrphanCache } from '@/utils/logRetention';
+import { cleanupExpiredLogs, cleanupOrphanCache, trimLogBudgets } from '@/utils/logRetention';
 import { useMaaCallbackLogger, useMaaAgentLogger } from '@/utils/useMaaCallbackLogger';
 import { subscribeBackendEvent } from '@/utils/backendEvent';
 import i18n, { getInterfaceLangKey } from '@/i18n';
@@ -159,6 +159,10 @@ const LazyVersionWarningModal = lazy(async () => {
 
 function App() {
   const logRetentionDays = useAppStore((state) => state.logRetentionDays);
+  const anyInstanceRunning = useAppStore((state) => state.instances.some((instance) => instance.isRunning));
+  const explorationEnabled = useExplorationStore((state) => state.enabled);
+  const anyAutomationActive = anyInstanceRunning || explorationEnabled;
+  const wasAutomationActiveRef = useRef(false);
   useEffect(() => {
     const refresh = () => void useAccountStateStore.getState().refresh().catch(() => {});
     refresh();
@@ -170,10 +174,21 @@ function App() {
   const [loadingState, setLoadingState] = useState<LoadingState>('loading');
   useEffect(() => {
     if (loadingState !== 'success' || !isTauri()) return;
-    void cleanupExpiredLogs();
-    const timer = window.setInterval(() => { void cleanupExpiredLogs(); }, 60 * 60 * 1000);
+    const runLogMaintenance = async () => {
+      await cleanupExpiredLogs();
+      await trimLogBudgets();
+    };
+    void runLogMaintenance();
+    const timer = window.setInterval(() => { void runLogMaintenance(); }, 60 * 60 * 1000);
     return () => window.clearInterval(timer);
   }, [loadingState, logRetentionDays]);
+  useEffect(() => {
+    const wasActive = wasAutomationActiveRef.current;
+    wasAutomationActiveRef.current = anyAutomationActive;
+    if (wasActive && !anyAutomationActive && loadingState === 'success' && isTauri()) {
+      void trimLogBudgets();
+    }
+  }, [anyAutomationActive, loadingState]);
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [versionWarning, setVersionWarning] = useState<{ current: string; minimum: string } | null>(
     null,

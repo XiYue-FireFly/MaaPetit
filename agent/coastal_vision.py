@@ -127,8 +127,8 @@ ADAPTIVE_FISH_BRANCHES: tuple[str, ...] = (
 FISH_TARGET_QUALITIES = ("all", "gold_priority", "gold_only")
 RECAST_SEARCH_RADIUS_PX = 260.0
 COASTAL_FISH_MAX_Y = 665
-_CAST_TARGET_SNAP_RADIUS = 150.0
-_CAST_TARGET_HIT_RADIUS = 95.0
+_CAST_TARGET_SNAP_RADIUS = 210.0
+_CAST_TARGET_HIT_RADIUS = 135.0
 
 
 def normalize_fish_target_quality(raw: object) -> str:
@@ -3382,7 +3382,6 @@ def aim_and_cast_reticle(
     # `initial_target` is in pre-aim coordinates until re-anchored on the locked aiming camera.
     first_live_snap = True
     live_fish_synced = False
-    target_misses = 0
     last_frame = runtime.capture()
     vertical_scale = getattr(runtime, "capture_vertical_scale", 1.0)
     gain_y /= vertical_scale
@@ -3424,7 +3423,7 @@ def aim_and_cast_reticle(
                 # Only run OCR for zero-stamina toast when reticle failed to appear
                 # (keeps the active aiming loop running at ~10-12 FPS instead of ~1.8 FPS).
                 if missing_ret_streak == 2:
-                    if runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=frame) is not None:
+                    if runtime.find_text(NO_STAMINA_KEYWORDS, roi=CENTER_TOAST_ROI, frame=frame, ignore_case=True) is not None:
                         return AimResult("stamina", frame, None)
                 max_missing = 6 if strict else 3
                 if missing_ret_streak >= max_missing:
@@ -3477,15 +3476,18 @@ def aim_and_cast_reticle(
 
             # Fast real-time solid-ring lock-on BEFORE running fish shadow detection so a
             # confirmed solid ring releases immediately instead of waiting ~200 ms or drifting
-            # off target. In strict gold_only mode, still ignore incidental hits far from our
-            # locked gold target.
+            # off target. In strict gold_only mode (or when actively pursuing a gold fish),
+            # ignore incidental hits far from our locked gold target. Never gate ordinary casts
+            # by a tight radius around pre-aim coordinates: holding LMB shifts the aiming camera
+            # by ~70-190 px and the game's solid ring locks ~100-150 px around real fish.
             hit_allowed = True
             if (
                 strict
-                and (track_coastal_target or quality_policy == "gold_only")
+                and (quality_policy == "gold_only" or target_is_gold)
                 and target_x is not None
                 and target_y is not None
-                and math.hypot(ret.cx - target_x, ret.cy - target_y) > _CAST_TARGET_HIT_RADIUS
+                and math.hypot(ret.cx - target_x, ret.cy - target_y)
+                > (_CAST_TARGET_SNAP_RADIUS if first_live_snap else _CAST_TARGET_HIT_RADIUS)
             ):
                 hit_allowed = False
 
@@ -3678,26 +3680,14 @@ def aim_and_cast_reticle(
                     dt_f = now_t - last_fish_at
                     radius = _CAST_TARGET_SNAP_RADIUS if first_live_snap else _fish_tracking_radius(dt_f)
                     matched = match_fish_shadow(fishes, xy, max_distance=radius, is_gold=target_is_gold)
-                    # The ring exclusion can hide a tracked fish beneath the bobber.
-                    # Keep its last position nearby so the controller can finish the micro-sweep.
-                    under_ring = ret_exclude is not None and (
-                        ((target_x - ret.cx) / 78.0) ** 2 + ((target_y - ret.cy) / 54.0) ** 2 <= 1.0
-                    )
                     if matched is None and target_is_gold and not first_live_snap:
                         # The gold outline can flicker. Keep a close match without changing its grade.
                         matched = match_fish_shadow(all_fishes, xy, max_distance=55.0)
                     fishes = [matched] if matched is not None else []
-                    if matched is not None or (live_fish_synced and under_ring):
-                        target_misses = 0
-                    else:
-                        target_misses += 1
-                        if target_misses >= 3:
-                            cancel_reason = "target_lost"
-                            runtime.log("瞄准时失去原鱼影，取消本次抛竿。", detail=True)
-                            break
-                        prev_ret, prev_move = ret, None
-                        runtime.sleep(0.08)
-                        continue
+                    # Keep steering toward the last known target coordinates when live detection
+                    # momentarily drops (faint dusk fish, reticle occluding the fish before
+                    # first_live_snap, or surf shimmer): if the fish is still there, the reticle
+                    # will lock solid and cast; if it truly swam away, micro-probe/clamping cancels.
                 if fishes:
                     if first_live_snap:
                         # The coastal path has already matched the live detection to the
@@ -4062,8 +4052,8 @@ def aim_and_cast_reticle(
                             break
                 else:
                     land_dir = 1 if ocean_side == "left" else -1
-                    # Choose mirrored points on the inland half, clear of the tool and chat HUD.
-                    land_tx = 640 + land_dir * 240
+                    # Choose mirrored points well onto dry sand while staying clear of the tool and chat HUD.
+                    land_tx = 640 + land_dir * 340
                     r_hint = last_ret
                     for attempt in range(7):
                         land_ty = 570 if attempt < 4 else 630

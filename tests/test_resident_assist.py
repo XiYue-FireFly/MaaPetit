@@ -1328,6 +1328,136 @@ class TestAutoDialogueHighFrequencyBurst(unittest.TestCase):
                 f"expected shop option {label!r} to be protected",
             )
 
+    def test_dialogue_detector_suppresses_overworld_f_interact_prompt_during_closing_bubble(self) -> None:
+        from daily.exploration import (
+            DialogueDetector,
+            INTERACT_F_ROI,
+            PICKUP_PILL_X,
+            QUOTE_ROI,
+        )
+
+        detector = DialogueDetector()
+        if not detector.ready or detector._quote_template is None or detector._interact_f_template is None:
+            self.skipTest("dialogue or interact_f templates missing")
+
+        # Build a fading farewell bubble at the bottom with quote watermark + ink text,
+        # while the overworld `[F] 伊佐奇` interact prompt has already reappeared on the right.
+        for v_scale in (1.0, 0.9):
+            frame = np.full((720, 1280, 3), (75, 110, 95), dtype=np.uint8)
+            frame[520:695, 340:950] = (212, 234, 236)
+            frame[570:595, 420:760] = (55, 65, 80)
+            quote_tpl, _, _ = detector._templates_for_scale(v_scale)
+            assert quote_tpl is not None
+            _, q_bgr, q_alpha = quote_tpl
+            from game_view import scale_bottom_anchored_roi
+
+            qx, qy, _, _ = scale_bottom_anchored_roi(QUOTE_ROI, v_scale, pad_y=4)
+            qh, qw = q_bgr.shape[:2]
+            alpha = q_alpha[:, :, None].astype(np.float32) / 255.0
+            dst = frame[qy + 4 : qy + 4 + qh, qx : qx + qw].astype(np.float32)
+            frame[qy + 4 : qy + 4 + qh, qx : qx + qw] = np.clip(
+                q_bgr.astype(np.float32) * alpha + dst * (1.0 - alpha), 0, 255
+            ).astype(np.uint8)
+
+            # Draw the charcoal `[F] 伊佐奇` interact pill inside CHOICE_ROI.
+            frame[418:456, PICKUP_PILL_X : PICKUP_PILL_X + 185] = (42, 46, 53)
+            frame[428:446, PICKUP_PILL_X + 26 : PICKUP_PILL_X + 96] = (235, 235, 235)
+
+            # Without the `[F]` badge, the pill is detected as a normal dialogue choice.
+            hit_no_f = detector.detect(frame, include_waiting=True, vertical_scale=v_scale)
+            self.assertIsNotNone(hit_no_f)
+            assert hit_no_f is not None
+            self.assertEqual(hit_no_f.kind, "choice")
+
+            # Paste the scaled `[F]` keycap badge inside INTERACT_F_ROI: must suppress BOTH
+            # fake choice clicking AND fake typing/teardrop F presses!
+            f_tpl = detector._interact_f_for_scale(v_scale)
+            assert f_tpl is not None
+            fh, fw = f_tpl.shape[:2]
+            fx = INTERACT_F_ROI[0] + 12
+            fy = 430
+            frame[fy : fy + fh, fx : fx + fw] = f_tpl
+            self.assertIsNone(
+                detector.detect(frame, include_waiting=True, vertical_scale=v_scale),
+                f"expected overworld [F] prompt to suppress dialogue detection at v_scale={v_scale}",
+            )
+
+    def test_choice_menu_waits_for_slide_in_animation_to_settle_before_ocr_or_click(self) -> None:
+        from daily.exploration import DialogueHit
+
+        frame = _make_dialogue_text_frame(0)
+        ocr_calls: list[float] = []
+
+        # Simulate a 2-option neighbor menu sliding in from the right:
+        # [0.00, 0.04): only bottom pill visible mid-slide at x=917 (OCR would read a partial/non-blocked item)
+        # [0.04, 0.09): 2 pills still sliding left at x=900
+        # [0.09, 0.45]: 2 pills settled at x=882 (both options readable -> blocked by blacklist!)
+        pill_partial = ((917, 449, 100, 42),)
+        pills_sliding = ((900, 398, 130, 42), (900, 449, 100, 42))
+        pills_settled = ((882, 398, 130, 42), (882, 449, 100, 42))
+
+        def _timeline(t: float):
+            if t < 0.04:
+                return frame, DialogueHit("choice", "choice_1", 1.0, 1.0, box=pill_partial[0], choice_count=1, choice_boxes=pill_partial)
+            if t < 0.09:
+                return frame, DialogueHit("choice", "choice_2", 1.0, 1.0, box=pills_sliding[0], choice_count=2, choice_boxes=pills_sliding)
+            return frame, DialogueHit("choice", "choice_2", 1.0, 1.0, box=pills_settled[0], choice_count=2, choice_boxes=pills_settled)
+
+        def _ocr(t: float) -> list[str]:
+            ocr_calls.append(round(t, 3))
+            if t < 0.09:
+                return ["某未命中项"]
+            return ["我有事找你。", "下次聊。"]
+
+        res = self._run_dialogue_timeline(
+            timeline_fn=_timeline,
+            stop_at=0.40,
+            ocr_texts_by_t=_ocr,
+        )
+        self.assertEqual(res["choice_clicks"], [], "must never click while choice menu is sliding in")
+        self.assertTrue(ocr_calls, "should OCR once menu settles")
+        self.assertGreaterEqual(min(ocr_calls), 0.14, f"OCR ran too early before slide-in settled: {ocr_calls}")
+
+    def test_unpacked_neighbor_and_functional_dialogue_blacklist_coverage(self) -> None:
+        from daily.exploration import DEFAULT_DIALOGUE_CHOICE_BLACKLIST, match_dialogue_choice_blacklist
+
+        # Every neighbor/functional menu variant observed in Issue #139 and unpacked game tables must be blocked.
+        protected_menus = (
+            ["我有事找你。", "下次聊。"],
+            ["有点事找你。", "回见。"],
+            ["找你有点事。", "晚点再聊。"],
+            ["和你聊聊。", "想送你礼物！", "一起聚餐吧！", "现在没事了……"],
+            ["聊点什么吗？", "这礼物，请收下！", "起聚餐吧!", "我想好再找你……"],
+            ["我们聊天吧？", "有礼物送你！", "送你礼物！", "还是下次再说吧……"],
+            ["查看指南", "开始游戏"],
+            ["请原地等我一下。", "走吧！跟紧我。", "先在这里自由活动吧！", "我还有事，先玩到这？"],
+            ["占卜一下！", "想要兑换玩偶！", "斗虫对战，开始！", "今日猜个石", "切磋一下咏春吧。"],
+            ["我要捐赠生物！", "我随便逛逛……"],
+            ["出发，去星海旅行！", "去星空街市，逛街！", "拜访好友的星球。"],
+            ["今日菜市", "我想买点", "我要卖闲置", "高价收购家具？"],
+            ["确认搬迁计划", "让我再想想"],
+            ["便宜一点吧。", "抱歉，还是算了。"],
+        )
+        for menu in protected_menus:
+            self.assertIsNotNone(
+                match_dialogue_choice_blacklist(menu, DEFAULT_DIALOGUE_CHOICE_BLACKLIST),
+                f"expected protected menu to be blocked: {menu}",
+            )
+
+        # Ordinary story dialogue choices must remain unaffected.
+        safe_story_menus = (
+            ["好的"],
+            ["找到问题根源，解决它。", "会钓到的，赐予你运气。"],
+            ["很健康！", "很疲惫。"],
+            ["需要帮忙么？", "我可以帮你！"],
+            ["这是温泉药浴水。"],
+        )
+        for menu in safe_story_menus:
+            self.assertIsNone(
+                match_dialogue_choice_blacklist(menu, DEFAULT_DIALOGUE_CHOICE_BLACKLIST),
+                f"normal story choice should not be blocked: {menu}",
+            )
+
 
 class TestHudFootprintsAutoClaim(unittest.TestCase):
     @classmethod

@@ -110,26 +110,28 @@ export function sanitizeCuisineCustom(data: CuisineCustomData | null | undefined
   if (
     !data ||
     typeof data !== 'object' ||
+    Array.isArray(data) ||
     data.version !== 1 ||
     !data.dishes ||
-    typeof data.dishes !== 'object'
+    typeof data.dishes !== 'object' ||
+    Array.isArray(data.dishes)
   ) {
     return createEmptyCuisineCustom();
   }
   const dishes: RecipeSlotSelections = {};
   for (const [recipeId, slots] of Object.entries(data.dishes)) {
     const recipe = RECIPE_BY_ID.get(recipeId);
-    if (!recipe || recipe.ingredients.length === 0 || !slots || typeof slots !== 'object') continue;
+    if (!recipe || recipe.ingredients.length === 0 || !slots ||
+        typeof slots !== 'object' || Array.isArray(slots)) continue;
     const kept: SlotSelections = {};
     for (const [slotKey, materialId] of Object.entries(slots)) {
+      if (!/^(0|[1-9]\d*)$/.test(slotKey)) continue;
       const slotIndex = Number(slotKey);
-      if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= recipe.ingredients.length) {
-        continue;
-      }
+      if (slotIndex >= recipe.ingredients.length) continue;
       if (typeof materialId !== 'number' || !Number.isInteger(materialId)) continue;
       const candidates = slotCandidateIds(recipeId, slotIndex);
       if (!candidates || !candidates.has(materialId)) continue;
-      kept[String(slotIndex)] = materialId;
+      kept[slotKey] = materialId;
     }
     if (Object.keys(kept).length > 0) dishes[recipeId] = kept;
   }
@@ -176,6 +178,7 @@ async function writeCuisineCustom(data: CuisineCustomData): Promise<void> {
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSave: CuisineCustomData | null = null;
+let activeSave: Promise<void> | null = null;
 // 初始读盘完成前禁止写盘：避免空状态把用户已有配置覆盖掉
 let saveReady = false;
 let saveHooksRegistered = false;
@@ -193,37 +196,42 @@ export function markCuisineCustomSaveReady(): void {
 export function scheduleSaveCuisineCustom(data: CuisineCustomData): void {
   if (!saveReady) return;
   pendingSave = data;
+  // 写入完成后会直接接着保存最新改动。
+  if (activeSave) return;
   if (saveTimer !== null) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    saveTimer = null;
-    const snapshot = pendingSave;
-    pendingSave = null;
-    if (!snapshot) return;
-    writeCuisineCustom(snapshot).catch((err) => {
-      log.warn('保存料理自定义配置失败:', err);
-    });
+    void flushCuisineCustomSave();
   }, SAVE_DEBOUNCE_MS);
 }
 
-/** 立刻写盘：防抖窗口内关窗 / 页面隐藏时调用，避免改动丢失 */
-export async function flushCuisineCustomSave(): Promise<void> {
+async function writePendingCuisineCustom(): Promise<void> {
+  while (pendingSave) {
+    const snapshot = pendingSave;
+    pendingSave = null;
+    try {
+      await writeCuisineCustom(snapshot);
+    } catch (err) {
+      log.warn('保存料理自定义配置失败:', err);
+    }
+  }
+  activeSave = null;
+}
+
+/** 立即开始保存，并等待队列中的改动写完。 */
+export function flushCuisineCustomSave(): Promise<void> {
   if (saveTimer !== null) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  const snapshot = pendingSave;
-  pendingSave = null;
-  if (!snapshot) return;
-  try {
-    await writeCuisineCustom(snapshot);
-  } catch (err) {
-    log.warn('保存料理自定义配置失败:', err);
+  if (!activeSave && pendingSave) {
+    activeSave = writePendingCuisineCustom();
   }
+  return activeSave ?? Promise.resolve();
 }
 
 /**
  * 注册离场 flush（只注册一次）：
- * visibilitychange/pagehide 覆盖正常关窗、切后台与页面卸载。
+ * 正常关窗、切后台与页面卸载时尽早开始写盘。
  * Tauri 进程被强杀时异步写盘仍可能来不及完成，这是 plugin-fs 的固有限制。
  */
 function registerCuisineCustomSaveHooks(): void {
@@ -236,4 +244,5 @@ function registerCuisineCustomSaveHooks(): void {
     if (document.visibilityState === 'hidden') flush();
   });
   window.addEventListener('pagehide', flush);
+  window.addEventListener('beforeunload', flush);
 }

@@ -68,49 +68,139 @@ PICKUP_LABEL_HARVEST = "采摘"
 PICKUP_LABEL_SNOWBALL = "拾取雪球"
 DEFAULT_PICKUP_EXACT_LABELS: tuple[str, ...] = (PICKUP_LABEL_PICK,)
 DEFAULT_DIALOGUE_CHOICE_BLACKLIST: tuple[str, ...] = (
-    # 友邻（邻居）日常互动菜单
+    # 友邻（邻居）一级入口与日常互动菜单（覆盖解包全部随机句式变体）
+    "有事找你",
+    "有点事找你",
+    "找你有点事",
     "聊一聊",
     "闲聊",
     "聊天",
+    "和你聊聊",
+    "陪我聊聊",
+    "找你聊聊",
+    "聊点什么",
     "送礼",
     "赠礼",
     "送礼物",
     "送份礼物",
     "赠送礼物",
+    "送你礼物",
+    "礼物送你",
+    "礼物请收下",
+    "聚餐",
+    "一起去玩",
+    "陪我逛一逛",
+    "玩游戏吧",
+    "玩小游戏",
+    "查看指南",
+    "开始游戏",
     "友邻服饰",
+    "友邻衣橱",
+    "推荐穿搭",
+    "推荐新衣服",
+    "推荐你一套新衣服",
     "换装",
     "搬家",
+    "搬迁计划",
+    "确认搬迁",
     "定居",
     "邀请入住",
     "一起散步",
     "邀你同行",
     "合影",
-    # 功能 NPC / 商店 / 传送菜单
+    # 友邻邀约控制与专属交互
+    "原地等我",
+    "跟紧我",
+    "自由活动",
+    "先玩到这",
+    "下次再一起玩",
+    "下次一起玩",
+    "退出邀约",
+    "进入邀约",
+    "占卜一下",
+    "兑换玩偶",
+    "换个玩偶",
+    "探险整备",
+    "探险计划",
+    "出去探险",
+    "这次的探险",
+    "斗虫",
+    "听你唱歌",
+    "海边唱歌",
+    "交通问答",
+    "猜个石",
+    "猜猜石",
+    "过两招",
+    "切磋",
+    "咏春",
+    "买帽子",
+    "继续除草",
+    "先不除草",
+    "暂停种植",
+    "继续种植",
+    "今天我生日",
+    "今天你生日",
+    "星订单",
+    "牵星日的拥抱",
+    "去看流星雨",
+    # 友邻议价与买卖确认
+    "再便宜",
+    "便宜点",
+    "便宜一点",
+    "便宜一些",
+    "谈钱吧",
+    "不想参加竞价",
+    # 功能 NPC / 商店 / 万象馆 / 航行传送菜单
     "星海旅行",
     "星海航行",
     "去星海",
     "去星空街市",
     "星空街市",
     "返回星球",
+    "拜访好友",
+    "送我回家",
+    "晚点再出发",
     "逛街",
     "商店",
     "购买",
     "买点什么",
+    "我想买点",
     "买东西",
     "出售",
     "卖东西",
+    "卖闲置",
+    "高价收购",
     "菜价",
+    "今日菜市",
+    "碎钱铺",
+    "捐赠",
+    "时光手簿",
+    "生态建议",
+    "万象礼券",
+    "缔结挚友",
     "开石",
     "扩建",
     "改造",
     "兑换",
-    # 友邻与功能菜单常见收尾项
+    # 友邻与功能菜单常见退回/收尾/二次确认项
     "没什么事",
+    "没事了",
+    "现在没事了",
+    "暂时没事",
     "有其他的事",
+    "还有其他事",
     "下次再说",
     "下次再来",
+    "下次聊",
+    "晚点再聊",
+    "我想好再找你",
     "先不了",
+    "先不玩",
     "再见",
+    "回见",
+    "我随便逛逛",
+    "我再想想",
+    "让我再想想",
     # 进食确认对话，避免自动对话误点继续食用浪费食物
     "继续食用",
     "确定食用",
@@ -468,6 +558,8 @@ class DialogueDetector:
         self._quote_template: tuple[str, np.ndarray, np.ndarray] | None = None
         self._arrow_templates: list[tuple[str, np.ndarray, np.ndarray]] = []
         self._dots_templates: list[tuple[str, np.ndarray, np.ndarray]] = []
+        self._interact_f_template: np.ndarray | None = None
+        self._scaled_interact_f: dict[float, np.ndarray] = {}
         self._scaled_templates: dict[
             float,
             tuple[
@@ -502,6 +594,11 @@ class DialogueDetector:
         item = self._load_one("continue_dots.png")
         if item is not None:
             self._dots_templates.append(item)
+        f_path = self._image_root.parent / "exploration" / "interact_f.png"
+        if f_path.is_file():
+            raw = cv2.imdecode(np.fromfile(str(f_path), dtype=np.uint8), cv2.IMREAD_COLOR)
+            if raw is not None and raw.ndim == 3:
+                self._interact_f_template = np.ascontiguousarray(raw)
 
     def _resolve_vertical_scale(self, vertical_scale: float | None) -> float:
         if vertical_scale is None:
@@ -732,6 +829,47 @@ class DialogueDetector:
                 return True
         return False
 
+    def _interact_f_for_scale(self, vertical_scale: float) -> np.ndarray | None:
+        tpl = getattr(self, "_interact_f_template", None)
+        if tpl is None:
+            return None
+        if abs(vertical_scale - 1.0) < 1e-6:
+            return tpl
+        cache = getattr(self, "_scaled_interact_f", None)
+        if cache is None:
+            cache = {}
+            self._scaled_interact_f = cache
+        cached = cache.get(vertical_scale)
+        if cached is not None:
+            return cached
+        th, tw = tpl.shape[:2]
+        sh = max(2, int(round(th * vertical_scale)))
+        if sh == th:
+            return tpl
+        interp = cv2.INTER_AREA if sh < th else cv2.INTER_LINEAR
+        scaled = np.ascontiguousarray(cv2.resize(tpl, (tw, sh), interpolation=interp))
+        if len(cache) >= 8:
+            cache.clear()
+        cache[vertical_scale] = scaled
+        return scaled
+
+    def _has_interact_f_prompt(self, frame: np.ndarray, *, vertical_scale: float = 1.0) -> bool:
+        """Return True when the overworld `[F]` interact prompt is already visible on screen.
+
+        During the closing transition of a neighbor dialogue, the farewell bubble can linger
+        for a few frames after overworld `[F] <NeighborName>` reappears inside `CHOICE_ROI`.
+        Because world interact prompts never coexist with an active dialogue, suppressing
+        detection prevents clicking `[F] <NeighborName>` as a fake choice pill or pressing `F`
+        on the fading bubble and immediately re-entering the conversation.
+        """
+        tpl = self._interact_f_for_scale(vertical_scale)
+        if tpl is None:
+            return False
+        fx, fy, fw, fh = INTERACT_F_ROI
+        crop = frame[fy : fy + fh, fx : fx + fw]
+        sq, cc, _, _ = PickupDetector._match_bgr(crop, tpl)
+        return cc >= INTERACT_F_CC_THRESHOLD and sq >= INTERACT_F_SQ_THRESHOLD
+
     def detect(
         self,
         frame: np.ndarray | None,
@@ -746,6 +884,8 @@ class DialogueDetector:
             return None
         quote_scores = self._match_bubble_quote(frame, vertical_scale=v_scale)
         if self._quote_template is not None and quote_scores is None:
+            return None
+        if self._has_interact_f_prompt(frame, vertical_scale=v_scale):
             return None
         # Return choice pills first so Exploration can click or pause per user setting.
         pills = self._find_choice_pills(frame, vertical_scale=v_scale)
@@ -929,6 +1069,26 @@ class Exploration(Runtime):
         crop = frame[ry : ry + rh, rx : rx + rw]
         gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
         return cv2.resize(gray, (48, 32), interpolation=cv2.INTER_AREA).astype(np.int16)
+
+    @staticmethod
+    def _choice_boxes_settled(
+        prev_boxes: object,
+        curr_boxes: tuple[tuple[int, int, int, int], ...],
+        *,
+        tol: int = 4,
+    ) -> bool:
+        """Return True when consecutive polls observe the same pill count and stable geometry."""
+        if not isinstance(prev_boxes, tuple) or not prev_boxes or len(prev_boxes) != len(curr_boxes):
+            return False
+        for a, b in zip(prev_boxes, curr_boxes):
+            if (
+                abs(a[0] - b[0]) > tol
+                or abs(a[1] - b[1]) > tol
+                or abs(a[2] - b[2]) > tol
+                or abs(a[3] - b[3]) > tol
+            ):
+                return False
+        return True
 
     def _should_skip_choice_menu(
         self,
@@ -1535,6 +1695,7 @@ class Exploration(Runtime):
             "matched": None,
             "empty_streak": 0,
             "logged_kw": None,
+            "settle_boxes": None,
         }
 
         def _reset_choice_cache() -> None:
@@ -1542,6 +1703,7 @@ class Exploration(Runtime):
             choice_cache["matched"] = None
             choice_cache["empty_streak"] = 0
             choice_cache["logged_kw"] = None
+            choice_cache["settle_boxes"] = None
 
         def _loop() -> bool:
             nonlocal advances, choice_blocks, pickups, reels, eats, jumps, catches, bugs, rhythm_runs, cooking_clicks
@@ -1760,37 +1922,49 @@ class Exploration(Runtime):
                                 )
                                 if should_pick and hit.box is not None:
                                     if not is_same_choice:
-                                        blocked, matched_kw = self._should_skip_choice_menu(
-                                            frame, hit, choice_blacklist, choice_cache
-                                        )
-                                        if blocked:
-                                            if (
-                                                matched_kw is None
-                                                and int(choice_cache.get("empty_streak", 0)) > 0
-                                            ):
-                                                dialogue_burst_active = True
-                                            else:
-                                                dialogue_burst_active = False
-                                                if matched_kw and choice_cache.get("logged_kw") != matched_kw:
-                                                    choice_cache["logged_kw"] = matched_kw
-                                                    choice_blocks += 1
-                                                    self.log(
-                                                        f"检测到友邻/受保护对话选项（命中「{matched_kw}」），已暂停自动选择等待手动操作。",
-                                                        detail=True,
-                                                    )
+                                        if not self._choice_boxes_settled(choice_cache.get("settle_boxes"), boxes):
+                                            # Choice capsules slide in from the right and stagger vertically;
+                                            # wait until two consecutive polls show stable pill count & bounds
+                                            # before running blacklist OCR or clicking.
+                                            choice_cache["settle_boxes"] = boxes
+                                            choice_cache["sig"] = None
+                                            choice_cache["matched"] = None
+                                            choice_cache["empty_streak"] = 0
+                                            dialogue_burst_active = True
                                         else:
-                                            acted = self._click_choice(adapter, hit.box, is_fg)
-                                            if acted:
-                                                action_ts = wall_time.monotonic()
-                                                last_choice_sig = curr_choice_sig
-                                                last_choice_at = action_ts
-                                                last_teardrop_sig = self._bubble_text_sig(frame, self.capture_vertical_scale)
-                                                last_teardrop_at = action_ts
-                                                schedule.cooldowns["dialogue"] = self.CHOICE_COOLDOWN
+                                            blocked, matched_kw = self._should_skip_choice_menu(
+                                                frame, hit, choice_blacklist, choice_cache
+                                            )
+                                            if blocked:
+                                                if (
+                                                    matched_kw is None
+                                                    and int(choice_cache.get("empty_streak", 0)) > 0
+                                                ):
+                                                    dialogue_burst_active = True
+                                                else:
+                                                    dialogue_burst_active = False
+                                                    if matched_kw and choice_cache.get("logged_kw") != matched_kw:
+                                                        choice_cache["logged_kw"] = matched_kw
+                                                        choice_blocks += 1
+                                                        self.log(
+                                                            f"检测到友邻/受保护对话选项（命中「{matched_kw}」），已暂停自动选择等待手动操作。",
+                                                            detail=True,
+                                                        )
                                             else:
-                                                last_teardrop_sig = None
-                                                last_teardrop_at = 0.0
+                                                acted = self._click_choice(adapter, hit.box, is_fg)
+                                                if acted:
+                                                    action_ts = wall_time.monotonic()
+                                                    last_choice_sig = curr_choice_sig
+                                                    last_choice_at = action_ts
+                                                    last_teardrop_sig = self._bubble_text_sig(frame, self.capture_vertical_scale)
+                                                    last_teardrop_at = action_ts
+                                                    choice_cache["settle_boxes"] = None
+                                                    schedule.cooldowns["dialogue"] = self.CHOICE_COOLDOWN
+                                                else:
+                                                    last_teardrop_sig = None
+                                                    last_teardrop_at = 0.0
                                 else:
+                                    choice_cache["settle_boxes"] = None
                                     dialogue_burst_active = False
                                     last_teardrop_sig = None
                                     last_teardrop_at = 0.0

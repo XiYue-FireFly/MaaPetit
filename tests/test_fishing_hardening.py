@@ -371,11 +371,42 @@ class TestAimMicroProbeAndCancelPull(unittest.TestCase):
         self.assertEqual(result.drop_xy, (278, 590))
         self.assertLess(move.call_args_list[-1].args[1], 0)
 
-    def test_coastal_aim_lost_target_will_not_release_on_distant_solid_ring(self) -> None:
-        original = FishShadow(194, 424, 1200, 92.0, (168, 407, 52, 34), 446, source="ai_fish")
-        other = FishShadow(640, 329, 1200, 91.0, (614, 311, 52, 38), 91, source="ai_fish")
-        solid = CastReticle("hit", 640, 330, 0.96, 0.96, 0, 120)
-        rets = iter([solid] * 4 + [CastReticle("red", 880, 580, 0.95, 0.72, 0, 110)])
+    def test_coastal_aim_casts_immediately_on_shifted_solid_ring_even_when_fish_occluded(self) -> None:
+        # Regression for Issue #136: holding LMB pans/zooms the aiming camera by ~160 px
+        # and the bright white solid reticle hides a faint sunset/dusk fish shadow.
+        # In ordinary (`all`) mode, a confirmed solid ring must cast immediately instead
+        # of being rejected against stale pre-aim coordinates and aborted as `target_lost`.
+        pre_aim = FishShadow(441, 198, 1543, 35.0, (418, 168, 46, 61), 298, source="ai_fish")
+        solid_on_shifted = CastReticle("hit", 575, 286, 0.92, 0.75, 2, 181)
+        with (
+            patch("navigation.controller.relative_camera", return_value=True) as move,
+            patch.object(fv_mod, "set_left_hold", return_value=True),
+        ):
+            result = cv_mod.aim_and_cast_reticle(
+                _make_stub_runtime(),
+                SimpleNamespace(release=lambda: None, check=lambda: None),
+                SimpleNamespace(detect_cast_reticle=lambda _f: solid_on_shifted),
+                SimpleNamespace(tool_tab_ready=False),
+                mode="strict",
+                initial_target=pre_aim,
+                ocean_side="left",
+                fish_detector=lambda _f: [],
+            )
+        self.assertEqual(result.status, "hit_cast")
+        self.assertEqual(result.drop_xy, (575, 286))
+        self.assertEqual(move.call_count, 0)
+
+    def test_coastal_aim_keeps_steering_when_faint_dusk_fish_temporarily_undetected(self) -> None:
+        # When a faint dusk fish temporarily drops below detector confidence during aiming,
+        # the reticle must keep steering toward the last known target coordinates rather than
+        # freezing in place and aborting as `target_lost`.
+        pre_aim = FishShadow(441, 198, 1543, 35.0, (418, 168, 46, 61), 298, source="ai_fish")
+        rets = iter([
+            CastReticle("miss", 620, 310, 0.9, 0.4, 8, 50),
+            CastReticle("miss", 520, 250, 0.9, 0.4, 8, 50),
+            CastReticle("miss", 470, 220, 0.9, 0.4, 8, 50),
+            CastReticle("hit", 450, 205, 0.94, 0.92, 2, 160),
+        ])
         with (
             patch("navigation.controller.relative_camera", return_value=True) as move,
             patch.object(fv_mod, "set_left_hold", return_value=True),
@@ -385,13 +416,37 @@ class TestAimMicroProbeAndCancelPull(unittest.TestCase):
                 SimpleNamespace(release=lambda: None, check=lambda: None),
                 SimpleNamespace(detect_cast_reticle=lambda _f: next(rets, None)),
                 SimpleNamespace(tool_tab_ready=False),
-                mode="strict", initial_target=original, ocean_side="left",
+                mode="strict",
+                initial_target=pre_aim,
+                ocean_side="left",
+                fish_detector=lambda _f: [],
+            )
+        self.assertEqual(result.status, "hit_cast")
+        self.assertEqual(result.drop_xy, (450, 205))
+        self.assertGreaterEqual(move.call_count, 3)
+
+    def test_coastal_aim_gold_only_refuses_distant_solid_ring_on_ordinary_fish(self) -> None:
+        original = FishShadow(194, 424, 1200, 92.0, (168, 407, 52, 34), 446, is_gold=True, source="ai_gold")
+        other = FishShadow(640, 329, 1200, 91.0, (614, 311, 52, 38), 91, is_gold=False, source="ai_fish")
+        solid = CastReticle("hit", 640, 330, 0.96, 0.96, 0, 120)
+        rets = iter([solid] * 4 + [CastReticle("red", 980, 580, 0.95, 0.72, 0, 110)])
+        with (
+            patch("navigation.controller.relative_camera", return_value=True),
+            patch.object(fv_mod, "set_left_hold", return_value=True),
+        ):
+            result = cv_mod.aim_and_cast_reticle(
+                _make_stub_runtime(),
+                SimpleNamespace(release=lambda: None, check=lambda: None),
+                SimpleNamespace(detect_cast_reticle=lambda _f: next(rets, None)),
+                SimpleNamespace(tool_tab_ready=False),
+                mode="strict",
+                initial_target=original,
+                ocean_side="left",
+                target_quality="gold_only",
                 fish_detector=lambda _f: [other],
             )
         self.assertEqual(result.status, "cancelled")
-        self.assertEqual(result.cancel_reason, "target_lost")
-        self.assertEqual(result.red_xy, (880, 580))
-        self.assertTrue(all(call.args[1] >= 0 for call in move.call_args_list))
+        self.assertEqual(result.red_xy, (980, 580))
 
     def test_accept_cancel_pull_hit_policies(self) -> None:
         fish = FishShadow(400.0, 300.0, area_px=200, peak_contrast=35.0, box=(385, 290, 30, 20), dist_to_player=220.0, is_gold=False, source="night_rim")
@@ -1129,11 +1184,11 @@ class TestManualStopSummary(unittest.TestCase):
         action._pitch_to_top_down = _pitch
         action._verify_fish_multi_angle = lambda *_a, **_kw: (fish, 0)
         action._finish_cast_and_reel = _finish
-        # Note: `_run_until_stopped` stubs `is_tool_visible` -> True, proving `detect_friend_summary_popup`
+        # Note: `_run_until_stopped` stubs `is_tool_visible` -> True, proving the social popup check
         # still intercepts and clears the modal even if backdrop-blurred Tab passes template threshold.
         self._run_until_stopped(
             cf_mod, action, {},
-            detect_friend_summary_popup=lambda _f: (1062, 123) if popup_state["active"] else None,
+            has_fishing_social_popup=lambda _f: popup_state["active"],
             dismiss_fishing_blocking_popup=_dismiss,
             segment_open_ocean=lambda *_a, **_kw: no_sea,
             segment_coastal_scene=lambda *_a, **_kw: (no_sea, no_sea),

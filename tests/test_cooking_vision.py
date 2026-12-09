@@ -120,6 +120,14 @@ class TestCookingVision(unittest.TestCase):
             np.fromfile(str(cls.tpl_dir / "cook_start_btn.png"), dtype=np.uint8),
             cv2.IMREAD_COLOR,
         )
+        cls.start_btn_hq_bgr = cv2.imdecode(
+            np.fromfile(str(cls.tpl_dir / "cook_start_btn_hq.png"), dtype=np.uint8),
+            cv2.IMREAD_COLOR,
+        )
+        cls.insufficient_btn_bgr = cv2.imdecode(
+            np.fromfile(str(cls.tpl_dir / "cook_insufficient_btn.png"), dtype=np.uint8),
+            cv2.IMREAD_COLOR,
+        )
         cls.explore_btn_bgr = cv2.imdecode(
             np.fromfile(str(cls.tpl_dir / "cook_explore_btn.png"), dtype=np.uint8),
             cv2.IMREAD_COLOR,
@@ -226,10 +234,16 @@ class TestCookingVision(unittest.TestCase):
         *,
         enabled: bool = True,
         y_positions: list[int] | None = None,
+        button_variant: str = "normal",
     ) -> np.ndarray:
         frame = np.full((720, 1280, 3), (120, 130, 140), dtype=np.uint8)
-        btn = self.start_btn_bgr.copy()
-        if not enabled:
+        if button_variant == "hq":
+            btn = self.start_btn_hq_bgr.copy()
+        elif button_variant == "insufficient":
+            btn = self.insufficient_btn_bgr.copy()
+        else:
+            btn = self.start_btn_bgr.copy()
+        if not enabled and button_variant != "insufficient":
             gray = cv2.cvtColor(btn, cv2.COLOR_BGR2GRAY)
             btn = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         bh, bw = btn.shape[:2]
@@ -268,6 +282,23 @@ class TestCookingVision(unittest.TestCase):
         self.assertIsNotNone(hit_dis)
         assert hit_dis is not None
         self.assertFalse(hit_dis.enabled)
+
+        # HQ-tinted pale-yellow + orange-text `开始烹饪` button (shown when purple/gold slots are loaded).
+        purple_bgr = tuple(int(c) for c in SLOT_SWATCH_PURPLE_BGR)
+        hq_active = self._make_main_screen([purple_bgr, purple_bgr], enabled=True, button_variant="hq")
+        hit_hq = self.vision.detect_cook_button(hq_active)
+        self.assertIsNotNone(hit_hq)
+        assert hit_hq is not None
+        self.assertTrue(hit_hq.enabled)
+        self.assertGreaterEqual(hit_hq.score, 0.95)
+
+        # Dark-grey `食材不足` button must be recognized as disabled (never clickable).
+        ins_frame = self._make_main_screen([], enabled=False, button_variant="insufficient")
+        hit_ins = self.vision.detect_cook_button(ins_frame)
+        self.assertIsNotNone(hit_ins)
+        assert hit_ins is not None
+        self.assertFalse(hit_ins.enabled)
+        self.assertGreaterEqual(hit_ins.score, 0.95)
 
     def test_slot_rarity_inspection_fail_closed_for_2_and_3_slots(self) -> None:
         normal_bgr = tuple(int(c) for c in SLOT_SWATCH_NORMAL_BGR)
@@ -511,6 +542,41 @@ class TestCookingVision(unittest.TestCase):
         self.assertEqual(res_stuck.hq_cancels, 1)
         # Last click must be the left Cancel button.
         self.assertTrue(510 <= rt_stuck.clicks[-1][0] <= 550)
+
+    def test_auto_cook_loop_starts_on_hq_tinted_button_and_stops_immediately_on_insufficient_btn(self) -> None:
+        purple_bgr = tuple(int(c) for c in SLOT_SWATCH_PURPLE_BGR)
+        f_hq_purple = self._make_main_screen([purple_bgr, purple_bgr], button_variant="hq")
+        f_insufficient = self._make_main_screen([], enabled=False, button_variant="insufficient")
+        f_skip = self._make_skip_screen()
+        f_reward = self._make_reward_screen()
+
+        # Native-purple recipe (no HQ modal) with HQ-tinted Start button -> cooks 1 round -> returns to `食材不足` ->
+        # counts the completed round and stops immediately as `ingredients_exhausted` without waiting for round timeout.
+        rt = _FakeAutoCookRuntime([f_hq_purple, f_hq_purple, f_hq_purple, f_skip, f_reward, f_insufficient, f_insufficient])
+        res = run_auto_cook_loop(
+            rt,
+            self.vision,
+            max_quality="purple",
+            settle_sec=0.0,
+            double_check_sec=0.0,
+            poll_sec=0.0,
+            hq_confirm_retry_sec=0.0,
+        )
+        self.assertTrue(res.succeeded)
+        self.assertEqual(res.rounds, 1)
+        self.assertEqual(res.stop_reason, "ingredients_exhausted")
+        self.assertEqual(res.hq_cancels, 0)
+        self.assertEqual(res.hq_confirms, 0)
+        self.assertGreater(rt.clicks[0][0], 1050)
+        self.assertEqual(rt.keys, [27])
+
+        # Resident assist skip controller also disarms Stage 2 immediately when `食材不足` returns.
+        ctrl = CookingSkipController(self.vision)
+        ctrl.arm_from_cook_menu(0.9)
+        ctrl.on_acted(ctrl.step(f_skip, 1.0), 1.05)
+        d_ins = ctrl.step(f_insufficient, 1.3)
+        self.assertEqual((d_ins.action, d_ins.kind), ("none", "done"))
+        self.assertFalse(ctrl.active)
 
     def test_auto_cook_task_config_and_pipeline_wired(self) -> None:
         interface = json.loads((ROOT / "interface.json").read_text(encoding="utf-8-sig"))

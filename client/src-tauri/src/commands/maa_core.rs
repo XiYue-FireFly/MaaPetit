@@ -441,7 +441,6 @@ pub fn maa_init(state: State<Arc<MaaState>>, lib_dir: Option<String>) -> Result<
         .map(std::path::PathBuf::from);
     let version = super::maa_library::load(&state, lib_path)?;
 
-    // 初始化 Toolkit
     // 初始化 Toolkit 配置，user_path 指向应用数据目录
     let data_dir = crate::commands::utils::get_app_data_dir()
         .unwrap_or_else(|_| std::path::PathBuf::from("."));
@@ -449,8 +448,11 @@ pub fn maa_init(state: State<Arc<MaaState>>, lib_dir: Option<String>) -> Result<
     // 确保数据目录存在
     let _ = std::fs::create_dir_all(&data_dir);
 
-    if let Err(e) = Toolkit::init_option(&user_path_str, "{}") {
-        warn!("Failed to init toolkit option: {}", e);
+    // 若同目录未附带 libMaaToolkit，底层动态绑定会 panic；捕获后只记日志，不阻断启动。
+    match std::panic::catch_unwind(|| Toolkit::init_option(&user_path_str, "{}")) {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => warn!("Failed to init toolkit option: {}", e),
+        Err(_) => warn!("Failed to init toolkit option: MaaToolkit unavailable"),
     }
 
     info!("maa_init success, version: {}", version);
@@ -513,6 +515,7 @@ pub fn maa_check_version(state: State<Arc<MaaState>>) -> Result<VersionCheckResu
 /// 查找 ADB 设备的内部实现（可从 Tauri 命令和 HTTP 处理器共享调用）
 pub async fn find_adb_devices_impl(state: Arc<MaaState>) -> Result<Vec<AdbDevice>, String> {
     super::maa_library::ensure_loaded(&state)?;
+
     tokio::task::spawn_blocking(move || {
         let devices = Toolkit::find_adb_devices().map_err(|e| e.to_string())?;
 
@@ -547,6 +550,7 @@ pub async fn maa_find_adb_devices(
     find_adb_devices_impl(state.inner().clone()).await
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Debug, Clone)]
 struct DesktopWindowCandidate {
     handle: u64,
@@ -606,6 +610,7 @@ fn select_matching_desktop_windows<'a>(
     matched
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn collect_near_miss_windows<'a>(
     candidates: &'a [DesktopWindowCandidate],
     class_re: Option<&regex::Regex>,
@@ -628,6 +633,7 @@ fn collect_near_miss_windows<'a>(
         .collect()
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn merge_window_candidates(
     primary: Vec<DesktopWindowCandidate>,
     fallback_toolkit: Vec<DesktopWindowCandidate>,
@@ -1151,6 +1157,7 @@ async fn discover_desktop_windows(
 /// 内部实现（可从 Tauri 命令和 HTTP 处理器共享调用）
 pub async fn find_wlroots_sockets_impl(state: Arc<MaaState>) -> Result<Vec<String>, String> {
     super::maa_library::ensure_loaded(&state)?;
+
     tokio::task::spawn_blocking(move || {
         // Linux 平台上，Toolkit::find_desktop_windows 返回项中的 window_name
         // 即为可用的 wayland socket 名称。
@@ -1217,6 +1224,7 @@ pub async fn find_gamescope_instances_impl(
     state: Arc<MaaState>,
 ) -> Result<Vec<GamescopeInstance>, String> {
     super::maa_library::ensure_loaded(&state)?;
+
     tokio::task::spawn_blocking(move || {
         ensure_linux_maafw_version()?;
         let instances = Toolkit::find_gamescope_instances().map_err(|e| e.to_string())?;

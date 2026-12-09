@@ -200,6 +200,8 @@ class CookingVision:
         self._continue_gray: np.ndarray | None = None
         self._showcase_gray: np.ndarray | None = None
         self._start_btn_gray: np.ndarray | None = None
+        self._start_btn_hq_gray: np.ndarray | None = None
+        self._insufficient_btn_gray: np.ndarray | None = None
         self._explore_btn_gray: np.ndarray | None = None
         self._hq_title_gray: np.ndarray | None = None
         self._hq_cancel_gray: np.ndarray | None = None
@@ -256,6 +258,14 @@ class CookingVision:
         start_raw = self._load_image("cook_start_btn.png", cv2.IMREAD_COLOR)
         if start_raw is not None and start_raw.ndim == 3:
             self._start_btn_gray = np.ascontiguousarray(cv2.cvtColor(start_raw, cv2.COLOR_BGR2GRAY))
+
+        start_hq_raw = self._load_image("cook_start_btn_hq.png", cv2.IMREAD_COLOR)
+        if start_hq_raw is not None and start_hq_raw.ndim == 3:
+            self._start_btn_hq_gray = np.ascontiguousarray(cv2.cvtColor(start_hq_raw, cv2.COLOR_BGR2GRAY))
+
+        insufficient_raw = self._load_image("cook_insufficient_btn.png", cv2.IMREAD_COLOR)
+        if insufficient_raw is not None and insufficient_raw.ndim == 3:
+            self._insufficient_btn_gray = np.ascontiguousarray(cv2.cvtColor(insufficient_raw, cv2.COLOR_BGR2GRAY))
 
         explore_raw = self._load_image("cook_explore_btn.png", cv2.IMREAD_COLOR)
         if explore_raw is not None and explore_raw.ndim == 3:
@@ -511,8 +521,12 @@ class CookingVision:
         return None
 
     def detect_cook_button(self, frame: np.ndarray | None) -> CookStartButton | None:
-        """Detect bottom-right `开始烹饪` button and whether its yellow fill is active."""
-        if self._start_btn_gray is None or frame is None or frame.ndim != 3:
+        """Detect bottom-right `开始烹饪` (normal or HQ-tinted) or disabled `食材不足` button."""
+        if (
+            (self._start_btn_gray is None and self._start_btn_hq_gray is None)
+            or frame is None
+            or frame.ndim != 3
+        ):
             return None
         rx, ry, rw, rh = COOK_START_BTN_ROI
         if frame.shape[0] < ry + rh or frame.shape[1] < rx + rw:
@@ -520,29 +534,57 @@ class CookingVision:
 
         crop_bgr = frame[ry : ry + rh, rx : rx + rw]
         crop_gray = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2GRAY)
-        cc, lx, ly = self._safe_match_max(crop_gray, self._start_btn_gray)
-        if cc < COOK_START_CC_THRESHOLD:
-            return None
 
-        th, tw = self._start_btn_gray.shape[:2]
-        patch_bgr = crop_bgr[ly : ly + th, lx : lx + tw]
-        hsv = cv2.cvtColor(patch_bgr, cv2.COLOR_BGR2HSV)
-        yellow = (
-            (hsv[:, :, 0] >= 15)
-            & (hsv[:, :, 0] <= 32)
-            & (hsv[:, :, 1] >= 100)
-            & (hsv[:, :, 2] >= 190)
-        )
-        yellow_ratio = float(yellow.mean())
-        abs_x = rx + lx
-        abs_y = ry + ly
-        return CookStartButton(
-            click_point=(int(abs_x + tw // 2), int(abs_y + th // 2)),
-            box=(abs_x, abs_y, tw, th),
-            score=cc,
-            yellow_ratio=yellow_ratio,
-            enabled=yellow_ratio >= COOK_START_YELLOW_MIN_RATIO,
-        )
+        best_cc = -1.0
+        best_loc = (0, 0)
+        best_tpl: np.ndarray | None = None
+        for tpl in (self._start_btn_gray, self._start_btn_hq_gray):
+            if tpl is None:
+                continue
+            cc, lx, ly = self._safe_match_max(crop_gray, tpl)
+            if cc > best_cc:
+                best_cc = cc
+                best_loc = (lx, ly)
+                best_tpl = tpl
+
+        if best_tpl is not None and best_cc >= COOK_START_CC_THRESHOLD:
+            lx, ly = best_loc
+            th, tw = best_tpl.shape[:2]
+            patch_bgr = crop_bgr[ly : ly + th, lx : lx + tw]
+            hsv = cv2.cvtColor(patch_bgr, cv2.COLOR_BGR2HSV)
+            yellow = (
+                (hsv[:, :, 0] >= 15)
+                & (hsv[:, :, 0] <= 32)
+                & (hsv[:, :, 1] >= 100)
+                & (hsv[:, :, 2] >= 190)
+            )
+            yellow_ratio = float(yellow.mean())
+            abs_x = rx + lx
+            abs_y = ry + ly
+            return CookStartButton(
+                click_point=(int(abs_x + tw // 2), int(abs_y + th // 2)),
+                box=(abs_x, abs_y, tw, th),
+                score=best_cc,
+                yellow_ratio=yellow_ratio,
+                enabled=yellow_ratio >= COOK_START_YELLOW_MIN_RATIO,
+            )
+
+        if self._insufficient_btn_gray is not None:
+            ins_cc, lx, ly = self._safe_match_max(crop_gray, self._insufficient_btn_gray)
+            if ins_cc >= COOK_START_CC_THRESHOLD:
+                th, tw = self._insufficient_btn_gray.shape[:2]
+                patch_gray = crop_gray[ly : ly + th, lx : lx + tw]
+                if float(patch_gray.std()) >= 10.0:
+                    abs_x = rx + lx
+                    abs_y = ry + ly
+                    return CookStartButton(
+                        click_point=(int(abs_x + tw // 2), int(abs_y + th // 2)),
+                        box=(abs_x, abs_y, tw, th),
+                        score=ins_cc,
+                        yellow_ratio=0.0,
+                        enabled=False,
+                    )
+        return None
 
     def detect_explore_button(self, frame: np.ndarray | None) -> CookingHit | None:
         """Detect bottom-right `? 探索菜肴` button on unmastered recipe exploration screens."""

@@ -115,7 +115,7 @@ class _FakeRuntime:
         if self.clock is not None and post_delay > 0:
             self.clock.advance_active(post_delay)
 
-    def find_text(self, keywords, *, roi=None, frame=None):
+    def find_text(self, keywords, *, roi=None, frame=None, ignore_case=False):
         if self._find_text_fn is not None:
             return self._find_text_fn(keywords, roi=roi, frame=frame)
         return None
@@ -130,9 +130,10 @@ class _FakeRuntime:
 class _FakeStatsTracker:
     fish_rarity: dict[str, str] = {}
 
-    def __init__(self, mode: str, *, record_harvest: bool = True, meta=None) -> None:
+    def __init__(self, mode: str, *, record_harvest: bool = True, meta=None, clock=None) -> None:
         self.mode = mode
         self.record_harvest = record_harvest
+        self.clock = clock
         self.new_catches = 0
         self.finished_kwargs: dict | None = None
 
@@ -296,8 +297,8 @@ class SpotFishingCustomStopTests(unittest.TestCase):
         retract_calls: list[int] = []
         reel_idx = 0
 
-        def _make_stats(mode, *, record_harvest=True, meta=None):
-            st = _FakeStatsTracker(mode, record_harvest=record_harvest, meta=meta)
+        def _make_stats(mode, *, record_harvest=True, meta=None, clock=None):
+            st = _FakeStatsTracker(mode, record_harvest=record_harvest, meta=meta, clock=clock)
             stats_holder.append(st)
             return st
 
@@ -514,8 +515,8 @@ class CoastalFishingCustomStopTests(unittest.TestCase):
         action = cf_mod.CoastalFishingAction()
         call_idx = 0
 
-        def _make_stats(mode, *, record_harvest=True, meta=None):
-            st = _FakeStatsTracker(mode, record_harvest=record_harvest, meta=meta)
+        def _make_stats(mode, *, record_harvest=True, meta=None, clock=None):
+            st = _FakeStatsTracker(mode, record_harvest=record_harvest, meta=meta, clock=clock)
             stats_holder.append(st)
             return st
 

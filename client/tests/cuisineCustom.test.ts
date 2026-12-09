@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MATERIAL_PRICES,
   getMaterialByName,
@@ -22,6 +22,16 @@ import {
   sanitizeCuisineCustom,
   type CuisineCustomData,
 } from '@/services/cuisineCustomService';
+
+const { writeTextFile, warn } = vi.hoisted(() => ({ writeTextFile: vi.fn(), warn: vi.fn() }));
+
+vi.mock('@tauri-apps/plugin-fs', () => ({ mkdir: vi.fn(), writeTextFile }));
+vi.mock('@/utils/logger', () => ({ loggers: { app: { warn } } }));
+vi.mock('@/utils/paths', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/utils/paths')>(),
+  getConfigDir: async () => 'config',
+  isTauri: () => true,
+}));
 
 function findRecipe(name: string): CuisineRecipe {
   const found = CUISINE_RECIPES.find((r) => r.name === name);
@@ -200,5 +210,135 @@ describe('cuisine custom persistence model', () => {
     expect(sanitizeCuisineCustom(null).dishes).toEqual({});
     expect(sanitizeCuisineCustom({ version: 2 } as never).dishes).toEqual({});
     expect(sanitizeCuisineCustom({ version: 1, dishes: null } as never).dishes).toEqual({});
+  });
+
+  it('rejects arrays as the document, dishes map or slot map', () => {
+    const dishes = { 时鱼汤: { '0': caoyu } };
+    const invalid = [
+      Object.assign([], { version: 1, dishes }),
+      { version: 1, dishes: Object.assign([], dishes) },
+      { version: 1, dishes: { 时鱼汤: [caoyu] } },
+    ];
+    for (const data of invalid) {
+      expect(sanitizeCuisineCustom(data as unknown as CuisineCustomData))
+        .toEqual(createEmptyCuisineCustom());
+    }
+  });
+
+  it.each(['', ' 0 ', '00'])('does not convert a malformed slot key "%s" to slot zero', (invalidKey) => {
+    const sanitized = sanitizeCuisineCustom({
+      version: 1,
+      dishes: { 时鱼汤: { [invalidKey]: caoyu, '1': laohuban } },
+    });
+    expect(sanitized.dishes).toEqual({ 时鱼汤: { '1': laohuban } });
+  });
+});
+
+describe('cuisine custom save lifecycle', () => {
+  let service: typeof import('@/services/cuisineCustomService');
+  let windowEvents: EventTarget;
+  const grassCarp = getMaterialByName('草鱼')!.id;
+  const tigerGrouper = getMaterialByName('老虎斑')!.id;
+  const first: CuisineCustomData = { version: 1, dishes: { 时鱼汤: { '0': grassCarp } } };
+  const latest: CuisineCustomData = { version: 1, dishes: { 时鱼汤: { '0': tigerGrouper } } };
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    warn.mockClear();
+    writeTextFile.mockReset().mockResolvedValue(undefined);
+    windowEvents = new EventTarget();
+    vi.stubGlobal('window', windowEvents);
+    vi.stubGlobal('document', new EventTarget());
+    service = await import('@/services/cuisineCustomService');
+  });
+
+  afterEach(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('blocks writes until the initial read is marked ready', async () => {
+    service.scheduleSaveCuisineCustom(first);
+    await service.flushCuisineCustomSave();
+    await vi.advanceTimersByTimeAsync(300);
+    service.markCuisineCustomSaveReady();
+    await service.flushCuisineCustomSave();
+
+    expect(writeTextFile).not.toHaveBeenCalled();
+  });
+
+  it('debounces rapid edits into one write of the latest selection', async () => {
+    service.markCuisineCustomSaveReady();
+    service.scheduleSaveCuisineCustom(first);
+    await vi.advanceTimersByTimeAsync(200);
+    service.scheduleSaveCuisineCustom(latest);
+    await vi.advanceTimersByTimeAsync(299);
+    expect(writeTextFile).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.dynamicImportSettled();
+    expect(writeTextFile).toHaveBeenCalledExactlyOnceWith(
+      'config/cuisine-custom.json', JSON.stringify(latest, null, 2),
+    );
+  });
+
+  it('finishes the active write before saving only the latest edit and waits for both on flush', async () => {
+    let finishFirst!: () => void;
+    let finishLatest!: () => void;
+    let lastOnDisk: CuisineCustomData | undefined;
+    const firstWrite = new Promise<void>((resolve) => { finishFirst = resolve; });
+    const latestWrite = new Promise<void>((resolve) => { finishLatest = resolve; });
+    writeTextFile
+      .mockImplementationOnce(async (_path, raw) => {
+        await firstWrite;
+        lastOnDisk = JSON.parse(raw);
+      })
+      .mockImplementationOnce(async (_path, raw) => {
+        await latestWrite;
+        lastOnDisk = JSON.parse(raw);
+      });
+    service.markCuisineCustomSaveReady();
+    service.scheduleSaveCuisineCustom(first);
+    await vi.advanceTimersByTimeAsync(300);
+    await vi.dynamicImportSettled();
+    expect(writeTextFile).toHaveBeenCalledTimes(1);
+
+    service.scheduleSaveCuisineCustom(createEmptyCuisineCustom());
+    service.scheduleSaveCuisineCustom(latest);
+    let flushed = false;
+    const flush = service.flushCuisineCustomSave().then(() => { flushed = true; });
+    try {
+      await vi.dynamicImportSettled();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(writeTextFile).toHaveBeenCalledTimes(1);
+      expect(flushed).toBe(false);
+
+      finishFirst();
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.dynamicImportSettled();
+      expect(lastOnDisk).toEqual(first);
+      expect(writeTextFile).toHaveBeenCalledTimes(2);
+      expect(flushed).toBe(false);
+    } finally {
+      finishFirst();
+      finishLatest();
+      await flush;
+    }
+    expect(lastOnDisk).toEqual(latest);
+  });
+
+  it('starts saving immediately when beforeunload occurs during the debounce window', async () => {
+    service.markCuisineCustomSaveReady();
+    service.scheduleSaveCuisineCustom(latest);
+    expect(writeTextFile).not.toHaveBeenCalled();
+
+    windowEvents.dispatchEvent(new Event('beforeunload'));
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writeTextFile).toHaveBeenCalledExactlyOnceWith(
+      'config/cuisine-custom.json', JSON.stringify(latest, null, 2),
+    );
   });
 });

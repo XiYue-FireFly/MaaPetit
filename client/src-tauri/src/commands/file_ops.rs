@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use super::utils::{get_app_data_dir, get_exe_directory, normalize_path};
+use super::utils::{get_app_data_dir, get_exe_directory, maa_library_filename, normalize_path};
 
 /// 导出 zip 的大小上限（字节）。GitHub issue 附件上限为 25 MB，余量用于导出时仍在增长的日志。
 const MAX_ARCHIVE_BYTES: u64 = 24_500_000;
@@ -846,6 +846,7 @@ pub fn get_cwd() -> Result<String, String> {
 }
 
 /// 检查目录中是否存在增量更新包标记文件 `changes.json`
+#[cfg(windows)]
 #[allow(dead_code)]
 fn has_incremental_patch_manifest(exe_dir: &Path) -> bool {
     let changes_path = exe_dir.join("changes.json");
@@ -870,6 +871,7 @@ fn has_incremental_patch_manifest(exe_dir: &Path) -> bool {
 /// 只有 `python.exe` 而没有解释器 DLL，是「解压不完整 / 被安全软件隔离」的典型半残状态：
 /// 此时 `python.exe` 会被 `CreateProcess` 成功创建，但随即以 `0xC0000135` 退出且零输出，
 /// 任务只会永久卡在 Agent 连接阶段，所以必须在这里提前判定。
+#[cfg(windows)]
 fn has_python_interpreter_dll(python_dir: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(python_dir) else {
         return false;
@@ -900,15 +902,16 @@ fn has_python_interpreter_dll(python_dir: &Path) -> bool {
 /// - `Some("patch")`: 存在 `changes.json` 且缺少框架或 Python 运行时（直接解压了 `.patch.zip`）
 /// - `Some("incomplete")`: 缺少框架、Python 运行时或解释器 DLL（解压不完整或被安全软件删除）
 /// - `Some("patch_overlay")`: 运行时齐全但残留 `changes.json`（手动覆盖解压了增量包）
+#[cfg(windows)]
 #[allow(dead_code)]
 fn check_install_integrity(exe_dir: &Path) -> Option<&'static str> {
     let has_patch = has_incremental_patch_manifest(exe_dir);
-    let has_maafw = exe_dir.join("maafw").join("MaaFramework.dll").is_file()
-        || exe_dir.join("MaaFramework.dll").is_file();
+    let library = maa_library_filename();
+    let has_maafw =
+        exe_dir.join("maafw").join(library).is_file() || exe_dir.join(library).is_file();
     let python_dir = exe_dir.join("python");
     let has_python = python_dir.join("python.exe").is_file();
-    let runtime_missing =
-        !has_maafw || !has_python || !has_python_interpreter_dll(&python_dir);
+    let runtime_missing = !has_maafw || !has_python || !has_python_interpreter_dll(&python_dir);
 
     if has_patch && runtime_missing {
         return Some("patch");
@@ -920,6 +923,15 @@ fn check_install_integrity(exe_dir: &Path) -> Option<&'static str> {
         return Some("patch_overlay");
     }
     None
+}
+
+/// Linux 没有便携 Python 与增量包，只校验框架库是否存在。
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+fn check_install_integrity(exe_dir: &Path) -> Option<&'static str> {
+    let library = maa_library_filename();
+    let present = exe_dir.join("maafw").join(library).is_file() || exe_dir.join(library).is_file();
+    (!present).then_some("incomplete")
 }
 
 /// 检查 exe 路径及运行目录完整性是否存在问题
@@ -1003,20 +1015,16 @@ pub fn check_exe_path() -> Option<String> {
     }
 
     // 检查系统临时目录
-    if let Ok(temp_dir) = std::env::var("TEMP") {
-        let temp_lower = temp_dir.to_lowercase();
-        if path_str.starts_with(&temp_lower) {
-            return Some("temp".to_string());
-        }
-    }
-    if let Ok(tmp_dir) = std::env::var("TMP") {
-        let tmp_lower = tmp_dir.to_lowercase();
-        if path_str.starts_with(&tmp_lower) {
-            return Some("temp".to_string());
+    for var in ["TEMP", "TMP", "TMPDIR"] {
+        if let Ok(temp_dir) = std::env::var(var) {
+            let temp_lower = temp_dir.to_lowercase();
+            if !temp_lower.is_empty() && path_str.starts_with(&temp_lower) {
+                return Some("temp".to_string());
+            }
         }
     }
 
-    #[cfg(all(target_os = "windows", not(debug_assertions)))]
+    #[cfg(all(not(debug_assertions), any(target_os = "windows", target_os = "linux")))]
     if let Some(issue) = check_install_integrity(&exe_dir) {
         return Some(issue.to_string());
     }
@@ -1106,6 +1114,14 @@ pub async fn export_logs(
         .map_err(|e| format!("导出任务执行失败: {}", e))?
 }
 
+fn is_maafw_log_path(path: &Path) -> bool {
+    has_extension(path, &["log"])
+        && path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|name| name.to_ascii_lowercase().starts_with("maafw"))
+}
+
 fn export_logs_blocking(
     project_name: Option<String>,
     project_version: Option<String>,
@@ -1151,7 +1167,7 @@ fn export_logs_blocking(
         let Some(archive_name) = path.file_name().map(|n| n.to_string_lossy().to_string()) else {
             continue;
         };
-        let target = if archive_name.starts_with("maafw") && has_extension(&path, &["log"]) {
+        let target = if is_maafw_log_path(&path) {
             &mut maafw_logs
         } else {
             &mut other_logs
@@ -1162,10 +1178,13 @@ fn export_logs_blocking(
         });
     }
 
-    other_logs.extend(collect_debug_subdir_files(
-        &debug_dir,
-        &["log", "json", "dmp"],
-    )?);
+    for entry in collect_debug_subdir_files(&debug_dir, &["log", "json", "dmp"])? {
+        if is_maafw_log_path(&entry.source_path) {
+            maafw_logs.push(entry);
+        } else {
+            other_logs.push(entry);
+        }
+    }
     let collection_entries = collect_recent_collection_files(&data_dir)?;
     other_logs.extend(
         collection_entries
@@ -1208,15 +1227,43 @@ fn export_logs_blocking(
 
     let mut omitted_context = archive.add_entries(context, CONTEXT_BUDGET_BYTES);
 
-    // 最新一份 MaaFW 日志必须留下，但要为失败现场图片让出预算。
-    let mut maafw_logs = maafw_logs.into_iter();
+    // 客户端与 Agent 各自最新一份 MaaFW 日志都优先保留，同时为失败现场图片留出预算。
+    let mut primary_maafw = Vec::with_capacity(2);
+    let mut older_maafw = Vec::new();
+    let mut has_root_primary = false;
+    let mut has_agent_primary = false;
+    for entry in maafw_logs {
+        let is_agent = entry.archive_name.starts_with("agent/");
+        if is_agent && !has_agent_primary {
+            has_agent_primary = true;
+            primary_maafw.push(entry);
+        } else if !is_agent && !has_root_primary {
+            has_root_primary = true;
+            primary_maafw.push(entry);
+        } else {
+            older_maafw.push(entry);
+        }
+    }
+
     let mut omitted_maafw = Vec::new();
     let mut maafw_full = false;
-    if let Some(newest) = maafw_logs.next() {
-        let fit = archive.add_log_or_tail(&newest, MAX_ARCHIVE_BYTES - IMAGE_BUDGET_BYTES);
-        maafw_full = !matches!(fit, LogFit::Whole | LogFit::Unreadable);
+    let pre_image_ceiling = MAX_ARCHIVE_BYTES - IMAGE_BUDGET_BYTES;
+    for (idx, newest) in primary_maafw.iter().enumerate() {
+        let remaining_primary = primary_maafw.len() - idx;
+        let limit = if remaining_primary > 1 {
+            let remaining_budget = pre_image_ceiling.saturating_sub(archive.used_bytes());
+            archive
+                .used_bytes()
+                .saturating_add(remaining_budget / remaining_primary as u64)
+        } else {
+            pre_image_ceiling
+        };
+        let fit = archive.add_log_or_tail(newest, limit);
+        if !matches!(fit, LogFit::Whole | LogFit::Unreadable) {
+            maafw_full = true;
+        }
         if matches!(fit, LogFit::Unreadable | LogFit::Omitted) {
-            omitted_maafw.push(newest);
+            omitted_maafw.push(newest.clone());
         }
     }
 
@@ -1225,7 +1272,7 @@ fn export_logs_blocking(
 
     // 更早的 MaaFW 日志按时间连续保留：第一份放不下的只留结尾，再往前的全部舍弃，
     // 时间线上不会出现跳过大文件造成的空洞。
-    for log in maafw_logs {
+    for log in older_maafw {
         if maafw_full {
             omitted_maafw.push(log);
             continue;
@@ -1385,7 +1432,7 @@ fn parse_export_timestamp(dir_name: &str) -> Option<String> {
     Some(std::str::from_utf8(tail).ok()?.to_string())
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod install_integrity_tests {
     use super::check_install_integrity;
     use std::fs;
@@ -1402,6 +1449,7 @@ mod install_integrity_tests {
         dir
     }
 
+    #[cfg(windows)]
     #[test]
     fn detects_extracted_incremental_patch() {
         let dir = make_temp_dir("patch");
@@ -1414,6 +1462,7 @@ mod install_integrity_tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn detects_incomplete_runtime_without_patch_manifest() {
         let dir = make_temp_dir("incomplete");
@@ -1424,6 +1473,7 @@ mod install_integrity_tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn detects_python_launcher_without_interpreter_dll() {
         let dir = make_temp_dir("no_interpreter_dll");
@@ -1440,6 +1490,7 @@ mod install_integrity_tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[cfg(windows)]
     #[test]
     fn detects_patch_overlay_and_healthy_install() {
         let dir = make_temp_dir("healthy");
@@ -1456,6 +1507,22 @@ mod install_integrity_tests {
         )
         .unwrap();
         assert_eq!(check_install_integrity(&dir), Some("patch_overlay"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_requires_framework_library_only() {
+        let dir = make_temp_dir("linux_incomplete");
+        assert_eq!(check_install_integrity(&dir), Some("incomplete"));
+
+        fs::create_dir_all(dir.join("maafw")).unwrap();
+        fs::write(dir.join("maafw").join("libMaaFramework.so"), b"").unwrap();
+        assert_eq!(check_install_integrity(&dir), None);
+
+        fs::remove_file(dir.join("maafw").join("libMaaFramework.so")).unwrap();
+        fs::write(dir.join("libMaaFramework.so"), b"").unwrap();
+        assert_eq!(check_install_integrity(&dir), None);
         let _ = fs::remove_dir_all(&dir);
     }
 }
@@ -1550,5 +1617,21 @@ mod config_redaction_tests {
         drop(guard);
         assert!(!temp_dir.exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recognizes_maafw_logs_in_root_and_agent_subdir() {
+        use std::path::Path;
+
+        assert!(super::is_maafw_log_path(Path::new("debug/maafw.log")));
+        assert!(super::is_maafw_log_path(Path::new(
+            "debug/agent/maafw.bak.2026.12.09.log"
+        )));
+        assert!(!super::is_maafw_log_path(Path::new(
+            "debug/2026-12-09-1.log"
+        )));
+        assert!(!super::is_maafw_log_path(Path::new(
+            "debug/agent/maafw.json"
+        )));
     }
 }
