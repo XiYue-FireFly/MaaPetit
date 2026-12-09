@@ -44,7 +44,7 @@ Open **Flower Hybrid Workbench** to browse **14 flower families and 93 colors** 
   - Supports adjustable plant upper limits from **`4` to `300` plants** (default cap `50`, saved automatically) with direct numeric entry, `Set A / B Counts`, `Auto Split Total`, and `Fill Space`.
   - Toggle **Strictly forbid byproduct self-crosses** to eliminate same-color parent interference, view blocked-plant warnings (plants lacking an empty orthogonal neighbor), and compare next-day target bud probability distributions.
 - **Collection**:
-  - Locally tracks unlocked base seeds and hybrid colors across all 13 flower families.
+  - Locally tracks unlocked base seeds and hybrid colors across all 14 flower families.
 
 ## Cooking Recipe Workbench
 
