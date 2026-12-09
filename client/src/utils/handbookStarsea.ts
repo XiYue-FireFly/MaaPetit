@@ -37,6 +37,28 @@ export const galaxies = data.galaxies;
 export const starMaps = data.maps.regions as unknown as Readonly<Record<string, StarMap>>;
 export const starItems: Readonly<Record<string, HandbookNames>> = data.items;
 
+const creatureGroups = [
+  { source: 'fish', kind: 'fish' },
+  { source: 'shore', kind: 'shore' },
+  { source: 'insects', kind: 'insect' },
+] as const;
+
+function getCreatureReference(id: string) {
+  const creature = creatureById.get(id);
+  return { id, creature, names: creature?.names ?? starItems[id] };
+}
+
+export function getIsletCreatureGroups(islet: Islet) {
+  return creatureGroups.map(({ source, kind }) => ({
+    kind,
+    entries: islet.creatures[source].map((id) => getCreatureReference(String(id))),
+  }));
+}
+
+export function getIsletCreatureCount(islet: Islet) {
+  return creatureGroups.reduce((count, { source }) => count + islet.creatures[source].length, 0);
+}
+
 export function getIsletCreatureIds(islet: Islet): string[] {
   return [...new Set(Object.values(islet.creatures).flat().map(String))];
 }
@@ -50,7 +72,7 @@ export function isletsForCreature(id: string) {
 export function filterIslets(region: string, query: string) {
   return islets.filter((islet) => (islet.region ?? 'encounter') === region && (
     matchesHandbookQuery(query, ...Object.values(islet.names)) ||
-    getIsletCreatureIds(islet).some((id) => matchesHandbookQuery(query, ...Object.values(creatureById.get(id)?.names ?? {}))) ||
+    getIsletCreatureIds(islet).some((id) => matchesHandbookQuery(query, ...Object.values(getCreatureReference(id).names ?? {}), `#${id}`)) ||
     islet.specialties.some(({ itemId }) => matchesHandbookQuery(query, ...Object.values(starItems[itemId] ?? {})))
   ));
 }

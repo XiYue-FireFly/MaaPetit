@@ -2,17 +2,18 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { handbookName } from '@/utils/handbook';
-import { creatureById, creatureKinds } from '@/utils/handbookCreatures';
+import { creatureById } from '@/utils/handbookCreatures';
 import { getCompanions, neighborById } from '@/utils/handbookNeighbors';
 import { flowerTargets } from '@/utils/handbookFlowers';
 import type { FlowerFamilyId, FlowerColorId } from '@/utils/flowerHybrid';
 import {
-  filterIslets, galaxies, getIsletCreatureIds, getIsletTiers, getSimilarIslets, isletById, isletsForCreature, regions, starItems, starMaps,
+  filterIslets, galaxies, getIsletCreatureCount, getIsletCreatureGroups, getIsletTiers, getSimilarIslets, isletById, isletsForCreature, regions, starItems, starMaps,
   type Islet,
 } from '@/utils/handbookStarsea';
 import {
   HandbookCard, HandbookChoice, HandbookLink, HandbookModal, HandbookSearch, HandbookSection, handbookControl, handbookGrid,
 } from './handbook/HandbookUI';
+import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { StarseaMap } from './handbook/StarseaMap';
 
 const IDS = new Set(isletById.keys());
@@ -42,8 +43,8 @@ function IsletDetails({ islet, visited, getRegion, onVisit, onHighlight, onSelec
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const name = handbookName(islet.names, locale);
   const sectionId = useId();
-  const [expanded, setExpanded] = useState<string[]>([]);
-  const creatureIds = getIsletCreatureIds(islet);
+  const creatureGroups = getIsletCreatureGroups(islet);
+  const creatureCount = getIsletCreatureCount(islet);
   const levels = getIsletTiers(islet);
   const companion = getCompanions(islet.type);
   const encounters = islet.neighbors.flatMap((id) => {
@@ -55,7 +56,7 @@ function IsletDetails({ islet, visited, getRegion, onVisit, onHighlight, onSelec
   const label = (key: string) => t(`handbook.labels.${key}`, { defaultValue: key });
   const goTo = (section: string) => document.getElementById(sectionId + section)?.scrollIntoView({ block: 'nearest' });
   const summaries = [
-    { id: 'creatures', label: t('handbook.creatureCount', { count: creatureIds.length }) },
+    { id: 'creatures', label: t('handbook.creatureCount', { count: creatureCount }) },
     { id: 'specialties', label: t('handbook.specialtyCount', { count: islet.specialties.length }) },
     { id: 'companions', label: group[0] ? handbookName(group[0].neighbor.names, locale) + (group[0].hobby ? ' · ' + group[0].hobby : '') : t('handbook.companions') },
   ];
@@ -82,33 +83,32 @@ function IsletDetails({ islet, visited, getRegion, onVisit, onHighlight, onSelec
       </section>
 
       <HandbookSection id={sectionId + 'creatures'} title={t('handbook.isletCreatures')}>
-        {creatureKinds.map((kind) => {
-          const creatures = creatureIds.map((id) => creatureById.get(id)).filter((item) => item?.kind === kind);
-          if (!creatures.length) return null;
-          const open = expanded.includes(kind);
-          return (
-            <div key={kind} className="space-y-2">
-              <h4 className="text-xs font-semibold text-text-secondary">{label(kind)} ({creatures.length})</h4>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {(open ? creatures : creatures.slice(0, 8)).map((item) => item && (
-                  <div key={item.id} className="space-y-2 rounded-lg border border-border p-2">
-                    <HandbookLink icon={item.names['zh-CN']} onClick={onJumpToCreature && (() => onJumpToCreature(item.id))}>
-                      {handbookName(item.names, locale)} ›
+        {creatureGroups.map(({ kind, entries }) => entries.length > 0 && (
+          <div key={kind} className="space-y-2">
+            <h4 className="text-xs font-semibold text-text-secondary">{label(kind)} ({entries.length})</h4>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {entries.map(({ id, creature, names }, index) => (
+                <article key={`${id}-${index}`} data-creature-id={id} className="min-w-0 space-y-2 rounded-lg border border-border bg-bg-primary p-2">
+                  {creature ? <>
+                    <HandbookLink icon={creature.names['zh-CN']} onClick={onJumpToCreature && (() => onJumpToCreature(id))}>
+                      {handbookName(creature.names, locale)} ›
                     </HandbookLink>
-                    <button type="button" className="block text-xs font-medium text-text-primary hover:underline" onClick={() => onHighlight(item.id)}>
-                      {t('handbook.highlightMap')} · {t('handbook.otherIslets', { count: Math.max(0, isletsForCreature(item.id).length - 1) })}
+                    <button type="button" className="block text-xs font-medium text-text-primary hover:underline" onClick={() => onHighlight(id)}>
+                      {t('handbook.highlightMap')} · {t('handbook.otherIslets', { count: Math.max(0, isletsForCreature(id).length - 1) })}
                     </button>
-                  </div>
-                ))}
-              </div>
-              {creatures.length > 8 && <button type="button" className={handbookControl} aria-expanded={open}
-                onClick={() => setExpanded((previous) => open ? previous.filter((value) => value !== kind) : [...previous, kind])}>
-                {t(open ? 'handbook.collapse' : 'handbook.expand', { count: creatures.length })}
-              </button>}
+                  </> : <>
+                    <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+                      {names && <HandbookItemIcon name={names['zh-CN']} size={30} />}
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{names ? handbookName(names, locale) : `#${id}`}</span>
+                    </div>
+                    <p className="text-xs text-text-secondary">{t('handbook.unlistedCreature', { id })}</p>
+                  </>}
+                </article>
+              ))}
             </div>
-          );
-        })}
-        {!creatureIds.length && <p className="text-sm text-text-secondary">{t('handbook.noResults')}</p>}
+          </div>
+        ))}
+        {creatureCount === 0 && <p className="text-sm text-text-secondary">{t('handbook.noResults')}</p>}
       </HandbookSection>
 
       <HandbookSection id={sectionId + 'specialties'} title={t('handbook.specialties')}>
@@ -233,7 +233,7 @@ export function StarseaWorkbenchModal({ open, onClose, initialIsletId, initialHi
           {visible.map((item) => <HandbookCard key={item.id} name={handbookName(item.names, locale)}
             icon={starItems[item.specialties[0]?.itemId]?.['zh-CN'] ?? item.names['zh-CN']} layout={effectiveView === 'list' ? 'list' : 'grid'}
             badge={highlighted.has(item.id) ? t('handbook.highlightMap') : t(`handbook.labels.${item.type}`, { defaultValue: item.type })}
-            subtitle={t('handbook.creatureCount', { count: getIsletCreatureIds(item).length })}
+            subtitle={t('handbook.creatureCount', { count: getIsletCreatureCount(item) })}
             onOpen={() => setSelected(item.id)} mark={{ checked: owned.has(item.id), label: `${t('handbook.markVisited')} · ${handbookName(item.names, locale)}`,
               onToggle: () => toggle(item.id) }} />)}
         </div>)}

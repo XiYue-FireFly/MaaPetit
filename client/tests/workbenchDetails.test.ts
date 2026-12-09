@@ -7,11 +7,17 @@ import { FlowerWorkbenchModal } from '@/components/FlowerWorkbenchModal';
 import { CreatureWorkbenchModal } from '@/components/CreatureWorkbenchModal';
 import { NeighborWorkbenchModal } from '@/components/NeighborWorkbenchModal';
 import { StarseaWorkbenchModal } from '@/components/StarseaWorkbenchModal';
+import { islets } from '@/utils/handbookStarsea';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key === 'handbook.back' ? '返回列表' : key,
+    t: (key: string, params?: { count?: number; id?: string }) => {
+      if (key === 'handbook.back') return '返回列表';
+      if (key === 'handbook.creatureCount') return `生物条目 ${params?.count}`;
+      if (key === 'handbook.unlistedCreature') return `未收录于生物图鉴 · 原始 ID #${params?.id}`;
+      return key;
+    },
     i18n: { language: 'zh-CN', resolvedLanguage: 'zh-CN' },
   }),
 }));
@@ -214,5 +220,77 @@ describe('workbench search', () => {
     expect(input.value).toBe('');
     expect(cards()).toHaveLength(165);
     expectReadablePlaceholder(input);
+  });
+});
+
+describe('cooking ingredient card reverse lookup', () => {
+  it.each([
+    ['甜饼果茶', '小麦', ['新春饺子', '姜饼曲奇', '琉璃水果派'], ['新春汤圆', '年有余庆羹', '潮汐优格']],
+    ['和煦花果茶', '苹果', ['羊羊得意糕'], ['潮汐优格', '琉璃水果派']],
+  ] as const)('filters by an ingredient in %s and clears back to all recipes', async (recipe, ingredient, included, excluded) => {
+    await render(React.createElement(CookingWorkbenchModal, { open: true, onClose, initialRecipeId: recipe }));
+    await click(button(new RegExp(`^${ingredient} · \\d+$`)));
+    expectBackCount(0);
+    const cards = () => dom.document.body.elements('article').map(text);
+    for (const name of included) expect(cards().some((card) => card.includes(name)), name).toBe(true);
+    for (const name of excluded) expect(cards().some((card) => card.includes(name)), name).toBe(false);
+    await click(button(`${ingredient} ×`));
+    expect(cards()).toHaveLength(165);
+  });
+});
+
+describe('starsea creature references', () => {
+  const creatureSection = () => dom.document.body.elements('section').find((section) =>
+    section.elements('h3').some((heading) => text(heading) === 'handbook.isletCreatures'))!;
+
+  it.each(islets)('renders every source reference under its group on $id', async (islet) => {
+    const onJumpToCreature = vi.fn();
+    await render(React.createElement(StarseaWorkbenchModal, {
+      open: true, onClose, initialIsletId: islet.id, onJumpToCreature,
+    }));
+    const groups = [['fish', 'fish'], ['shore', 'shore'], ['insects', 'insect']] as const;
+    const sourceCount = Object.values(islet.creatures).flat().length;
+    const section = creatureSection();
+    const cards = section.elements('article');
+    expect.soft(text(button(/^生物条目/))).toBe(`生物条目 ${sourceCount} ↓`);
+    expect.soft(cards).toHaveLength(sourceCount);
+    for (const [group, label] of groups) {
+      const ids = islet.creatures[group].map(String);
+      if (!ids.length) continue;
+      const heading = section.elements('h4').find((entry) => text(entry) === `handbook.labels.${label} (${ids.length})`);
+      expect.soft(heading, group).toBeDefined();
+      if (!heading) continue;
+      const entries = (heading.parentNode as WorkbenchElement).elements('article');
+      expect.soft(entries.map((entry) => entry.getAttribute('data-creature-id'))).toEqual(ids);
+    }
+    expect.soft(section.elements('p').some((entry) => text(entry) === 'handbook.noResults')).toBe(sourceCount === 0);
+
+    await click(button(BACK));
+    const gridCard = dom.document.body.elements('article').find((entry) =>
+      entry.elements('span').some((span) => text(span) === islet.names['zh-CN']));
+    expect.soft(gridCard && text(gridCard)).toContain(`生物条目 ${sourceCount}`);
+  });
+
+  it.each([
+    ['duskshore', '42015', 0],
+    ['bluehole-cliffs', '42016', 10],
+  ] as const)('shows the named shore reference on %s without invalid actions', async (isletId, id, knownCount) => {
+    const onJumpToCreature = vi.fn();
+    await render(React.createElement(StarseaWorkbenchModal, {
+      open: true, onClose, initialIsletId: isletId, onJumpToCreature,
+    }));
+    const section = creatureSection();
+    expect(section.elements('article')).toHaveLength(knownCount + 1);
+    const card = section.elements('article').find((entry) => entry.getAttribute('data-creature-id') === id)!;
+    expect(text(card)).toContain('贝壳');
+    expect(text(card)).toContain(`未收录于生物图鉴 · 原始 ID #${id}`);
+    expect(card.elements('button')).toHaveLength(0);
+    expect(card.elements('a')).toHaveLength(0);
+    expect(section.elements('button').filter((entry) => text(entry).includes('handbook.highlightMap'))).toHaveLength(knownCount);
+    expect(section.elements('p').some((entry) => text(entry) === 'handbook.noResults')).toBe(false);
+    if (knownCount) {
+      await click(section.elements('button').find((entry) => text(entry).endsWith('›'))!);
+      expect(onJumpToCreature).toHaveBeenCalledWith('43004');
+    }
   });
 });

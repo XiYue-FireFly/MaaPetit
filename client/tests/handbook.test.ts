@@ -144,10 +144,74 @@ describe('handbook catalog integration', () => {
     expect(daysUntilBirthday(2, 29, new Date(2027, 11, 31))).toBe(60);
   });
 
-  it('keeps all five handbook locale key sets in sync', () => {
-    for (const locale of [en, ja, ko, tw]) {
-      expect(Object.keys(locale.handbook)).toEqual(Object.keys(zh.handbook));
-      expect(Object.keys(locale.handbook.labels)).toEqual(Object.keys(zh.handbook.labels));
+  it('keeps all five handbook locale leaf keys and interpolation variables in sync', () => {
+    function signature(value: object, prefix = ''): Record<string, string[]> {
+      return Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => {
+        const path = prefix + key;
+        if (typeof entry === 'string') return [[path, (entry.match(/\{\{\s*\w+\s*\}\}/g) ?? [])
+          .map((token) => token.slice(2, -2).trim()).sort()]];
+        return Object.entries(signature(entry, path + '.'));
+      }));
     }
+
+    for (const locale of [en, ja, ko, tw]) {
+      expect(signature(locale.handbook)).toEqual(signature(zh.handbook));
+    }
+  });
+});
+
+describe('MaaPetit-exclusive recipe reverse lookup', () => {
+  const exclusive = CUISINE_RECIPES.filter((recipe) => !cookingDetails[recipe.name]);
+
+  it.each([
+    ['30215', ['新春饺子', '姜饼曲奇', '琉璃水果派']], // Wheat
+    ['30161', ['羊羊得意糕']], // Apple, quality 0
+    ['120110', ['羊羊得意糕']], // Strawberry, quality 1
+    ['120112', ['羊羊得意糕', '潮汐优格', '琉璃水果派']], // Strawberry, quality 2
+    ['120113', ['羊羊得意糕', '潮汐优格', '琉璃水果派']], // Strawberry, quality 3
+    ['120027', ['新春汤圆', '羊羊得意糕', '年有余庆羹', '新春饺子']], // Rice
+    ['120096', ['新春饺子']], // Corn also counts as grain in the cooking catalog
+    ['41002', ['年有余庆羹', '新春饺子']], // Grass carp
+    ['41270', ['年有余庆羹', '新春饺子']], // Salmon
+    ['43029', ['潮汐优格']], // Pearl oyster
+    ['43075', ['潮汐优格']], // Coconut snail
+    ['2000051', ['姜饼曲奇']], // Egg
+    ['2000052', ['姜饼曲奇', '琉璃水果派']], // Milk
+    ['43011', []], // Shrimp
+    ['43041', []], // Crab
+    ['43014', []], // Sea urchin
+    ['30220', []], // Tomato
+    ['56216', []], // Gold-quality flower
+    ['42015', []], // Listed in starsea, but not a cooking item
+    ['999999999', []],
+  ] as const)('matches only the expected exclusive recipes for item %s', (itemId, expected) => {
+    expect(exclusive).toHaveLength(19);
+    expect(exclusive.filter((recipe) => recipeUsesItem(recipe, itemId)).map((recipe) => recipe.name)).toEqual(expected);
+  });
+
+  it('leaves recipes without slots unmatched for every ingredient', () => {
+    const noSlots = exclusive.filter((recipe) => recipe.ingredients.length === 0);
+    expect(noSlots.filter((recipe) => recipe.category === 'miracle')).toHaveLength(8);
+    expect(noSlots.filter((recipe) => recipe.category === 'mysterious')).toHaveLength(4);
+    for (const recipe of noSlots) {
+      expect(Object.keys(cookingItems).filter((id) => recipeUsesItem(recipe, id)), recipe.name).toEqual([]);
+    }
+  });
+
+  it('uses only the exact slot lists for all 146 enriched recipes', () => {
+    const enriched = CUISINE_RECIPES.filter((recipe) => cookingDetails[recipe.name]);
+    expect(enriched).toHaveLength(146);
+    for (const recipe of enriched) {
+      const listed = [...new Set(cookingDetails[recipe.name].slotItems.flat())].sort();
+      expect(Object.keys(cookingItems).filter((id) => recipeUsesItem(recipe, id)).sort(), recipe.name).toEqual(listed);
+      expect(recipeUsesItem(recipe, '999999999'), recipe.name).toBe(false);
+    }
+  });
+});
+
+describe('starsea source references', () => {
+  it.each(['贝壳', '貝殼', 'Seashell'])('finds both islets by their unresolved shore item name %s', (query) => {
+    expect(filterIslets('encounter', query).map(({ id }) => id)).toContain('duskshore');
+    expect(filterIslets('taffeh-t31', query).map(({ id }) => id)).toContain('bluehole-cliffs');
   });
 });

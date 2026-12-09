@@ -1,5 +1,9 @@
 import details from '@/data/handbook/cookingDetails.json';
-import { CUISINE_RECIPES, type CuisineRecipe } from './cuisineRecipes';
+import cropData from '@/data/handbook/cropDetails.json';
+import {
+  CUISINE_RECIPES, PANTRY_OPTIONS, expandPantrySelection, type CuisineRecipe, type IngredientId,
+} from './cuisineRecipes';
+import { creatureById } from './handbookCreatures';
 import type { HandbookNames } from './handbook';
 
 interface RecipeDetails {
@@ -22,8 +26,37 @@ export const cookingItems: Readonly<Record<string, { name: string; enName: strin
 export const cuisineById = new Map(CUISINE_RECIPES.map((recipe) => [recipe.id, recipe]));
 export const cuisineByName = new Map(CUISINE_RECIPES.map((recipe) => [recipe.name, recipe]));
 
+const ingredientByName = new Map(PANTRY_OPTIONS.filter((option) => !option.isCategory)
+  .map(({ label, id }) => [label, id]));
+const ingredientByCropItem = new Map(Object.values(cropData.crops).flatMap(({ ingredientId, fruits }) =>
+  Object.values(fruits).map((id) => [String(id), ingredientId.replaceAll('-', '_') as IngredientId] as const)));
+
+// 拾贝粥 lists the cooking catalog's full shellfish group, alongside its grain group.
+const shellfishIds = new Set(cookingDetails['拾贝粥'].slotItems.flat()
+  .filter((id) => creatureById.get(id)?.kind === 'shore'));
+const minimumQuality = { normal: 0, purple: 2, gold: 3 };
+
+function pantryForItem(itemId: string, name: string) {
+  const ingredient = ingredientByCropItem.get(itemId) ?? ingredientByName.get(name);
+  if (ingredient === 'corn') return expandPantrySelection(['corn', 'any_grain']);
+  if (ingredient) return expandPantrySelection([ingredient]);
+  if (creatureById.get(itemId)?.kind === 'fish') return expandPantrySelection(['any_fish']);
+  if (shellfishIds.has(itemId)) return expandPantrySelection(['shellfish']);
+  if (creatureById.get(itemId)?.kind === 'shore') return expandPantrySelection(['any_seafood']);
+  return expandPantrySelection([]);
+}
+
 export function recipeUsesItem(recipe: CuisineRecipe, itemId: string) {
-  return cookingDetails[recipe.name]?.slotItems.some((slot) => slot.includes(itemId)) ?? false;
+  if (!Object.prototype.hasOwnProperty.call(cookingItems, itemId)) return false;
+
+  const detail = cookingDetails[recipe.name];
+  if (detail) return detail.slotItems.some((slot) => slot.includes(itemId));
+  if (!recipe.ingredients.length) return false;
+
+  const item = cookingItems[itemId];
+  const pantry = pantryForItem(itemId, item.name);
+  return recipe.ingredients.some((slot) =>
+    item.quality >= minimumQuality[slot.quality] && slot.accepts.some((accepted) => pantry.has(accepted)));
 }
 
 export function relatedRecipes(recipe: CuisineRecipe) {
