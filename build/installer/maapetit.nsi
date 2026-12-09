@@ -38,10 +38,77 @@ LangString InvalidPath ${LANG_ENGLISH} "Choose a separate writable user folder, 
 LangString KeepData ${LANG_SIMPCHINESE} "是否同时删除本目录中的配置、缓存和日志？选择“否”保留用户数据（推荐）。"
 LangString KeepData ${LANG_ENGLISH} "Also delete configuration, cache and logs in this folder? Choose No to keep your data (recommended)."
 
-; GetFullPathName normalizes .. and trailing separators before checking roots.
+; Unlike NSIS GetFullPathName, the Win32 API accepts directories not yet on disk.
+; Stack input/output; all registers and the incoming error flag are preserved.
+!macro DefineNormalizePath PREFIX
+Function ${PREFIX}NormalizePath
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  StrCpy $4 0
+  ${If} ${Errors}
+    StrCpy $4 1
+  ${EndIf}
+  System::Call 'kernel32::GetFullPathNameW(w r0, i ${NSIS_MAX_STRLEN}, w .r2, p 0) i.r1'
+  ${If} $1 > 0
+  ${AndIf} $1 < ${NSIS_MAX_STRLEN}
+    StrCpy $0 $2
+    ${Do}
+      StrLen $1 $0
+      ${If} $1 <= 3
+        ${ExitDo}
+      ${EndIf}
+      StrCpy $3 $0 1 -1
+      ${If} $3 != "\"
+        ${ExitDo}
+      ${EndIf}
+      IntOp $1 $1 - 1
+      StrCpy $0 $0 $1
+    ${Loop}
+  ${Else}
+    StrCpy $0 ""
+  ${EndIf}
+  ${If} $4 = 1
+    SetErrors
+  ${Else}
+    ClearErrors
+  ${EndIf}
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+!macroend
+!insertmacro DefineNormalizePath ""
+!insertmacro DefineNormalizePath "un."
+
 !macro SafeDirectory PREFIX
 Function ${PREFIX}VerifyDirectory
-  GetFullPathName $0 "$INSTDIR"
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  StrCpy $4 "$INSTDIR"
+  StrCmp $4 "" invalid
+  System::Call 'shlwapi::PathGetDriveNumberW(w r4) i.r2'
+  ${If} $2 < 0
+    Goto invalid
+  ${EndIf}
+  StrCpy $2 $4 1 1
+  StrCmp $2 ":" 0 invalid
+  StrCpy $2 $4 1 2
+  ${If} $2 != "\"
+  ${AndIf} $2 != "/"
+    Goto invalid
+  ${EndIf}
+  Push $4
+  Call ${PREFIX}NormalizePath
+  Pop $0
   !if "${PREFIX}" == "un."
     ${un.GetRoot} "$0" $1
   !else
@@ -52,22 +119,63 @@ Function ${PREFIX}VerifyDirectory
   StrCmp $0 "$1" invalid
   StrCpy $2 $0 2
   StrCmp $2 "\\" invalid
-  !insertmacro RejectTree "$TEMP"
-  !insertmacro RejectTree "$PROGRAMFILES"
-  !insertmacro RejectTree "$PROGRAMFILES64"
-  !insertmacro RejectTree "$WINDIR"
+  !insertmacro RejectTree "${PREFIX}" "$TEMP"
+  !insertmacro RejectTree "${PREFIX}" "$PROGRAMFILES"
+  !insertmacro RejectTree "${PREFIX}" "$PROGRAMFILES64"
+  !insertmacro RejectTree "${PREFIX}" "$WINDIR"
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  ClearErrors
   Return
 invalid:
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
   SetErrors
 FunctionEnd
 !macroend
-!macro RejectTree DIR
-  GetFullPathName $2 "${DIR}"
-  StrCmp $0 $2 invalid
-  StrCpy $2 "$2\"
-  StrLen $3 $2
-  StrCpy $3 $0 $3
-  StrCmp $3 $2 invalid
+; $0 is the normalized candidate, $2 a normalized protected tree.
+!macro RejectNormalizedTree
+  ${If} $2 != ""
+    StrCmp $0 $2 invalid
+    StrCpy $3 "$2\"
+    StrLen $5 $3
+    StrCpy $5 $0 $5
+    StrCmp $5 $3 invalid
+  ${EndIf}
+!macroend
+!macro RejectTree PREFIX DIR
+  Push "${DIR}"
+  Call ${PREFIX}NormalizePath
+  Pop $2
+  !insertmacro RejectNormalizedTree
+  ${If} $2 != ""
+    ; Test both aliases, since an existing parent can have an 8.3 spelling.
+    StrCpy $4 $2
+    System::Call 'kernel32::GetLongPathNameW(w r4, w .r2, i ${NSIS_MAX_STRLEN}) i.r3'
+    ${If} $3 > 0
+    ${AndIf} $3 < ${NSIS_MAX_STRLEN}
+      Push $2
+      Call ${PREFIX}NormalizePath
+      Pop $2
+      !insertmacro RejectNormalizedTree
+    ${EndIf}
+    System::Call 'kernel32::GetShortPathNameW(w r4, w .r2, i ${NSIS_MAX_STRLEN}) i.r3'
+    ${If} $3 > 0
+    ${AndIf} $3 < ${NSIS_MAX_STRLEN}
+      Push $2
+      Call ${PREFIX}NormalizePath
+      Pop $2
+      !insertmacro RejectNormalizedTree
+    ${EndIf}
+  ${EndIf}
 !macroend
 !insertmacro SafeDirectory ""
 !insertmacro SafeDirectory "un."
@@ -109,7 +217,9 @@ inspect_python:
   System::Call 'kernel32::QueryFullProcessImageNameW(p r5, i 0, p r6, p r7) i.r8'
   StrCmp $8 0 free_python_length
   System::Call '*$6(&w520.r9)'
-  GetFullPathName $R0 "$INSTDIR"
+  Push "$INSTDIR"
+  Call ${PREFIX}NormalizePath
+  Pop $R0
   StrCmp $R0 "" free_python_length
   StrLen $R2 $R0
   IntOp $R2 $R2 - 1

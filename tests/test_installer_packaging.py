@@ -3,9 +3,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from unittest import mock
 import zipfile
 
@@ -50,7 +53,19 @@ class InstallerPackagingTests(unittest.TestCase):
         self.assertIn('python.exe', text)
         self.assertIn('pythonw.exe', text)
         self.assertIn('static file whitelist', text)
+        self.assertNotRegex(text, r'(?m)^\s*GetFullPathName\s')
+        self.assertIn('!insertmacro DefineNormalizePath ""', text)
+        self.assertIn('!insertmacro DefineNormalizePath "un."', text)
+        self.assertIn('Call ${PREFIX}NormalizePath', safe_directory)
+        self.assertIn('PathGetDriveNumberW(w r4)', safe_directory)
+        self.assertIn('GetFullPathNameW(w r0, i ${NSIS_MAX_STRLEN}, w .r2, p 0)', text)
+        reject_tree = text.split('!macro RejectTree PREFIX DIR', 1)[1].split('!macroend', 1)[0]
+        self.assertIn('Call ${PREFIX}NormalizePath', reject_tree)
+        self.assertIn('GetLongPathNameW(w r4', reject_tree)
+        self.assertIn('GetShortPathNameW(w r4', reject_tree)
+        self.assertNotRegex(reject_tree, r'\+[0-9]+')
         check_running = text.split('!macro CheckRunning PREFIX', 1)[1].split('!macroend', 1)[0]
+        self.assertIn('Call ${PREFIX}NormalizePath', check_running)
         self.assertIn('StrCmp $R0 "" free_python_length', check_running)
         self.assertIn('IntOp $R2 $R2 - 1', check_running)
         self.assertIn('StrCmp $R3 "\\" python_path_normalized', check_running)
@@ -135,6 +150,170 @@ class InstallerPackagingTests(unittest.TestCase):
             self.assertEqual(result, output.resolve())
             self.assertTrue(output.is_file())
             self.assertGreater(output.stat().st_size, 0)
+
+    @unittest.skipUnless(release.find_makensis() is not None, "NSIS makensis not installed")
+    def test_real_makensis_verify_directory_accepts_nonexistent_and_rejects_unsafe(self):
+        # Compile the production macros, not a Python reimplementation of their policy.
+        text = (ROOT / "build/installer/maapetit.nsi").read_text(encoding="utf-8-sig")
+        macros = {
+            match.group(1): match.group(0)
+            for match in re.finditer(r"(?ms)^!macro (\w+)[^\n]*\n.*?^!macroend[^\S\n]*$", text)
+        }
+        macro_names = ("DefineNormalizePath", "RejectNormalizedTree", "RejectTree", "SafeDirectory")
+        definitions = "\n".join(macros[name] for name in macro_names if name in macros)
+        normalize_instances = (
+            '!insertmacro DefineNormalizePath ""\n!insertmacro DefineNormalizePath "un."'
+            if "DefineNormalizePath" in macros else ""
+        )
+        suffix = "MaaPetit-nonexistent-test-" + uuid.uuid4().hex
+        cases = [
+            ("default_new", f"$LOCALAPPDATA\\Programs\\{suffix}", True),
+            ("alternate_drive_new", f"D:\\{suffix}", True),
+            ("unicode_new", f"E:\\星布谷地\\{suffix}", True),
+            ("trailing_separator", f"D:\\Games\\{suffix}\\", True),
+            ("forward_separators", f"D:/Games/{suffix}", True),
+            ("safe_parent", f"D:\\Games\\sub\\..\\{suffix}", True),
+            ("spaces_and_parentheses", f'D:\\Games\\Name (space)\\{suffix}', True),
+            ("temp_sibling", f"$TEMP-safe\\{suffix}", True),
+            ("empty", "", False),
+            ("system_drive_root", "C:\\", False),
+            ("alternate_drive_root", "D:\\", False),
+            ("bare_drive", "D:", False),
+            ("drive_relative", "D:MaaPetit", False),
+            ("relative", "MaaPetit", False),
+            ("unc", "\\\\server\\share\\MaaPetit", False),
+            ("invalid_drive_letter", "1:\\MaaPetit", False),
+            ("parent_to_root", "D:\\foo\\..", False),
+            ("temp_root", "$TEMP", False),
+            ("temp_child", "$TEMP\\MaaPetit", False),
+            ("program_files_root", "$PROGRAMFILES", False),
+            ("program_files_child", "$PROGRAMFILES\\MaaPetit", False),
+            ("program_files64_root", "$PROGRAMFILES64", False),
+            ("program_files64_child", "$PROGRAMFILES64\\MaaPetit", False),
+            ("windows_root", "$WINDIR", False),
+            ("windows_child", "$WINDIR\\MaaPetit", False),
+            ("parent_into_windows", "C:\\Program Files\\..\\Windows\\MaaPetit", False),
+        ]
+        statements = []
+        absent_labels = []
+        for label, candidate, _accepted in cases:
+            # NSIS sanitizes '/' out of its special $INSTDIR variable on assignment.
+            # Exercise the real lexical helper first for raw forward-slash input.
+            assignment = [f'  StrCpy $INSTDIR "{candidate}"']
+            if label == "forward_separators" and "DefineNormalizePath" in macros:
+                assignment = [f'  Push "{candidate}"', '  Call ${PREFIX}NormalizePath', '  Pop $INSTDIR']
+            if _accepted:
+                absent_labels.append(label + '_absent')
+                assignment.extend([
+                    '  ${If} ${FileExists} "$INSTDIR\\."',
+                    f'    FileWrite $R9 "{label}_absent:PRESENT$\\r$\\n"',
+                    '  ${Else}', f'    FileWrite $R9 "{label}_absent:ABSENT$\\r$\\n"',
+                    '  ${EndIf}',
+                ])
+            statements.extend([
+                *assignment,
+                '  ClearErrors',
+                '  Call ${PREFIX}VerifyDirectory',
+                '  ${If} ${Errors}',
+                f'    FileWrite $R9 "{label}:REJECT$\\r$\\n"',
+                '  ${Else}',
+                f'    FileWrite $R9 "{label}:ACCEPT$\\r$\\n"',
+                '  ${EndIf}',
+            ])
+
+        # Exercise actual long/short aliases when Windows supplies them (including
+        # unchanged paths on volumes with 8.3 name creation disabled).
+        alias_labels = []
+        for folder in ("TEMP", "PROGRAMFILES", "PROGRAMFILES64", "WINDIR"):
+            for spelling in ("Long", "Short"):
+                label = f'{folder.lower()}_{spelling.lower()}_alias'
+                alias_labels.append(label)
+                statements.extend([
+                    f'  StrCpy $R8 "${folder}"',
+                    f"  System::Call 'kernel32::Get{spelling}PathNameW(w R8, w .R7, i ${{NSIS_MAX_STRLEN}}) i.R6'",
+                    '  ${If} $R6 > 0',
+                    '  ${AndIf} $R6 < ${NSIS_MAX_STRLEN}',
+                    f'    StrCpy $INSTDIR "$R7\\{suffix}"',
+                    '    ClearErrors', '    Call ${PREFIX}VerifyDirectory',
+                    '    ${If} ${Errors}',
+                    f'      FileWrite $R9 "{label}:REJECT$\\r$\\n"',
+                    '    ${Else}', f'      FileWrite $R9 "{label}:ACCEPT$\\r$\\n"',
+                    '    ${EndIf}',
+                    '  ${Else}', f'    FileWrite $R9 "{label}:API_ERROR$\\r$\\n"',
+                    '  ${EndIf}',
+                ])
+
+        # Lexical normalization preserves caller registers and the incoming error
+        # flag. VerifyDirectory instead explicitly replaces the flag with its result.
+        helper_labels = []
+        if "DefineNormalizePath" in macros:
+            helper_labels = ['normalize_clean', 'normalize_error', 'normalize_registers',
+                             'verify_clears_error', 'verify_registers', 'reject_registers']
+            statements.extend([
+                *[f'  StrCpy ${i} "sentinel-{i}"' for i in range(6)],
+                f'  StrCpy $R8 "D:/Name (space)/literal$\\\"/{suffix}//"',
+                '  ClearErrors', '  Push $R8', '  Call ${PREFIX}NormalizePath', '  Pop $R7',
+                '  ${If} ${Errors}', '    FileWrite $R9 "normalize_clean:FAIL$\\r$\\n"',
+                '  ${Else}',
+                f'    ${{If}} $R7 == "D:\\Name (space)\\literal$\\\"\\{suffix}"',
+                '      FileWrite $R9 "normalize_clean:PASS$\\r$\\n"',
+                '    ${Else}', '      FileWrite $R9 "normalize_clean:FAIL$\\r$\\n"',
+                '    ${EndIf}', '  ${EndIf}',
+                '  SetErrors', '  Push $R8', '  Call ${PREFIX}NormalizePath', '  Pop $R7',
+                '  ${If} ${Errors}', '    FileWrite $R9 "normalize_error:PASS$\\r$\\n"',
+                '  ${Else}', '    FileWrite $R9 "normalize_error:FAIL$\\r$\\n"', '  ${EndIf}',
+                '  FileWrite $R9 "normalize_registers:$0|$1|$2|$3|$4|$5$\\r$\\n"',
+                f'  StrCpy $INSTDIR "D:\\{suffix}"', '  SetErrors', '  Call ${PREFIX}VerifyDirectory',
+                '  ${If} ${Errors}', '    FileWrite $R9 "verify_clears_error:FAIL$\\r$\\n"',
+                '  ${Else}', '    FileWrite $R9 "verify_clears_error:PASS$\\r$\\n"', '  ${EndIf}',
+                '  FileWrite $R9 "verify_registers:$0|$1|$2|$3|$4|$5$\\r$\\n"',
+                '  StrCpy $INSTDIR "$WINDIR\\MaaPetit"', '  Call ${PREFIX}VerifyDirectory',
+                '  FileWrite $R9 "reject_registers:$0|$1|$2|$3|$4|$5$\\r$\\n"',
+            ])
+
+        with tempfile.TemporaryDirectory(prefix="maapetit-nsis-path-") as temp:
+            root = Path(temp)
+            executable = root / "verify-path.exe"
+            source = root / "verify-path.nsi"
+            source.write_text(
+                '\n'.join([
+                    'Unicode true', '!include "LogicLib.nsh"', '!include "FileFunc.nsh"',
+                    'Name "MaaPetit directory validation test"',
+                    f'OutFile "{release.nsis_string(str(executable))}"',
+                    'RequestExecutionLevel user', 'SilentInstall silent', 'SilentUnInstall silent',
+                    definitions, normalize_instances,
+                    '!insertmacro SafeDirectory ""', '!insertmacro SafeDirectory "un."',
+                    '!macro RunChecks PREFIX TAG', 'Function ${PREFIX}RunChecks',
+                    '  FileOpen $R9 "$EXEDIR\\verify-${TAG}.txt" w',
+                    *statements, '  FileClose $R9', 'FunctionEnd', '!macroend',
+                    '!insertmacro RunChecks "" "install"', '!insertmacro RunChecks "un." "uninstall"',
+                    'Section', '  Call RunChecks',
+                    '  WriteUninstaller "$EXEDIR\\verify-un.exe"', 'SectionEnd',
+                    'Section "Uninstall"', '  Call un.RunChecks', 'SectionEnd',
+                ]) + '\n', encoding="utf-8-sig",
+            )
+            # Only this isolated harness is executed. No production installer or registry code.
+            subprocess.run([str(release.find_makensis()), "/INPUTCHARSET", "UTF8", str(source)],
+                           cwd=root, check=True, capture_output=True, text=True, timeout=30)
+            subprocess.run([str(executable), "/S"], cwd=root, check=True, timeout=30)
+            subprocess.run([str(root / "verify-un.exe"), "/S", f"_?={root}"],
+                           cwd=root, check=True, timeout=30)
+            for prefix in ("install", "uninstall"):
+                actual = dict(line.split(":", 1) for line in
+                              (root / f"verify-{prefix}.txt").read_text(encoding="ascii").splitlines())
+                for label, _candidate, accepted in cases:
+                    with self.subTest(prefix=prefix, path=label):
+                        self.assertEqual(actual[label], "ACCEPT" if accepted else "REJECT")
+                for label in alias_labels:
+                    with self.subTest(prefix=prefix, alias=label):
+                        self.assertEqual(actual[label], "REJECT")
+                for label in absent_labels:
+                    with self.subTest(prefix=prefix, absent=label):
+                        self.assertEqual(actual[label], "ABSENT")
+                for label in helper_labels:
+                    with self.subTest(prefix=prefix, helper=label):
+                        expected = '|'.join(f'sentinel-{i}' for i in range(6)) if 'registers' in label else 'PASS'
+                        self.assertEqual(actual[label], expected)
 
     def test_zip_input_rejects_traversal_and_supports_a_wrapped_runtime(self):
         with tempfile.TemporaryDirectory() as temp:
