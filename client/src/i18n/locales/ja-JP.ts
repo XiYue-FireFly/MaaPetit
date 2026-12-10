@@ -1494,6 +1494,11 @@ export default {
         shortLabel: '拾得',
         hint: '「[F] 拾う / 採集 / 収穫」表示を認識して自動で F を押します（NPC 誤会話なし）',
       },
+      AssistPickupModes: {
+        tap: 'タップ（サンゴ/貝殻）',
+        hold: '長押し（花）',
+        step_forward: '一歩前進（伐採）',
+      },
       AssistFishing: {
         label: '自動釣り上げ',
         shortLabel: '釣り',

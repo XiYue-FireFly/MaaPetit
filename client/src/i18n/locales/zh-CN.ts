@@ -1458,6 +1458,11 @@ export default {
         shortLabel: '拾取',
         hint: '识别「[F] 拾取 / 采集 / 收获」自动按 F，不误触 NPC',
       },
+      AssistPickupModes: {
+        tap: '点按（珊瑚/贝壳）',
+        hold: '长按（花卉）',
+        step_forward: '向前一步（砍树）',
+      },
       AssistFishing: {
         label: '自动提竿',
         shortLabel: '提竿',

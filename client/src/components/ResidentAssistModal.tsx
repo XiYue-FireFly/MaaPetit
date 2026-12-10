@@ -41,6 +41,9 @@ export interface AssistItemMeta {
   icon: LucideIcon;
 }
 
+export type PickupMode = 'tap' | 'hold' | 'step_forward';
+const PICKUP_MODES: readonly PickupMode[] = ['tap', 'hold', 'step_forward'];
+
 export const ASSIST_ITEMS: readonly AssistItemMeta[] = [
   { key: 'AssistDialogue', category: 'explore', icon: MessageSquareMore },
   { key: 'AssistPickup', category: 'explore', icon: Hand },
@@ -97,6 +100,12 @@ export function ResidentAssistModal({
 }: ResidentAssistModalProps) {
   const { t } = useTranslation();
   const explorationSettings = useAppStore((state) => state.explorationSettings);
+  const pickupModeOption = useAppStore((state) => state.globalOptionValues.AssistPickupMode);
+  const pickupMode: PickupMode =
+    pickupModeOption?.type === 'select' &&
+    (pickupModeOption.caseName === 'hold' || pickupModeOption.caseName === 'step_forward')
+      ? pickupModeOption.caseName
+      : 'tap';
   const { enabled: assistEnabled, status: assistStatus, error: assistError } =
     useExplorationStore();
 
@@ -119,6 +128,13 @@ export function ResidentAssistModal({
   const totalCount = ASSIST_ITEMS.length;
 
   if (!open) return null;
+
+  const handleSelectPickupMode = (mode: PickupMode) => {
+    useAppStore.getState().setGlobalOptionValue('AssistPickupMode', {
+      type: 'select',
+      caseName: mode,
+    });
+  };
 
   const handleToggleFeature = (feature: ExplorationFeature, next: boolean) => {
     const store = useAppStore.getState();
@@ -382,6 +398,38 @@ export function ResidentAssistModal({
                             <p className="mt-1 text-xs leading-relaxed text-text-secondary">
                               {itemHint}
                             </p>
+                            {item.key === 'AssistPickup' && (
+                              <div
+                                className="mt-2 flex flex-wrap gap-1"
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                }}
+                              >
+                                {PICKUP_MODES.map((mode) => {
+                                  const active = pickupMode === mode;
+                                  return (
+                                    <button
+                                      key={mode}
+                                      type="button"
+                                      onClick={(event) => {
+                                        event.preventDefault();
+                                        event.stopPropagation();
+                                        handleSelectPickupMode(mode);
+                                      }}
+                                      className={clsx(
+                                        'rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors',
+                                        active
+                                          ? 'border-accent/50 bg-accent/15 text-accent'
+                                          : 'border-border/70 bg-bg-primary/70 text-text-secondary hover:border-accent/35 hover:text-text-primary',
+                                      )}
+                                    >
+                                      {t(`residentAssist.features.AssistPickupModes.${mode}`)}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         </div>
                         <div className="pt-0.5 shrink-0">

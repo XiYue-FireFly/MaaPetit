@@ -1480,6 +1480,11 @@ export default {
         shortLabel: '줍기',
         hint: '\'[F] 줍기 / 채집 / 수확\' 안내를 인식해 자동으로 F를 누르며 NPC를 잘못 누르지 않습니다',
       },
+      AssistPickupModes: {
+        tap: '짧게 누르기(산호/조개)',
+        hold: '길게 누르기(꽃)',
+        step_forward: '앞으로 한 걸음(벌목)',
+      },
       AssistFishing: {
         label: '자동 낚시 릴 감기',
         shortLabel: '낚시',

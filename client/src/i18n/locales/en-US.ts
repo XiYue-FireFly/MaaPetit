@@ -1493,6 +1493,11 @@ export default {
         shortLabel: 'Pickup',
         hint: 'Presses F on [F] Pick up / Gather / Harvest prompts without talking to NPCs',
       },
+      AssistPickupModes: {
+        tap: 'Tap (Coral/Shells)',
+        hold: 'Hold (Flowers)',
+        step_forward: 'Step Forward (Trees)',
+      },
       AssistFishing: {
         label: 'Auto-Reel Fishing',
         shortLabel: 'Fishing',
