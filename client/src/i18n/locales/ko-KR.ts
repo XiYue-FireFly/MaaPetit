@@ -257,6 +257,12 @@ export default {
     "copyFailed": "복사하지 못했습니다. 다시 시도하세요",
     "copyIdentity": "별하늘 코드 또는 UID 복사",
     "operationFailed": "작업을 완료하지 못했습니다. 나중에 다시 시도하세요",
+    "errors": {
+        "invalidRequest": "입력 정보가 올바르지 않습니다. 내용을 확인한 후 다시 시도하세요.",
+        "rejected": "사이트에서 요청을 수락하지 않았습니다. 입력 내용을 확인하거나 새로고침한 후 다시 시도하세요.",
+        "rateLimited": "요청이 너무 많습니다. 잠시 기다린 후 다시 시도하세요.",
+        "unavailable": "사이트에 연결할 수 없습니다. 네트워크를 확인하거나 나중에 다시 시도하세요."
+    },
     "like": "좋아요",
     "closePost": "게시 종료",
     "soldOut": "품절 표시",

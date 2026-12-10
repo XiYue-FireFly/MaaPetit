@@ -257,6 +257,12 @@ export default {
     "copyFailed": "複製失敗，請重試",
     "copyIdentity": "複製星空碼或UID",
     "operationFailed": "操作失敗，請稍後重試",
+    "errors": {
+        "invalidRequest": "提交資訊不符合要求，請檢查填寫內容後重試。",
+        "rejected": "聚合站未接受本次操作，請檢查填寫內容或重新整理後重試。",
+        "rateLimited": "操作過於頻繁，請稍等片刻再試。",
+        "unavailable": "暫時無法連線至聚合站，請檢查網路或稍後重試。"
+    },
     "like": "按讚",
     "closePost": "關閉發佈",
     "soldOut": "標記售完",

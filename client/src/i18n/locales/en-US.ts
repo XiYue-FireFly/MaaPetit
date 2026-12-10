@@ -257,6 +257,12 @@ export default {
     "copyFailed": "Copy failed. Please try again.",
     "copyIdentity": "Copy star code or UID",
     "operationFailed": "Operation failed. Please try again later.",
+    "errors": {
+        "invalidRequest": "The submitted information is invalid. Check your entries and try again.",
+        "rejected": "The site did not accept this action. Check your entries or refresh and try again.",
+        "rateLimited": "Too many requests. Please wait a moment and try again.",
+        "unavailable": "Cannot connect to the site. Check your network or try again later."
+    },
     "like": "Like",
     "closePost": "Close post",
     "soldOut": "Mark sold out",
