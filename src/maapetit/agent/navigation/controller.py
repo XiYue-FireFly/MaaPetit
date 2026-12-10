@@ -961,18 +961,28 @@ class ForegroundInput:
         return {"hold_seconds": hold, "settle_seconds": settle,
                 "forward_input_seconds": released_at-started}
 
-    def release_key(self, key):
+    def release_key(self, key, *, strict: bool = False):
         if key not in self.held:
             return
         if self._linux():
-            try:
+            if not strict:
                 try:
-                    self.controller.post_key_up(key).wait()
-                except (OSError, RuntimeError, ValueError):
-                    pass
-            finally:
-                self.held.discard(key)
-            return
+                    try:
+                        self.controller.post_key_up(key).wait()
+                    except (OSError, RuntimeError, ValueError):
+                        pass
+                finally:
+                    self.held.discard(key)
+                return
+            last_error: Exception | None = None
+            for _ in range(2):
+                try:
+                    if bool(self.controller.post_key_up(key).wait().succeeded):
+                        self.held.discard(key)
+                        return
+                except (OSError, RuntimeError, ValueError) as exc:
+                    last_error = exc
+            raise NavigationError(f"Linux 按键释放失败 (vk={key})。") from last_error
         try:
             if self.foreground():
                 try:
