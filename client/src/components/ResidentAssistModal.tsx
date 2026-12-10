@@ -362,8 +362,9 @@ export function ResidentAssistModal({
                     const itemLabel = t(`residentAssist.features.${item.key}.label`);
                     const itemHint = t(`residentAssist.features.${item.key}.hint`);
                     return (
-                      <label
+                      <div
                         key={item.key}
+                        onClick={() => handleToggleFeature(item.key, !checked)}
                         className={clsx(
                           'relative flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 transition-colors',
                           checked
@@ -401,10 +402,7 @@ export function ResidentAssistModal({
                             {item.key === 'AssistPickup' && (
                               <div
                                 className="mt-2 flex flex-wrap gap-1"
-                                onClick={(event) => {
-                                  event.preventDefault();
-                                  event.stopPropagation();
-                                }}
+                                onClick={(event) => event.stopPropagation()}
                               >
                                 {PICKUP_MODES.map((mode) => {
                                   const active = pickupMode === mode;
@@ -413,7 +411,6 @@ export function ResidentAssistModal({
                                       key={mode}
                                       type="button"
                                       onClick={(event) => {
-                                        event.preventDefault();
                                         event.stopPropagation();
                                         handleSelectPickupMode(mode);
                                       }}
@@ -436,15 +433,17 @@ export function ResidentAssistModal({
                           <input
                             type="checkbox"
                             role="switch"
+                            aria-label={itemLabel}
                             className="peer sr-only"
                             checked={checked}
+                            onClick={(event) => event.stopPropagation()}
                             onChange={(event) =>
                               handleToggleFeature(item.key, event.target.checked)
                             }
                           />
                           <SwitchTrack checked={checked} />
                         </div>
-                      </label>
+                      </div>
                     );
                   })}
                 </div>

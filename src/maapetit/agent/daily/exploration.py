@@ -1428,7 +1428,7 @@ class Exploration(Runtime):
         if mode == "hold":
             return self._hold_binding_interruptible(adapter, binding, self.PICKUP_HOLD_SECONDS)
         if mode == "step_forward":
-            acted = self._tap_binding(adapter, binding)
+            acted = self._hold_binding_interruptible(adapter, binding, self.PICKUP_HOLD_SECONDS)
             if not acted or self.stopped or not adapter.foreground():
                 return acted
             forward = self.game_keys.get("forward")
@@ -1442,7 +1442,7 @@ class Exploration(Runtime):
             if not self.stopped and adapter.foreground():
                 self._assist_pause(self.PICKUP_STEP_SETTLE_SECONDS)
                 if not self.stopped and adapter.foreground():
-                    self._tap_binding(adapter, binding)
+                    self._hold_binding_interruptible(adapter, binding, self.PICKUP_HOLD_SECONDS)
             return True
         return self._tap_binding(adapter, binding)
 

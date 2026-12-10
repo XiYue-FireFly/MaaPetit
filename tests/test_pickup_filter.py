@@ -361,42 +361,51 @@ class TestPickupModes(unittest.TestCase):
             u32.GetAsyncKeyState.side_effect = lambda vk: 0x8000 if vk in pressed_vks else 0
             return (u32, mock.Mock())
 
-        # 1) No keys held: verify exact sequence, W hold duration, and settle interval before 2nd F
-        with mock.patch.object(exp_mod.wall_time, "monotonic", side_effect=lambda: now[0]),              mock.patch.object(mouse_guard, "_apis", return_value=_fake_apis(set())):
+        # 1) No keys held: verify hold F -> hold W -> settle -> hold F timing
+        with mock.patch.object(exp_mod.wall_time, "monotonic", side_effect=lambda: now[0]), \
+             mock.patch.object(mouse_guard, "_apis", return_value=_fake_apis(set())):
             self.assertTrue(assist._trigger_pickup(adapter, True, mode="step_forward"))
         self.assertEqual(
             [(op, code) for _, op, code in events],
-            [("click", f_code), ("down", w_code), ("up", w_code), ("click", f_code)],
+            [
+                ("down", f_code), ("up", f_code),
+                ("down", w_code), ("up", w_code),
+                ("down", f_code), ("up", f_code),
+            ],
         )
-        t_w_down = events[1][0]
-        t_w_up = events[2][0]
-        t_f2 = events[3][0]
+        t_f1_down, t_f1_up = events[0][0], events[1][0]
+        t_w_down, t_w_up = events[2][0], events[3][0]
+        t_f2_down, t_f2_up = events[4][0], events[5][0]
+        self.assertGreaterEqual(t_f1_up - t_f1_down, 0.60)
+        self.assertAlmostEqual(t_f1_up - t_f1_down, 0.65, delta=0.06)
         self.assertGreaterEqual(t_w_up - t_w_down, 0.20)
         self.assertAlmostEqual(t_w_up - t_w_down, 0.22, delta=0.05)
-        self.assertGreaterEqual(t_f2 - t_w_up, 0.05)
-        self.assertAlmostEqual(t_f2 - t_w_up, 0.06, delta=0.02)
+        self.assertGreaterEqual(t_f2_down - t_w_up, 0.05)
+        self.assertAlmostEqual(t_f2_down - t_w_up, 0.06, delta=0.02)
+        self.assertGreaterEqual(t_f2_up - t_f2_down, 0.60)
+        self.assertAlmostEqual(t_f2_up - t_f2_down, 0.65, delta=0.06)
         self.assertEqual(adapter.held, set())
 
-        # 2) W alone, Shift+W, Ctrl+W: must NOT inject/release W
+        # 2) W alone, Shift+W, Ctrl+W: must NOT inject/release W, still hold F
         for pressed in ({w_code}, {0x10, w_code}, {0x11, w_code}):
             events.clear()
-            with mock.patch.object(exp_mod.wall_time, "monotonic", side_effect=lambda: now[0]),                  mock.patch.object(mouse_guard, "_apis", return_value=_fake_apis(pressed)):
+            with mock.patch.object(exp_mod.wall_time, "monotonic", side_effect=lambda: now[0]), \
+                 mock.patch.object(mouse_guard, "_apis", return_value=_fake_apis(pressed)):
                 self.assertTrue(assist._trigger_pickup(adapter, True, mode="step_forward"))
             self.assertEqual(
                 [(op, code) for _, op, code in events],
-                [("click", f_code), ("click", f_code)],
+                [("down", f_code), ("up", f_code), ("down", f_code), ("up", f_code)],
             )
 
         # 3) Unprobeable platform (e.g. Linux where _apis() returns None): conservative skip of W
         events.clear()
-        with mock.patch.object(exp_mod.wall_time, "monotonic", side_effect=lambda: now[0]),              mock.patch.object(mouse_guard, "_apis", return_value=None):
+        with mock.patch.object(exp_mod.wall_time, "monotonic", side_effect=lambda: now[0]), \
+             mock.patch.object(mouse_guard, "_apis", return_value=None):
             self.assertTrue(assist._trigger_pickup(adapter, True, mode="step_forward"))
         self.assertEqual(
             [(op, code) for _, op, code in events],
-            [("click", f_code), ("click", f_code)],
+            [("down", f_code), ("up", f_code), ("down", f_code), ("up", f_code)],
         )
-
-
 
     def test_hold_binding_linux_release_failure_retries_keeps_held_and_raises(self) -> None:
         from unittest import mock
