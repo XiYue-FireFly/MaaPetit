@@ -1165,7 +1165,7 @@ export function CropWorkbenchModal({
                         value: String(tr.bags),
                         label: t('cropWorkbench.tierOption', {
                           bags: tr.bags,
-                          score: tr.scoreBar > 0 ? tr.scoreBar + 1 : 0,
+                          score: tr.scoreBar,
                           time: formatDuration(tr.minutes, isZh),
                         }),
                       }))}

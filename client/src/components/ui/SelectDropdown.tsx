@@ -486,7 +486,7 @@ export function SelectDropdown({
           maxHeight: position.maxHeight,
         }}
         className={clsx(
-          'mxu-overlay-surface mp-select-spring fixed overflow-y-auto rounded-[10px] border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)] outline-none',
+          'mxu-overlay-surface fixed overflow-y-auto rounded-[10px] border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)] outline-none animate-in fade-in zoom-in-95 duration-100 motion-reduce:animate-none',
           portalZClass,
         )}
       >
@@ -553,7 +553,7 @@ export function SelectDropdown({
         ref={triggerRef}
         type="button"
         role="combobox"
-        aria-label={ariaLabel && triggerText ? `${ariaLabel}: ${triggerText}` : ariaLabel}
+        aria-label={ariaLabel && triggerText && ariaLabel !== triggerText ? `${ariaLabel}: ${triggerText}` : ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}

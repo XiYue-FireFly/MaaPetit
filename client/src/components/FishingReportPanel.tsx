@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { SelectDropdown } from './ui/SelectDropdown';
 import {
@@ -450,6 +450,12 @@ export function FishingReportPanel({
       return b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN');
     });
   }, [daysMap, knownFishRarity]);
+
+  useEffect(() => {
+    if (!loading && fishFilter !== 'all' && !availableSpecies.some(([name]) => name === fishFilter)) {
+      setFishFilter('all');
+    }
+  }, [availableSpecies, fishFilter, loading]);
 
   const monthTotals = useMemo(() => {
     let casts = 0;
@@ -1234,15 +1240,13 @@ export function FishingReportPanel({
                     options={[
                       { value: 'all', label: '全部鱼种' },
                       ...availableSpecies.map(([name, total]) => {
-                        const rarity = knownFishRarity[name];
+                        const rarity = getFishRarity(name, knownFishRarity[name]);
                         const dotClass =
                           rarity === 'gold'
                             ? 'bg-amber-400'
                             : rarity === 'purple'
                               ? 'bg-purple-400'
-                              : rarity === 'blue'
-                                ? 'bg-blue-400'
-                                : 'bg-text-muted/60';
+                              : 'bg-text-muted/60';
                         return {
                           value: name,
                           label: formatFishSelectOption(name, total, rarity),

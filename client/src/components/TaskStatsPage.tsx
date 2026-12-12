@@ -479,7 +479,6 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               options={sortedAccounts.map((acc) => ({
                 value: acc.key,
                 label: formatFishingAccountOption(acc),
-                leading: <span className="inline-block h-2 w-2 rounded-full bg-accent/80" />,
               }))}
             />
           ) : (
@@ -623,7 +622,6 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                   options={sortedAccounts.map((acc) => ({
                     value: acc.key,
                     label: formatFishingAccountOption(acc),
-                    leading: <span className="inline-block h-2 w-2 rounded-full bg-accent/80" />,
                   }))}
                 />
               ) : (
