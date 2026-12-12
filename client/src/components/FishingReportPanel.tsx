@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import clsx from 'clsx';
+import { SelectDropdown } from './ui/SelectDropdown';
 import {
   CalendarDays,
   ChevronLeft,
@@ -1218,26 +1219,38 @@ export function FishingReportPanel({
               {/* 鱼种筛选栏 */}
               {availableSpecies.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex items-center gap-1.5 text-xs text-text-secondary">
-                    <Filter className="h-3.5 w-3.5 text-text-muted" />
-                    <select
-                      aria-label="按鱼种筛选"
-                      value={fishFilter}
-                      onChange={(event) => {
-                        const val = event.target.value;
-                        setFishFilter(val);
-                        if (val !== 'all') setMetric('catches');
-                      }}
-                      className="max-w-52 h-8 rounded-[8px] border border-border-strong bg-bg-elevated px-2.5 text-xs text-text-primary outline-none focus:border-accent"
-                    >
-                      <option value="all">全部鱼种</option>
-                      {availableSpecies.map(([name, total]) => (
-                        <option key={name} value={name}>
-                          {formatFishSelectOption(name, total, knownFishRarity[name])}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <SelectDropdown
+                    ariaLabel="按鱼种筛选"
+                    value={fishFilter}
+                    onChange={(val) => {
+                      setFishFilter(val);
+                      if (val !== 'all') setMetric('catches');
+                    }}
+                    align="start"
+                    minMenuWidth={200}
+                    className="min-w-[160px] max-w-60"
+                    triggerClassName="!h-8 !rounded-[8px] !border-border-strong !bg-bg-elevated !px-2.5 !text-xs !text-text-primary"
+                    triggerLeading={<Filter className="h-3.5 w-3.5 text-text-muted" />}
+                    options={[
+                      { value: 'all', label: '全部鱼种' },
+                      ...availableSpecies.map(([name, total]) => {
+                        const rarity = knownFishRarity[name];
+                        const dotClass =
+                          rarity === 'gold'
+                            ? 'bg-amber-400'
+                            : rarity === 'purple'
+                              ? 'bg-purple-400'
+                              : rarity === 'blue'
+                                ? 'bg-blue-400'
+                                : 'bg-text-muted/60';
+                        return {
+                          value: name,
+                          label: formatFishSelectOption(name, total, rarity),
+                          leading: <span className={`inline-block h-2 w-2 rounded-full ${dotClass}`} />,
+                        };
+                      }),
+                    ]}
+                  />
                   {fishFilter !== 'all' && (
                     <button
                       type="button"
