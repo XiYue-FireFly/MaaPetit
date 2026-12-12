@@ -29,6 +29,7 @@ it.each(Object.entries({ 'zh-CN': zhCN, 'en-US': enUS, 'zh-TW': zhTW, 'ja-JP': j
       aggregator: ['reportRiskAction', 'reportRiskBannerTitle', 'reportRiskBannerBody', 'reportRiskDialogTitle', 'reportRiskDialogBody', 'reportRiskTarget', 'reportRiskOpenSite', 'reportRiskAcknowledge'],
       handbook: ['advancedIslet', 'notVisited'],
       flowerWorkbench: ['capacityReferenceTitle', 'capacityReferenceLoad', 'capacityReferenceFlowers', 'capacityReferenceExceeded'],
+      cropWorkbench: ['recommendationSafetyNote'],
       cookingWorkbench: ['pantryExactOnly', 'customizedBadge', 'ingredientCost'],
     };
     for (const [namespace, keys] of Object.entries(required)) {

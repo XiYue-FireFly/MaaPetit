@@ -1564,7 +1564,7 @@ export function FlowerWorkbenchModal({
                   const CHUNK_LOAD_LIMIT = 10000;
                   const FLOWER_UNIT_LOAD = 75;
                   const CHUNK_FLOWER_CAP = Math.floor(CHUNK_LOAD_LIMIT / FLOWER_UNIT_LOAD);
-                  const speciesCounts = new Map<string, { name: string; color: string; count: number }>();
+                  const speciesCounts = new Map<string, { key: string; name: string; color: string; count: number }>();
                   let totalFlowers = 0;
                   for (let i = 0; i < displayCells.length; i++) {
                     if (displayObstacles[i]) continue;
@@ -1577,6 +1577,7 @@ export function FlowerWorkbenchModal({
                       prev.count += 1;
                     } else {
                       speciesCounts.set(key, {
+                        key,
                         name: getFlowerDisplayName(cell.family, cell.color),
                         color: COLOR_SWATCHES[cell.color]?.bg ?? '#3b82f6',
                         count: 1,
@@ -1632,7 +1633,7 @@ export function FlowerWorkbenchModal({
                         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                           {speciesList.map((sp) => (
                             <span
-                              key={sp.name}
+                              key={sp.key}
                               className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg-secondary px-2 py-0.5 text-xs text-text-primary tabular-nums"
                             >
                               <span

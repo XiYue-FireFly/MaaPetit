@@ -355,7 +355,7 @@ export function CookingSlotPicker({
               ref={menuRef}
               style={menuStyle}
               className={clsx(
-                'fixed overflow-hidden rounded-xl border border-border-strong bg-bg-elevated shadow-[var(--mp-shadow-popover)] animate-in fade-in zoom-in-95 duration-100 motion-reduce:animate-none',
+                'fixed overflow-hidden rounded-xl border border-border-strong bg-bg-elevated shadow-[var(--mp-shadow-popover)]',
                 inBlockingModal ? 'z-[210]' : 'z-[180]',
               )}
             >

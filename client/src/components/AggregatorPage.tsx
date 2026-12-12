@@ -194,7 +194,7 @@ export default function AggregatorPage() {
           <div className="flex items-center gap-2 min-w-0">
             <ShieldAlert className="w-4 h-4 shrink-0 text-warning" />
             <span className="leading-relaxed">
-              <strong className="font-semibold text-warning">{t('aggregator.reportRiskBannerTitle')}</strong>
+              <strong className="font-semibold text-warning mr-1.5">{t('aggregator.reportRiskBannerTitle')}</strong>
               {t('aggregator.reportRiskBannerBody')}
             </span>
           </div>
@@ -311,7 +311,10 @@ export default function AggregatorPage() {
             </p>
           </div>
           <p className="text-text-secondary">
-            {t('aggregator.reportRiskTarget')}：<strong className="text-text-primary">{getVegetableReportTarget(overlay.item, itemName(overlay.item))}</strong>（{getItemAuthorName(overlay.item) || t('aggregator.anonymous')}）
+            <span>{t('aggregator.reportRiskTarget')}</span>
+            <span className="mx-1 text-text-muted">·</span>
+            <strong className="text-text-primary">{getVegetableReportTarget(overlay.item, itemName(overlay.item))}</strong>
+            <span className="ml-1.5 text-text-muted">({getItemAuthorName(overlay.item) || t('aggregator.anonymous')})</span>
           </p>
         </div>
       </AggregatorDialog>
