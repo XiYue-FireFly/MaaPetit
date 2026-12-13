@@ -3,6 +3,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   FlowQuickPickMenu,
+  canCloseFlowTab,
   computeTabRailScrollLeftForItem,
   computeTabRailWheelScrollDelta,
 } from '@/components/shell/DesktopMainWorkspace';
@@ -100,6 +101,51 @@ describe('flow tab rail horizontal scroll helpers', () => {
   });
 });
 
+describe('desktop flow tab close eligibility', () => {
+  it('keeps editing, running, and last flow tabs open', () => {
+    expect(
+      canCloseFlowTab({
+        openInstanceCount: 2,
+        isRunning: false,
+        isEditing: false,
+        isClosing: false,
+      }),
+    ).toBe(true);
+    expect(
+      canCloseFlowTab({
+        openInstanceCount: 2,
+        isRunning: false,
+        isEditing: true,
+        isClosing: false,
+      }),
+    ).toBe(false);
+    expect(
+      canCloseFlowTab({
+        openInstanceCount: 1,
+        isRunning: false,
+        isEditing: false,
+        isClosing: false,
+      }),
+    ).toBe(false);
+    expect(
+      canCloseFlowTab({
+        openInstanceCount: 2,
+        isRunning: true,
+        isEditing: false,
+        isClosing: false,
+      }),
+    ).toBe(false);
+    expect(
+      canCloseFlowTab({
+        openInstanceCount: 2,
+        isRunning: false,
+        isEditing: false,
+        isClosing: true,
+      }),
+    ).toBe(false);
+  });
+});
+
 describe('FlowQuickPickMenu close actions', () => {
   it('renders close buttons for closable overflowing flows without triggering selection on close', async () => {
     const onSelect = vi.fn();
@@ -166,7 +212,7 @@ describe('FlowQuickPickMenu close actions', () => {
     expect(closeButtons).toHaveLength(0);
   });
 
-  it('closes an eligible flow with the middle mouse button without selecting it', async () => {
+  it('blocks native autoscroll on mousedown and closes from a bubbled middle auxclick', async () => {
     const onSelect = vi.fn();
     const onCloseInstance = vi.fn();
     const instances = [
@@ -186,26 +232,72 @@ describe('FlowQuickPickMenu close actions', () => {
     );
 
     const menuItems = dom.document.body.elements('button').filter((button) => button.getAttribute('role') === 'menuitem');
-    const eligibleRow = menuItems.find((button) => button.textContent.includes('日常领奖'))?.parentNode;
-    const runningRow = menuItems.find((button) => button.textContent.includes('海岸巡逻自动钓鱼'))?.parentNode;
-    expect(eligibleRow).toBeDefined();
-    expect(runningRow).toBeDefined();
+    const eligibleMenuItem = menuItems.find((button) => button.textContent.includes('日常领奖'));
+    const runningMenuItem = menuItems.find((button) => button.textContent.includes('海岸巡逻自动钓鱼'));
+    expect(eligibleMenuItem).toBeDefined();
+    expect(runningMenuItem).toBeDefined();
 
-    const middleClick = {
-      type: 'auxclick',
+    const mouseDown = {
+      type: 'mousedown',
       button: 1,
       defaultPrevented: false,
       propagationStopped: false,
       preventDefault() { this.defaultPrevented = true; },
       stopPropagation() { this.propagationStopped = true; },
     };
-    eligibleRow!.dispatchEvent(middleClick as never);
-    runningRow!.dispatchEvent({ ...middleClick, defaultPrevented: false, propagationStopped: false } as never);
+    eligibleMenuItem!.dispatchEvent(mouseDown as never);
+    expect(mouseDown.defaultPrevented).toBe(true);
+
+    const middleClick = { ...mouseDown, type: 'auxclick', defaultPrevented: false, propagationStopped: false };
+    eligibleMenuItem!.dispatchEvent(middleClick as never);
+    const rightClick = { ...middleClick, button: 2, defaultPrevented: false, propagationStopped: false };
+    eligibleMenuItem!.dispatchEvent(rightClick as never);
+    const runningClick = { ...middleClick, defaultPrevented: false, propagationStopped: false };
+    runningMenuItem!.dispatchEvent(runningClick as never);
 
     expect(onCloseInstance).toHaveBeenCalledTimes(1);
     expect(onCloseInstance).toHaveBeenCalledWith(instances[0]);
     expect(onSelect).not.toHaveBeenCalled();
     expect(middleClick.defaultPrevented).toBe(true);
     expect(middleClick.propagationStopped).toBe(true);
+    expect(rightClick.defaultPrevented).toBe(false);
+    expect(rightClick.propagationStopped).toBe(false);
+    expect(runningClick.defaultPrevented).toBe(false);
+  });
+
+  it('does not close the last flow that is not already closing', async () => {
+    const onCloseInstance = vi.fn();
+    await render(
+      React.createElement(FlowQuickPickMenu, {
+        instances: [
+          { id: 'f1', name: '日常领奖', isRunning: false },
+          { id: 'f2', name: 'Config 1', isRunning: false },
+        ],
+        activeInstanceId: 'f1',
+        closingTabIds: ['f2'],
+        closeLabel: '关闭',
+        onSelect: vi.fn(),
+        onCloseInstance,
+      }),
+    );
+
+    const lastMenuItem = dom.document.body.elements('button').find(
+      (button) => button.getAttribute('role') === 'menuitem' && button.textContent.includes('日常领奖'),
+    );
+    expect(lastMenuItem).toBeDefined();
+
+    const mouseDown = {
+      type: 'mousedown',
+      button: 1,
+      defaultPrevented: false,
+      propagationStopped: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { this.propagationStopped = true; },
+    };
+    lastMenuItem!.dispatchEvent(mouseDown as never);
+    lastMenuItem!.dispatchEvent({ ...mouseDown, type: 'auxclick' } as never);
+
+    expect(onCloseInstance).not.toHaveBeenCalled();
+    expect(mouseDown.defaultPrevented).toBe(false);
   });
 });
