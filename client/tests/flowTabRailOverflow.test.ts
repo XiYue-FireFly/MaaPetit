@@ -165,4 +165,47 @@ describe('FlowQuickPickMenu close actions', () => {
       .filter((b) => b.getAttribute('data-testid')?.startsWith('quick-pick-close-'));
     expect(closeButtons).toHaveLength(0);
   });
+
+  it('closes an eligible flow with the middle mouse button without selecting it', async () => {
+    const onSelect = vi.fn();
+    const onCloseInstance = vi.fn();
+    const instances = [
+      { id: 'f1', name: '日常领奖', isRunning: false },
+      { id: 'f2', name: '海岸巡逻自动钓鱼', isRunning: true },
+    ];
+
+    await render(
+      React.createElement(FlowQuickPickMenu, {
+        instances,
+        activeInstanceId: 'f2',
+        closingTabIds: [],
+        closeLabel: '关闭',
+        onSelect,
+        onCloseInstance,
+      }),
+    );
+
+    const menuItems = dom.document.body.elements('button').filter((button) => button.getAttribute('role') === 'menuitem');
+    const eligibleRow = menuItems.find((button) => button.textContent.includes('日常领奖'))?.parentNode;
+    const runningRow = menuItems.find((button) => button.textContent.includes('海岸巡逻自动钓鱼'))?.parentNode;
+    expect(eligibleRow).toBeDefined();
+    expect(runningRow).toBeDefined();
+
+    const middleClick = {
+      type: 'auxclick',
+      button: 1,
+      defaultPrevented: false,
+      propagationStopped: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { this.propagationStopped = true; },
+    };
+    eligibleRow!.dispatchEvent(middleClick as never);
+    runningRow!.dispatchEvent({ ...middleClick, defaultPrevented: false, propagationStopped: false } as never);
+
+    expect(onCloseInstance).toHaveBeenCalledTimes(1);
+    expect(onCloseInstance).toHaveBeenCalledWith(instances[0]);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(middleClick.defaultPrevented).toBe(true);
+    expect(middleClick.propagationStopped).toBe(true);
+  });
 });

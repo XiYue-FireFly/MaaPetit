@@ -181,6 +181,12 @@ export function FlowQuickPickMenu({
           <div
             key={inst.id}
             onContextMenu={onContextMenu ? (e) => onContextMenu(e, inst.id) : undefined}
+            onAuxClick={(e) => {
+              if (e.button !== 1 || !canClose) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onCloseInstance(inst);
+            }}
             className={clsx(
               'group w-full h-8 px-1 rounded-[6px] transition-colors flex items-center gap-1',
               active
@@ -1054,6 +1060,12 @@ export function DesktopMainWorkspace() {
                         data-instance-id={inst.id}
                         role="tab"
                         aria-selected={isActive}
+                        onAuxClick={(e) => {
+                          if (e.button !== 1 || isEditing || instances.length <= 1 || inst.isRunning) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleRequestCloseInstances([inst.id], inst.name);
+                        }}
                         onClick={() => {
                           if (!isEditing) setActiveInstance(inst.id);
                         }}
