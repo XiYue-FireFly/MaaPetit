@@ -11,12 +11,14 @@ export function CatalogItemNameInput({
   disabled = false,
   maxLength = 15,
   placeholder,
+  ariaLabel,
 }: {
   value: string;
   onChange: (next: string) => void;
   disabled?: boolean;
   maxLength?: number;
   placeholder?: string;
+  ariaLabel?: string;
 }) {
   const { t } = useTranslation();
   const [suggestions, setSuggestions] = useState<ShopItemCatalogEntry[]>([]);
@@ -109,6 +111,7 @@ export function CatalogItemNameInput({
         maxLength={maxLength}
         disabled={disabled}
         placeholder={placeholder}
+        aria-label={ariaLabel ?? t('aggregator.itemName')}
         autoComplete="off"
         role="combobox"
         aria-expanded={open && suggestions.length > 0}
