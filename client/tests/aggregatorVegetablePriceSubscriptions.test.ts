@@ -3,6 +3,7 @@ import { aggregatorWindowKey } from '../src/services/aggregatorService';
 import {
   addAggregatorVegetablePriceSubscription,
   buildAggregatorVegetablePriceAlertText,
+  dispatchAggregatorVegetablePriceSubscriptions,
   findAggregatorVegetablePriceAlerts,
   loadAggregatorVegetablePriceSubscriptions,
   MAX_PRICE_ALERTS_PER_MESSAGE,
@@ -135,5 +136,109 @@ describe('aggregator vegetable price subscriptions', () => {
 
     expect(content).toContain('小麦 · highest price：price 24 coins');
     expect(content).not.toContain('highest price：小麦');
+  });
+
+  it('isolates single fetch failures and stale or wrong-window responses while still delivering healthy alerts', async () => {
+    const checkedAt = Date.parse('2026-12-14T13:00:00+08:00');
+    const windowKey = aggregatorWindowKey('vegetable_prices', checkedAt);
+    const subscriptions = [
+      { id: 'fail', crop: '小麦' },
+      { id: 'stale', crop: '辣椒' },
+      { id: 'wrong-window', crop: '水稻' },
+      { id: 'ok', crop: '番茄' },
+    ];
+    const sendAlert = vi.fn(async () => true);
+
+    const result = await dispatchAggregatorVegetablePriceSubscriptions(
+      subscriptions,
+      checkedAt,
+      async (crop) => {
+        if (crop === '小麦') throw new Error('network down');
+        if (crop === '辣椒') return { items: [{ id: 1, crops_data: '辣椒:24' }] as never, stale: true, windowKey };
+        if (crop === '水稻') return { items: [{ id: 2, crops_data: '水稻:24' }] as never, stale: false, windowKey: '2026-12-14#06' };
+        return { items: [{ id: 3, star_code: 'AB12CD34', crops_data: '番茄:48' }] as never, stale: false, windowKey };
+      },
+      sendAlert,
+      (alerts) => alerts.map((alert) => `${alert.subscription.id}:${alert.price}`).join('\n'),
+      () => subscriptions,
+    );
+
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+    expect(sendAlert).toHaveBeenCalledWith('ok:48', expect.any(Array));
+    expect(result.delivered.map((alert) => alert.subscription.id)).toEqual(['ok']);
+    expect(result.hadFailures).toBe(true);
+    expect(result.hasMore).toBe(false);
+    expect(result.sendFailed).toBe(false);
+  });
+
+  it('refills the batch when subscriptions are deleted mid-flight and marks retry when delivery fails', async () => {
+    const checkedAt = Date.parse('2026-12-14T13:00:00+08:00');
+    const windowKey = aggregatorWindowKey('vegetable_prices', checkedAt);
+    const crops = ['小麦', '辣椒', '水稻', '番茄', '菠萝', '卷心菜'];
+    const initial = crops.map((crop, index) => ({ id: `id-${index}`, crop }));
+    let latest = [...initial];
+
+    const refill = await dispatchAggregatorVegetablePriceSubscriptions(
+      initial,
+      checkedAt,
+      async (crop) => {
+        if (crop === '卷心菜') latest = initial.slice(1);
+        return { items: [{ id: 1, crops_data: `${crop}:24` }] as never, stale: false, windowKey };
+      },
+      async () => true,
+      (alerts) => alerts.map((alert) => alert.subscription.id).join(','),
+      () => latest,
+    );
+
+    expect(refill.delivered.map((alert) => alert.subscription.id)).toEqual(['id-1', 'id-2', 'id-3', 'id-4', 'id-5']);
+    expect(refill.hasMore).toBe(false);
+    expect(refill.sendFailed).toBe(false);
+
+    const failed = await dispatchAggregatorVegetablePriceSubscriptions(
+      initial.slice(0, 1),
+      checkedAt,
+      async (crop) => ({ items: [{ id: 1, crops_data: `${crop}:24` }] as never, stale: false, windowKey }),
+      async () => false,
+      (alerts) => alerts.map((alert) => alert.subscription.id).join(','),
+      () => initial.slice(0, 1),
+    );
+
+    expect(failed.delivered).toEqual([]);
+    expect(failed.sendFailed).toBe(true);
+    expect(failed.hasMore).toBe(true);
+  });
+
+  it('blocks duplicate or lower-price re-alerts in the same window via session highs while allowing new highs', async () => {
+    const checkedAt = Date.parse('2026-12-14T13:00:00+08:00');
+    const windowKey = aggregatorWindowKey('vegetable_prices', checkedAt);
+    const subscription = { id: 'wheat', crop: '小麦' };
+    const sentHighs = new Map([['wheat', { windowKey, price: 24 }]]);
+    const sendAlert = vi.fn(async () => true);
+
+    const lower = await dispatchAggregatorVegetablePriceSubscriptions(
+      [subscription],
+      checkedAt,
+      async () => ({ items: [{ id: 1, crops_data: '小麦:20' }] as never, stale: false, windowKey }),
+      sendAlert,
+      () => 'body',
+      () => [subscription],
+      { sentHighs },
+    );
+    expect(lower.delivered).toEqual([]);
+    expect(sendAlert).not.toHaveBeenCalled();
+
+    const nextWindowAt = Date.parse('2026-12-14T20:30:00+08:00');
+    const nextWindowKey = aggregatorWindowKey('vegetable_prices', nextWindowAt);
+    const nextWindow = await dispatchAggregatorVegetablePriceSubscriptions(
+      [subscription],
+      nextWindowAt,
+      async () => ({ items: [{ id: 2, crops_data: '小麦:20' }] as never, stale: false, windowKey: nextWindowKey }),
+      sendAlert,
+      () => 'body',
+      () => [subscription],
+      { sentHighs },
+    );
+    expect(nextWindow.delivered).toHaveLength(1);
+    expect(nextWindow.delivered[0].price).toBe(20);
   });
 });

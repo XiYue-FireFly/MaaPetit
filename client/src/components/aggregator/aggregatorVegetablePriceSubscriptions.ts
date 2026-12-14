@@ -164,9 +164,96 @@ export function selectAggregatorVegetablePriceAlertBatch(
   const currentById = new Map(
     sanitizeAggregatorVegetablePriceSubscriptions(subscriptions).map((subscription) => [subscription.id, subscription]),
   );
-  const pending = alerts.filter((alert) => currentById.get(alert.subscription.id)?.crop === alert.subscription.crop);
+  const pending = alerts.filter((alert) => {
+    const current = currentById.get(alert.subscription.id);
+    if (!current || current.crop !== alert.subscription.crop) return false;
+    if (
+      current.lastNotifiedWindow === alert.windowKey
+      && current.lastNotifiedPrice !== undefined
+      && alert.price <= current.lastNotifiedPrice
+    ) {
+      return false;
+    }
+    return true;
+  });
   const batchSize = Math.max(0, Math.floor(limit));
   return { batch: pending.slice(0, batchSize), hasMore: pending.length > batchSize };
+}
+
+export interface VegetablePriceSessionHigh {
+  windowKey: string;
+  price: number;
+}
+
+export interface VegetablePriceFetchResult {
+  items: AggregatorItem[];
+  stale?: boolean;
+  windowKey?: string;
+}
+
+export interface DispatchVegetablePriceSubscriptionsResult {
+  delivered: AggregatorVegetablePriceAlert[];
+  hadFailures: boolean;
+  hasMore: boolean;
+  sendFailed: boolean;
+}
+
+export async function dispatchAggregatorVegetablePriceSubscriptions(
+  subscriptions: readonly AggregatorVegetablePriceSubscription[],
+  checkedAt: number,
+  fetchItems: (crop: string | null) => Promise<VegetablePriceFetchResult>,
+  sendAlert: (content: string, batch: readonly AggregatorVegetablePriceAlert[]) => Promise<boolean>,
+  formatAlerts: (alerts: readonly AggregatorVegetablePriceAlert[]) => string,
+  getLatestSubscriptions: () => readonly AggregatorVegetablePriceSubscription[],
+  options: {
+    sentHighs?: ReadonlyMap<string, VegetablePriceSessionHigh>;
+    isActive?: () => boolean;
+    onFetchError?: (subscription: AggregatorVegetablePriceSubscription, error: unknown) => void;
+    limit?: number;
+  } = {},
+): Promise<DispatchVegetablePriceSubscriptionsResult> {
+  const isActive = options.isActive ?? (() => true);
+  const expectedWindowKey = aggregatorWindowKey('vegetable_prices', checkedAt);
+  const alerts: AggregatorVegetablePriceAlert[] = [];
+  let hadFailures = false;
+
+  for (const subscription of sanitizeAggregatorVegetablePriceSubscriptions(subscriptions)) {
+    if (!isActive()) return { delivered: [], hadFailures: false, hasMore: false, sendFailed: false };
+    try {
+      const response = await fetchItems(subscription.crop);
+      if (!isActive()) return { delivered: [], hadFailures: false, hasMore: false, sendFailed: false };
+      if (response.stale || response.windowKey !== expectedWindowKey) {
+        hadFailures = true;
+        continue;
+      }
+      const result = findAggregatorVegetablePriceAlerts([subscription], response.items, checkedAt);
+      for (const alert of result) {
+        const sentHigh = options.sentHighs?.get(alert.subscription.id);
+        if (sentHigh && sentHigh.windowKey === alert.windowKey && alert.price <= sentHigh.price) continue;
+        alerts.push(alert);
+      }
+    } catch (error) {
+      hadFailures = true;
+      options.onFetchError?.(subscription, error);
+    }
+  }
+
+  if (!isActive()) return { delivered: [], hadFailures: false, hasMore: false, sendFailed: false };
+  const { batch, hasMore } = selectAggregatorVegetablePriceAlertBatch(
+    alerts,
+    getLatestSubscriptions(),
+    options.limit ?? MAX_PRICE_ALERTS_PER_MESSAGE,
+  );
+  if (!batch.length) {
+    return { delivered: [], hadFailures, hasMore: false, sendFailed: false };
+  }
+
+  const delivered = await sendAlert(formatAlerts(batch), batch);
+  if (!isActive()) return { delivered: [], hadFailures: false, hasMore: false, sendFailed: false };
+  if (!delivered) {
+    return { delivered: [], hadFailures, hasMore: true, sendFailed: true };
+  }
+  return { delivered: batch, hadFailures, hasMore, sendFailed: false };
 }
 
 export interface VegetablePriceAlertLabels {
