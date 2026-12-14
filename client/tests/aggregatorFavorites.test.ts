@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isAggregatorFavorite,
   loadAggregatorFavorites,
+  MAX_FAVORITES,
   normalizeFavoriteName,
   toggleAggregatorFavorite,
 } from '../src/components/aggregator/aggregatorFavorites';
@@ -42,6 +43,39 @@ describe('aggregator item favorites', () => {
 
     expect(duplicate).toEqual([]);
     expect(JSON.parse(values.get(storageKey) ?? 'null')).toEqual([]);
+  });
+
+  it('uses the same 64 code-point name normalization when saving and checking favorites', () => {
+    const longName = `${'x'.repeat(63)}😀tail`;
+    const saved = toggleAggregatorFavorite([], { itemName: longName });
+
+    expect(Array.from(saved[0].itemName)).toHaveLength(64);
+    expect(saved[0].itemName.endsWith('😀')).toBe(true);
+    expect(isAggregatorFavorite(saved, longName)).toBe(true);
+    expect(toggleAggregatorFavorite(saved, { itemName: longName })).toEqual([]);
+  });
+
+  it('caps favorites at 500 and places newly added items first', () => {
+    const first = toggleAggregatorFavorite([], { itemName: 'newest' });
+    expect(first[0].itemName).toBe('newest');
+
+    const atLimit = Array.from({ length: MAX_FAVORITES }, (_, index) => ({ itemName: `item-${index}` }));
+    values.set(storageKey, JSON.stringify(atLimit));
+    const capped = toggleAggregatorFavorite(loadAggregatorFavorites(), { itemName: 'one-too-many' });
+
+    expect(capped).toHaveLength(MAX_FAVORITES);
+    expect(isAggregatorFavorite(capped, 'one-too-many')).toBe(false);
+  });
+
+  it('remains usable when localStorage reads or writes throw', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => { throw new Error('storage read blocked'); },
+      setItem: () => { throw new Error('storage write blocked'); },
+    });
+
+    expect(loadAggregatorFavorites()).toEqual([]);
+    const saved = toggleAggregatorFavorite([], { itemName: '桌上摆件' });
+    expect(isAggregatorFavorite(saved, '桌上摆件')).toBe(true);
   });
 
   it('ignores malformed entries and strips publisher, code, and listing fields from stored records', () => {

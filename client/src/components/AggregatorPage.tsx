@@ -13,7 +13,7 @@ import { IdentityDialog, IdentityFields, IdentitySwitcher, PublishDialog } from 
 import { useAggregatorFeed, responseBelongsToWindow } from './aggregator/useAggregatorFeed';
 import { resolveAggregatorItemIcons } from './aggregator/aggregatorIcons';
 import { AggregatorItemVisual } from './aggregator/AggregatorItemVisual';
-import { isAggregatorFavorite, loadAggregatorFavorites, toggleAggregatorFavorite } from './aggregator/aggregatorFavorites';
+import { isAggregatorFavorite, loadAggregatorFavorites, MAX_FAVORITES, toggleAggregatorFavorite } from './aggregator/aggregatorFavorites';
 import { SelectDropdown } from './ui/SelectDropdown';
 import { getAggregatorErrorKey, getVegetableReportTarget } from './aggregator/aggregatorUtils';
 
@@ -45,13 +45,39 @@ export default function AggregatorPage() {
   const owners = getAggregatorOwnerTokens(CHANNEL_OWNER_ENDPOINT[channel], feed.now);
   const cooldown = Math.max(0, Math.ceil(((response?.cooldownUntil ?? 0) - feed.now) / 1000));
   const nextReset = nextChannelResetMs(channel, feed.now);
-  const switchChannel = (next: AggregatorChannel) => { setChannel(next); setShowFavorites(false); setPage(1); setSearch(''); setDebounced(''); setCrop(''); setFlower(''); setLocalOrder('recent'); setOverlay(null); };
+  const switchChannel = (next: AggregatorChannel) => {
+    if (next === channel) { setShowFavorites(false); return; }
+    setChannel(next); setShowFavorites(false); setPage(1); setSearch(''); setDebounced(''); setCrop(''); setFlower(''); setLocalOrder('recent'); setOverlay(null);
+  };
   const copy = async (value: string) => { if (await copyTextToClipboard(value)) toast.success(t('aggregator.copied')); else toast.error(t('aggregator.copyFailed')); };
-  const toggleFavorite = (item: AggregatorItem) => setFavorites(current => toggleAggregatorFavorite(current, {
-    itemName: String(item.item_name ?? ''),
-    catalogCategory: typeof item.catalog_category === 'string' ? item.catalog_category : undefined,
-    catalogQuality: typeof item.catalog_quality === 'string' ? item.catalog_quality : undefined,
-  }));
+  const toggleFavorite = (item: AggregatorItem) => {
+    const itemName = String(item.item_name ?? '').trim();
+    if (!itemName) return;
+    if (!isAggregatorFavorite(favorites, itemName) && favorites.length >= MAX_FAVORITES) {
+      toast.info(t('aggregator.favoriteLimit', { count: MAX_FAVORITES }));
+      return;
+    }
+    setFavorites(current => toggleAggregatorFavorite(current, {
+      itemName,
+      catalogCategory: typeof item.catalog_category === 'string' ? item.catalog_category : undefined,
+      catalogQuality: typeof item.catalog_quality === 'string' ? item.catalog_quality : undefined,
+    }));
+  };
+  const searchFavoriteInShop = (itemName: string) => {
+    setChannel('shop'); setShowFavorites(false); setPage(1); setSearch(itemName); setDebounced(itemName); setCrop(''); setFlower(''); setHabitat(false); setLocalOrder('recent');
+  };
+  const activateTabAt = (index: number) => {
+    if (index === AGGREGATOR_CHANNELS.length) setShowFavorites(true);
+    else switchChannel(AGGREGATOR_CHANNELS[index]);
+    document.getElementById(index === AGGREGATOR_CHANNELS.length ? 'aggregator-tab-favorites' : `aggregator-tab-${AGGREGATOR_CHANNELS[index]}`)?.focus();
+  };
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const count = AGGREGATOR_CHANNELS.length + 1;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : (index + (event.key === 'ArrowRight' ? 1 : count - 1)) % count;
+    activateTabAt(next);
+  };
   const run = useCallback(async (key: string, request: AggregatorMutateRequest, refresh = true) => {
     if (pending.current.has(key)) return false;
     pending.current.add(key); setBusyKeys([...pending.current]);
@@ -89,7 +115,7 @@ export default function AggregatorPage() {
       })()}
       {channel === 'shop' && (() => {
         const name = String(item.item_name ?? '').trim(), isFavorite = isAggregatorFavorite(favorites, name);
-        return <button type="button" className={`${buttonClass} !px-2.5 !py-1 !min-h-8 text-xs font-semibold ${isFavorite ? 'border-amber-400/50 bg-amber-400/10 text-amber-500' : ''}`} aria-label={t(isFavorite ? 'aggregator.removeFavorite' : 'aggregator.addFavorite')} aria-pressed={isFavorite} onClick={() => toggleFavorite(item)}><Star className={`w-3.5 h-3.5 ${isFavorite ? 'fill-amber-400 text-amber-400' : ''}`} /><span>{t(isFavorite ? 'aggregator.favorited' : 'aggregator.addFavorite')}</span></button>;
+        return name ? <button type="button" className={`${buttonClass} !px-2.5 !py-1 !min-h-8 text-xs font-semibold ${isFavorite ? 'border-amber-400/50 bg-amber-400/10 text-amber-500' : ''}`} aria-label={t(isFavorite ? 'aggregator.removeFavorite' : 'aggregator.addFavorite')} aria-pressed={isFavorite} onClick={() => toggleFavorite(item)}><Star className={`w-3.5 h-3.5 ${isFavorite ? 'fill-amber-400 text-amber-400' : ''}`} /><span>{t(isFavorite ? 'aggregator.favorited' : 'aggregator.addFavorite')}</span></button> : null;
       })()}
       {channel === 'vegetable_price' && !ownerToken && activeStatus(item) && <button type="button" className={`${buttonClass} !px-2 !py-1 !min-h-8 text-xs text-text-muted hover:text-warning hover:border-warning/50`} onClick={() => setOverlay({ type: 'report_risk', item })} title={t('aggregator.reportRiskAction')}><Flag className="w-3 h-3" /><span>{t('aggregator.reportRiskAction')}</span></button>}
       {ownerToken && channel !== 'featured_flower' && activeStatus(item) && <button className={`${buttonClass} !px-2 !py-1 !min-h-8 text-xs`} onClick={() => setOverlay({ type: 'confirm', item, action: { action: closeAction, id, data: { ownerToken } } })}>{channel === 'vegetable_price' || channel === 'consignment' ? t('common.delete') : t('aggregator.closePost')}</button>}
@@ -138,30 +164,29 @@ export default function AggregatorPage() {
         <MobileNavTrigger />
         <div role="tablist" aria-label={t('aggregator.channelsLabel')} className="mp-rail min-w-0">
           <div className="mp-rail-scroll">
-            {AGGREGATOR_CHANNELS.map((name, i) => <button key={name} id={`aggregator-tab-${name}`} role="tab" aria-selected={channel === name} aria-controls="aggregator-panel" tabIndex={channel === name ? 0 : -1} className={`mp-rail-tab ${channel === name ? 'is-active' : ''}`} onClick={() => switchChannel(name)} onKeyDown={event => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return; event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? 4 : (i + (event.key === 'ArrowRight' ? 1 : 4)) % 5; switchChannel(AGGREGATOR_CHANNELS[next]); document.getElementById(`aggregator-tab-${AGGREGATOR_CHANNELS[next]}`)?.focus(); }}>{t(`aggregator.channels.${name}`)}</button>)}
+            {AGGREGATOR_CHANNELS.map((name, i) => <button key={name} id={`aggregator-tab-${name}`} role="tab" aria-selected={!showFavorites && channel === name} aria-controls="aggregator-panel" tabIndex={!showFavorites && channel === name ? 0 : -1} className={`mp-rail-tab ${!showFavorites && channel === name ? 'is-active' : ''}`} onClick={() => switchChannel(name)} onKeyDown={event => handleTabKeyDown(event, i)}>{t(`aggregator.channels.${name}`)}</button>)}
+            <button type="button" id="aggregator-tab-favorites" role="tab" aria-selected={showFavorites} aria-controls="aggregator-panel" tabIndex={showFavorites ? 0 : -1} className={`mp-rail-tab inline-flex items-center gap-1.5 ${showFavorites ? 'is-active' : ''}`} onClick={() => setShowFavorites(true)} onKeyDown={event => handleTabKeyDown(event, AGGREGATOR_CHANNELS.length)}><Star className={`w-3.5 h-3.5 ${showFavorites ? 'fill-amber-400 text-amber-400' : ''}`} /><span>{t('aggregator.favorites')}</span><span className="tabular-nums">{favorites.length}</span></button>
           </div>
         </div>
       </div>
       <div className="mp-page-header-right">
         {isMobile ? (
           <>
-            <button className="mp-icon-btn" disabled={feed.loading || cooldown > 0 || feed.resetPending} onClick={() => void feed.load(true)} title={cooldown ? `${cooldown}s` : t('aggregator.refresh')} aria-label={t('aggregator.refresh')}><RefreshCw className={`w-3.5 h-3.5 ${feed.loading ? 'animate-spin' : ''}`} /></button>
-            <button type="button" className={`mp-icon-btn ${showFavorites ? 'text-accent border-accent' : ''}`} onClick={() => setShowFavorites(value => !value)} title={t('aggregator.favorites')} aria-label={t('aggregator.favorites')} aria-pressed={showFavorites}><Star className={`w-4 h-4 ${showFavorites ? 'fill-amber-400 text-amber-400' : ''}`} /></button>
+            <button className="mp-icon-btn" disabled={showFavorites || feed.loading || cooldown > 0 || feed.resetPending} onClick={() => void feed.load(true)} title={cooldown ? `${cooldown}s` : t('aggregator.refresh')} aria-label={t('aggregator.refresh')}><RefreshCw className={`w-3.5 h-3.5 ${feed.loading ? 'animate-spin' : ''}`} /></button>
             <button className="mp-icon-btn" onClick={() => setMobileMoreOpen(true)} title={t('common.more', '更多')} aria-label={t('common.more', '更多')}><MoreHorizontal className="w-4 h-4" /></button>
             <button className="mp-btn mp-btn-sm mp-btn-primary aggregator-primary !px-2.5" onClick={() => setOverlay({ type: 'publish' })}><Plus className="w-3.5 h-3.5" /><span>{t('aggregator.publish')}</span></button>
           </>
         ) : (
           <>
-            <button className="mp-btn mp-btn-sm" disabled={feed.loading || cooldown > 0 || feed.resetPending} onClick={() => void feed.load(true)} title={cooldown ? `${cooldown}s` : t('aggregator.refresh')}><RefreshCw className={`w-3.5 h-3.5 ${feed.loading ? 'animate-spin' : ''}`} /><span>{cooldown ? `${cooldown}s` : t('aggregator.refresh')}</span></button>
+            <button className="mp-btn mp-btn-sm" disabled={showFavorites || feed.loading || cooldown > 0 || feed.resetPending} onClick={() => void feed.load(true)} title={cooldown ? `${cooldown}s` : t('aggregator.refresh')}><RefreshCw className={`w-3.5 h-3.5 ${feed.loading ? 'animate-spin' : ''}`} /><span>{cooldown ? `${cooldown}s` : t('aggregator.refresh')}</span></button>
             <button className="mp-btn mp-btn-sm" onClick={() => setOverlay({ type: 'identity' })}><UserRound className="w-3.5 h-3.5" /><span>{t('aggregator.identityTitle')}</span></button>
-            <button type="button" className={`mp-btn mp-btn-sm ${showFavorites ? 'border-accent text-accent' : ''}`} onClick={() => setShowFavorites(value => !value)} aria-pressed={showFavorites}><Star className={`w-3.5 h-3.5 ${showFavorites ? 'fill-amber-400 text-amber-400' : ''}`} /><span>{t('aggregator.favorites')}</span><span className="tabular-nums">{favorites.length}</span></button>
             <button className="mp-icon-btn" title={t('aggregator.openSite')} aria-label={t('aggregator.openSite')} onClick={() => void openExternalUrl(CHANNEL_SITE_URLS[channel]).catch(() => toast.error(t('aggregator.operationFailed')))}><ExternalLink className="w-3.5 h-3.5" /></button>
             <button className="mp-btn mp-btn-sm mp-btn-primary aggregator-primary" onClick={() => setOverlay({ type: 'publish' })}><Plus className="w-3.5 h-3.5" /><span>{t('aggregator.publish')}</span></button>
           </>
         )}
       </div>
     </header>
-    <div id="aggregator-panel" role="tabpanel" aria-labelledby={`aggregator-tab-${channel}`} aria-busy={!showFavorites && feed.loading} className="flex-1 min-h-0 overflow-y-auto px-3 py-3 md:px-6 md:py-4 flex flex-col gap-3">
+    <div id="aggregator-panel" role="tabpanel" aria-labelledby={showFavorites ? 'aggregator-tab-favorites' : `aggregator-tab-${channel}`} aria-busy={!showFavorites && feed.loading} className="flex-1 min-h-0 overflow-y-auto px-3 py-3 md:px-6 md:py-4 flex flex-col gap-3">
       {showFavorites ? (
         <section aria-labelledby="aggregator-favorites-heading" className="flex-1 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
@@ -174,9 +199,12 @@ export default function AggregatorPage() {
                 <article key={favorite.itemName} className="mp-card p-4 flex items-center justify-between gap-3 min-w-0">
                   <div className="flex items-center gap-3 min-w-0">
                     <AggregatorItemVisual icons={resolveAggregatorItemIcons('shop', { item_name: favorite.itemName })} />
-                    <div className="min-w-0"><h3 className="font-semibold text-sm break-words">{favorite.itemName}</h3><div className="flex flex-wrap gap-1 mt-1">{favorite.catalogCategory && <span className="mp-pill">{favorite.catalogCategory}</span>}{favorite.catalogQuality && <span className="mp-pill">{favorite.catalogQuality}</span>}</div></div>
+                    <div className="min-w-0"><h3 className="font-semibold text-sm break-words">{favorite.itemName}</h3>{(favorite.catalogCategory || favorite.catalogQuality) && <div className="flex flex-wrap gap-1 mt-1">{[favorite.catalogCategory, favorite.catalogQuality].filter(Boolean).map((tag, index) => <span key={index} className="inline-flex items-center h-5 rounded-[4px] border border-border bg-bg-canvas px-2 text-xs text-text-secondary">{tag}</span>)}</div>}</div>
                   </div>
-                  <button type="button" className={buttonClass} aria-label={t('aggregator.removeFavorite')} title={t('aggregator.removeFavorite')} onClick={() => setFavorites(current => toggleAggregatorFavorite(current, favorite))}><Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" /><span>{t('aggregator.removeFavorite')}</span></button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button type="button" className={`${buttonClass} shrink-0 whitespace-nowrap`} aria-label={t('aggregator.searchFavorite')} title={t('aggregator.searchFavorite')} onClick={() => searchFavoriteInShop(favorite.itemName)}><Search className="w-3.5 h-3.5" /><span>{t('aggregator.searchFavorite')}</span></button>
+                    <button type="button" className={`${buttonClass} shrink-0 whitespace-nowrap`} aria-label={t('aggregator.removeFavorite')} title={t('aggregator.removeFavorite')} onClick={() => setFavorites(current => toggleAggregatorFavorite(current, favorite))}><Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" /><span>{t('aggregator.removeFavorite')}</span></button>
+                  </div>
                 </article>
               ))}
             </div>

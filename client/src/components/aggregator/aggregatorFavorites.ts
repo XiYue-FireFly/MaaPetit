@@ -5,24 +5,30 @@ export interface AggregatorFavorite {
 }
 
 const STORAGE_KEY = 'maapetit.aggregator.favorites';
-const MAX_FAVORITES = 500;
+export const MAX_FAVORITES = 500;
+
+const truncateCodePoints = (value: string, max: number) => Array.from(value).slice(0, max).join('');
+
+function formatFavoriteName(value: string): string {
+  return truncateCodePoints(value.normalize('NFKC').trim().replace(/\s+/g, ' '), 64);
+}
 
 export function normalizeFavoriteName(value: string): string {
-  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+  return formatFavoriteName(value).toLocaleLowerCase();
 }
 
 function sanitizeFavorite(value: unknown): AggregatorFavorite | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
   if (typeof raw.itemName !== 'string') return null;
-  const itemName = raw.itemName.normalize('NFKC').trim().replace(/\s+/g, ' ').slice(0, 64);
+  const itemName = formatFavoriteName(raw.itemName);
   if (!itemName) return null;
   const favorite: AggregatorFavorite = { itemName };
   if (typeof raw.catalogCategory === 'string' && raw.catalogCategory.trim()) {
-    favorite.catalogCategory = raw.catalogCategory.trim().slice(0, 32);
+    favorite.catalogCategory = truncateCodePoints(raw.catalogCategory.trim(), 32);
   }
   if (typeof raw.catalogQuality === 'string' && raw.catalogQuality.trim()) {
-    favorite.catalogQuality = raw.catalogQuality.trim().slice(0, 32);
+    favorite.catalogQuality = truncateCodePoints(raw.catalogQuality.trim(), 32);
   }
   return favorite;
 }
@@ -68,16 +74,20 @@ export function toggleAggregatorFavorite(
   item: { itemName: string; catalogCategory?: string | null; catalogQuality?: string | null },
 ): AggregatorFavorite[] {
   const sanitized = sanitizeFavorites(favorites);
-  const name = item.itemName.normalize('NFKC').trim().replace(/\s+/g, ' ').slice(0, 64);
+  const name = formatFavoriteName(item.itemName);
   if (!name) return sanitized;
   const key = normalizeFavoriteName(name);
-  const next = isAggregatorFavorite(sanitized, name)
-    ? sanitized.filter((favorite) => normalizeFavoriteName(favorite.itemName) !== key)
-    : sanitizeFavorites([...sanitized, {
+  if (isAggregatorFavorite(sanitized, name)) {
+    const next = sanitized.filter((favorite) => normalizeFavoriteName(favorite.itemName) !== key);
+    saveAggregatorFavorites(next);
+    return next;
+  }
+  if (sanitized.length >= MAX_FAVORITES) return sanitized;
+  const next = sanitizeFavorites([{
         itemName: name,
         ...(item.catalogCategory ? { catalogCategory: item.catalogCategory } : {}),
         ...(item.catalogQuality ? { catalogQuality: item.catalogQuality } : {}),
-      }]);
+      }, ...sanitized]);
   saveAggregatorFavorites(next);
   return next;
 }
