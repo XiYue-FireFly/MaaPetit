@@ -464,6 +464,7 @@ export default {
     "mine": "本人发布",
     "search": "搜索频道",
     "searchHint": "搜索物品、昵称或星空码…",
+    "tagFilter": { "title": "标签筛选", "category": "分类", "quality": "品质" },
     "clearFilters": "清空筛选",
     "habitatOnly": "仅看小栖地",
     "all": "全部",

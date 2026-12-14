@@ -28,6 +28,7 @@ import {
 import type { AggregatorItemSubscription } from './aggregator/aggregatorItemSubscriptions';
 import { SelectDropdown } from './ui/SelectDropdown';
 import { getAggregatorErrorKey, getVegetableReportTarget } from './aggregator/aggregatorUtils';
+import { collectAggregatorShopTags, filterAggregatorShopItemsByTags } from './aggregator/aggregatorShopTags';
 
 type Overlay = { type: 'identity' } | { type: 'my_posts' } | { type: 'publish' } | { type: 'confirm'; item: AggregatorItem; action: AggregatorMutateRequest } | { type: 'help'; item: AggregatorItem } | { type: 'offers'; item: AggregatorItem } | { type: 'matches'; items: AggregatorItem[] } | { type: 'report_risk'; item: AggregatorItem } | null;
 type AggregatorPanel = 'channel' | 'favorites' | 'subscriptions';
@@ -42,6 +43,7 @@ export default function AggregatorPage() {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [channel, setChannel] = useState<AggregatorChannel>('shop'), [search, setSearch] = useState(''), [debounced, setDebounced] = useState('');
   const [page, setPage] = useState(1), [limit, setLimit] = useState(24), [crop, setCrop] = useState(''), [flower, setFlower] = useState(''), [habitat, setHabitat] = useState(false), [order, setOrder] = useState<'asc' | 'desc'>('desc');
+  const [shopCategories, setShopCategories] = useState<string[]>([]), [shopQualities, setShopQualities] = useState<string[]>([]);
   const [view, setView] = useState<AggregatorViewMode>(loadSavedViewMode), [hiddenIds, setHiddenIds] = useState(getHiddenConsignmentIds), [offerIds, setOfferIds] = useState(getMyWantedOfferIds);
   const [favorites, setFavorites] = useState(loadAggregatorFavorites), [activePanel, setActivePanel] = useState<AggregatorPanel>('channel');
   const [subscriptionInitialItemName, setSubscriptionInitialItemName] = useState('');
@@ -60,7 +62,9 @@ export default function AggregatorPage() {
   const feed = useAggregatorFeed(query);
   const response = feed.response && feed.response.endpoint === query.endpoint && responseBelongsToWindow(feed.response, feed.now) ? feed.response : null;
   const filteredItems = filterClientItems(channel, response?.data.items ?? [], { search, hiddenConsignmentIds: new Set(hiddenIds), now: feed.now });
-  const items = channel === 'vegetable_price' ? filteredItems : sortClientItems(filteredItems, localOrder);
+  const visibleTags = useMemo(() => collectAggregatorShopTags(response?.data.items ?? []), [response?.data.items]);
+  const taggedItems = channel === 'shop' ? filterAggregatorShopItemsByTags(filteredItems, { categories: shopCategories, qualities: shopQualities }) : filteredItems;
+  const items = channel === 'vegetable_price' ? taggedItems : sortClientItems(taggedItems, localOrder);
   const listings = channel === 'vegetable_price'
     ? mergeVegetablePlayers(items).map(player => ({ key: player.key, item: player.items[0], records: player.items, crops: player.crops as CropPrice[] | null }))
     : items.map(item => ({ key: String(item.id), item, records: [item], crops: null as CropPrice[] | null }));
@@ -70,7 +74,7 @@ export default function AggregatorPage() {
   const nextReset = nextChannelResetMs(channel, feed.now);
   const switchChannel = (next: AggregatorChannel) => {
     if (next === channel) { setActivePanel('channel'); return; }
-    setChannel(next); setActivePanel('channel'); setPage(1); setSearch(''); setDebounced(''); setCrop(''); setFlower(''); setLocalOrder('recent'); setOverlay(null);
+    setChannel(next); setActivePanel('channel'); setPage(1); setSearch(''); setDebounced(''); setCrop(''); setFlower(''); setShopCategories([]); setShopQualities([]); setLocalOrder('recent'); setOverlay(null);
   };
   useEffect(() => {
     const refreshSubscriptions = () => setSubscriptions(loadAggregatorItemSubscriptions());
@@ -211,8 +215,12 @@ export default function AggregatorPage() {
   const listingActions = (records: AggregatorItem[]) => channel === 'vegetable_price'
     ? <div className="space-y-2">{records.map(record => <div key={String(record.id)} data-vegetable-record={String(record.id)} className="flex flex-wrap items-center justify-between gap-2">{records.length > 1 && <span className="text-xs text-text-secondary">{parseCropsData(record.crops_data).map(price => price.crop).join(' / ') || String(record.related_name ?? record.title ?? '')}</span>}{itemActions(record)}</div>)}</div>
     : itemActions(records[0]);
-  const clearAllFilters = () => { setSearch(''); setDebounced(''); setCrop(''); setFlower(''); setHabitat(false); setPage(1); };
-  const hasActiveFilters = Boolean(search.trim() || debounced.trim() || crop || flower || habitat);
+  const clearAllFilters = () => { setSearch(''); setDebounced(''); setCrop(''); setFlower(''); setHabitat(false); setShopCategories([]); setShopQualities([]); setPage(1); };
+  const hasActiveFilters = Boolean(search.trim() || debounced.trim() || crop || flower || habitat || shopCategories.length || shopQualities.length);
+  const toggleTag = (selected: string[], tag: string, update: (next: string[]) => void) => {
+    update(selected.includes(tag) ? selected.filter(value => value !== tag) : [...selected, tag]);
+    setPage(1);
+  };
 
   return <section className="aggregator-surface flex-1 min-h-0 flex flex-col w-full bg-bg-canvas text-text-primary overflow-hidden" aria-label={t('aggregator.tabTitle')} data-testid="aggregator-page">
     <header className="mp-page-header">
@@ -308,6 +316,22 @@ export default function AggregatorPage() {
           <div className="mp-segmented">{(['card', 'list'] as const).map(mode => <button key={mode} type="button" title={t(`aggregator.${mode}View`)} aria-label={t(`aggregator.${mode}View`)} aria-pressed={view === mode} className={`mp-segmented-item !px-2 ${view === mode ? 'is-active' : ''}`} onClick={() => { setView(mode); saveViewMode(mode); }}>{mode === 'card' ? <LayoutGrid className="w-3.5 h-3.5" /> : <List className="w-3.5 h-3.5" />}</button>)}</div>
         </div>
       </div>
+      )}
+
+      {channel === 'shop' && (visibleTags.categories.length > 0 || visibleTags.qualities.length > 0 || shopCategories.length > 0 || shopQualities.length > 0) && (
+        <section aria-label={t('aggregator.tagFilter.title')} className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[8px] border border-border bg-bg-elevated px-3 py-2">
+          <span className="text-xs font-semibold text-text-secondary">{t('aggregator.tagFilter.title')}</span>
+          {(visibleTags.categories.length > 0 || shopCategories.length > 0) && <div className="flex flex-wrap items-center gap-1.5" aria-label={t('aggregator.tagFilter.category')}>
+            <span className="text-xs text-text-muted mr-0.5">{t('aggregator.tagFilter.category')}</span>
+            <button type="button" aria-pressed={!shopCategories.length} className={`h-6 px-2 rounded-full border text-xs transition-colors ${!shopCategories.length ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary'}`} onClick={() => { setShopCategories([]); setPage(1); }}>{t('aggregator.all')}</button>
+            {[...new Set([...visibleTags.categories, ...shopCategories])].map(tag => <button key={tag} type="button" aria-pressed={shopCategories.includes(tag)} className={`h-6 px-2 rounded-full border text-xs transition-colors ${shopCategories.includes(tag) ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary'}`} onClick={() => toggleTag(shopCategories, tag, setShopCategories)}>{tag}</button>)}
+          </div>}
+          {(visibleTags.qualities.length > 0 || shopQualities.length > 0) && <div className="flex flex-wrap items-center gap-1.5" aria-label={t('aggregator.tagFilter.quality')}>
+            <span className="text-xs text-text-muted mr-0.5">{t('aggregator.tagFilter.quality')}</span>
+            <button type="button" aria-pressed={!shopQualities.length} className={`h-6 px-2 rounded-full border text-xs transition-colors ${!shopQualities.length ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary'}`} onClick={() => { setShopQualities([]); setPage(1); }}>{t('aggregator.all')}</button>
+            {[...new Set([...visibleTags.qualities, ...shopQualities])].map(tag => <button key={tag} type="button" aria-pressed={shopQualities.includes(tag)} className={`h-6 px-2 rounded-full border text-xs transition-colors ${shopQualities.includes(tag) ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary'}`} onClick={() => toggleTag(shopQualities, tag, setShopQualities)}>{tag}</button>)}
+          </div>}
+        </section>
       )}
 
       {channel === 'vegetable_price' && (
