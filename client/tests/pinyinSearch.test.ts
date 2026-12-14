@@ -21,6 +21,9 @@ describe('pinyinSearch core matching', () => {
     expect(isPinyinSearchQuery('abcdefgh')).toBe(false);
     expect(isPinyinSearchQuery('lü')).toBe(true);
     expect(isPinyinSearchQuery('lv')).toBe(true);
+    expect(isPinyinSearchQuery('ü')).toBe(false);
+    expect(isPinyinSearchQuery('小麦')).toBe(false);
+    expect(matchesPinyinText('绿向日葵', 'lü')).toBe(true);
     expect(filterClientItems('shop', [
       { id: 1, item_name: '小麦', author_name: '云果' },
       { id: 2, item_name: '水稻', author_name: '阿莱' },
@@ -33,6 +36,10 @@ describe('pinyinSearch core matching', () => {
       { id: 5, item_name: '时鱼汤' },
       { id: 6, item_name: '水稻' },
     ] as never, { search: 'syt' }).map((item) => item.id)).toEqual([5]);
+    expect(filterClientItems('wanted', [
+      { id: 7, item_name: '黑绒月季' },
+      { id: 8, item_name: '小麦' },
+    ] as never, { search: 'hryj' }).map((item) => item.id)).toEqual([7]);
   });
 
   it('supports initials, full pinyin, partial syllable prefix, spaced pinyin, and mixed Chinese+pinyin', () => {

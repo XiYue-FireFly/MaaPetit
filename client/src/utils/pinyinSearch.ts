@@ -53,7 +53,7 @@ const PINYIN_MATCH_OPTIONS = {
  */
 export function isPinyinSearchQuery(query: string): boolean {
   const normalized = query.normalize('NFKC').trim();
-  if (!normalized || /\d/.test(normalized) || !/[a-z]/i.test(normalized)) return false;
+  if (!normalized || /\d/.test(normalized) || !/\p{Script=Latin}/u.test(normalized)) return false;
   if (/^[a-z0-9]{8}$/i.test(normalized) && /[a-z]/i.test(normalized)) return false;
   if (!/^[\p{Script=Han}\p{Script=Latin}\s]+$/u.test(normalized)) return false;
   const latinLetters = normalized.match(/\p{Script=Latin}/gu)?.length ?? 0;
