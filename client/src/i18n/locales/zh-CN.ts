@@ -463,7 +463,7 @@ export default {
     "noCode": "暂无星空码或UID",
     "mine": "本人发布",
     "search": "搜索频道",
-    "searchHint": "搜索物品、昵称或星空码…",
+    "searchHint": "搜索物品（支持拼音/首字母）、昵称或星空码…",
     "clearFilters": "清空筛选",
     "habitatOnly": "仅看小栖地",
     "all": "全部",

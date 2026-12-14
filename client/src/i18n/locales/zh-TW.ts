@@ -463,7 +463,7 @@ export default {
     "noCode": "暫無星空碼或UID",
     "mine": "本人發佈",
     "search": "搜尋頻道",
-    "searchHint": "搜尋物品、暱稱或星空碼…",
+    "searchHint": "搜尋物品（支援拼音/首字母）、暱稱或星空碼…",
     "clearFilters": "清除篩選",
     "habitatOnly": "僅看小棲地",
     "all": "全部",

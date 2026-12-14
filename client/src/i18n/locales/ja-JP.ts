@@ -463,7 +463,7 @@ export default {
     "noCode": "コード・UIDなし",
     "mine": "自分の投稿",
     "search": "チャンネル内検索",
-    "searchHint": "アイテム・名前・コードを検索…",
+    "searchHint": "アイテム名・ピンイン頭文字・名前・コードを検索…",
     "clearFilters": "条件をクリア",
     "habitatOnly": "小さな住処のみ",
     "all": "すべて",

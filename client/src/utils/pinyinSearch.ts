@@ -45,6 +45,20 @@ const PINYIN_MATCH_OPTIONS = {
 } as const;
 
 /**
+ * Shop listings only support literal server-side search, so Latin pinyin and
+ * mixed Han/pinyin queries must be filtered against the unsearched page.
+ * Keep single-letter input on the server to avoid turning it into a broad
+ * local scan; game IDs and star codes contain digits and stay server searched.
+ */
+export function isPinyinSearchQuery(query: string): boolean {
+  const normalized = query.normalize('NFKC').trim();
+  if (!normalized || /\d/.test(normalized) || !/[a-z]/i.test(normalized)) return false;
+  if (!/^[\p{Script=Han}\p{Script=Latin}\süÜvV]+$/u.test(normalized)) return false;
+  const latinLetters = normalized.match(/[a-z]/gi)?.length ?? 0;
+  return latinLetters >= 2 || /\p{Script=Han}/u.test(normalized);
+}
+
+/**
  * 收集文本中除索引 0 以外的词起始位置，避免拼音首字母跨词腰误命中
  * （例如 `yg` 不应匹配「钓[鱼高]手」，但仍可匹配「云果」「通过云果获得食谱」「大花马齿苋」的 `mcx`）。
  */

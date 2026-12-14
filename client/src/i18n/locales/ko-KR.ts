@@ -463,7 +463,7 @@ export default {
     "noCode": "코드 또는 UID 없음",
     "mine": "내 게시물",
     "search": "채널 검색",
-    "searchHint": "물품, 닉네임 또는 코드 검색…",
+    "searchHint": "물품명·병음 첫 글자, 닉네임 또는 코드 검색…",
     "clearFilters": "필터 초기화",
     "habitatOnly": "서식지 전용",
     "all": "전체",

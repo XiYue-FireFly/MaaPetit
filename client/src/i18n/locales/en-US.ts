@@ -463,7 +463,7 @@ export default {
     "noCode": "No star code or UID",
     "mine": "Your post",
     "search": "Search channel",
-    "searchHint": "Search items, nicknames or star codes…",
+    "searchHint": "Search items by name or Pinyin initials, nicknames, or star codes…",
     "clearFilters": "Clear filters",
     "habitatOnly": "Habitat only",
     "all": "All",
