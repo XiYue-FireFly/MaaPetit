@@ -6,7 +6,7 @@ import { FlowerBreedBoard } from './FlowerBreedBoard';
 import { FlowerBreedingChart } from './FlowerBreedingChart';
 import { ColorChip } from './FlowerColorChip';
 import { HandbookBack, HandbookCard, HandbookChoice, HandbookLayoutToggle, HandbookMark, HandbookProgressPill, HandbookSearch, HandbookSection,
-  handbookSelected, type HandbookLayout, type ProgressFilter } from './handbook/HandbookUI';
+  WorkbenchNavigationBack, handbookSelected, type HandbookLayout, type ProgressFilter } from './handbook/HandbookUI';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { flowerPinyin, getFlowerDetails } from '@/utils/handbookFlowers';
 import { matchesHandbookQuery, matchesProgress } from '@/utils/handbook';
@@ -96,6 +96,7 @@ type CustomTool = 'obstacle' | 'plant';
 interface FlowerWorkbenchModalProps {
   open: boolean;
   onClose: () => void;
+  navigationBack?: () => void;
   variant?: 'modal' | 'page';
   backBanner?: ReactNode;
   initialTarget?: { family: FlowerFamilyId; color: FlowerColorId; openDetail?: boolean } | null;
@@ -287,6 +288,7 @@ function BreedingTreeView({
 export function FlowerWorkbenchModal({
   open,
   onClose,
+  navigationBack,
   variant = 'modal',
   backBanner,
   initialTarget = null,
@@ -309,12 +311,16 @@ export function FlowerWorkbenchModal({
   const [layout, setLayout] = useState<HandbookLayout>('grid');
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
+  const initializedModalRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
     if (isPage && jumpSeq !== undefined) {
       if (jumpSeq === 0 || jumpSeq === lastAppliedJumpSeqRef.current) return;
       lastAppliedJumpSeqRef.current = jumpSeq;
+    } else if (!isPage) {
+      if (initializedModalRef.current) return;
+      initializedModalRef.current = true;
     }
     if (initialTarget && KNOWN_FLOWER_KEYS.has(flowerKey(initialTarget.family, initialTarget.color))) {
       setCategory('all');
@@ -327,7 +333,11 @@ export function FlowerWorkbenchModal({
     }
   }, [open, isPage, jumpSeq, initialTarget]);
 
-  useModalFocusTrap({ active: open && !isPage, containerRef: dialog, onEscape: detailColor ? () => setDetailColor(null) : onClose });
+  useModalFocusTrap({
+    active: open && !isPage,
+    containerRef: dialog,
+    onEscape: detailColor ? () => setDetailColor(null) : navigationBack ?? onClose,
+  });
 
   // 收集进度（本地持久化）
   const [owned, setOwned] = useState<Set<string>>(() => loadOwnedSet());
@@ -816,6 +826,7 @@ export function FlowerWorkbenchModal({
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-bg-secondary px-6 py-4">
           <div className="flex items-center gap-3.5 min-w-0">
+            {navigationBack && <WorkbenchNavigationBack onBack={navigationBack} />}
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/15 text-accent shrink-0 border border-accent/25">
               <Flower2 className="h-6 w-6" />
             </div>
