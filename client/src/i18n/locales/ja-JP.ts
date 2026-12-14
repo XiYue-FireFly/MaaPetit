@@ -341,10 +341,12 @@ export default {
         "saveFailed": "この端末にリマインダーを保存できませんでした。",
         "added": "購入リマインダーを追加しました。",
         "removed": "リマインダーを削除しました。",
-        "notificationTitle": "聚合站の購入リマインダー",
+        "notificationTitle": "コミュニティ市場の購入リマインダー",
         "notificationNoListings": "現在販売中の出品はありません。",
         "notificationNoStarCodes": "出品は見つかりましたが、星空コードがありません。",
-        "notificationStarCodes": "星空コード"
+        "notificationStarCodes": "星空コード",
+        "notificationSetupNotice": "リマインダーを送るには、通知設定で外部通知を有効にし、QQ Bot または Webhook を設定してください。",
+        "openNotificationSettings": "通知設定を開く"
     },
     "favorites": "お気に入り",
     "favoritesTitle": "お気に入りのアイテム",

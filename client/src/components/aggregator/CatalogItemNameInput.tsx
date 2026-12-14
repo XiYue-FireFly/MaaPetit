@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { searchShopItemCatalog } from '@/services/aggregatorService';
 import type { ShopItemCatalogEntry } from '@/types/aggregator';
@@ -12,6 +12,7 @@ export function CatalogItemNameInput({
   maxLength = 15,
   placeholder,
   ariaLabel,
+  inputRef,
 }: {
   value: string;
   onChange: (next: string) => void;
@@ -19,6 +20,7 @@ export function CatalogItemNameInput({
   maxLength?: number;
   placeholder?: string;
   ariaLabel?: string;
+  inputRef?: Ref<HTMLInputElement>;
 }) {
   const { t } = useTranslation();
   const [suggestions, setSuggestions] = useState<ShopItemCatalogEntry[]>([]);
@@ -106,6 +108,7 @@ export function CatalogItemNameInput({
   return (
     <div ref={containerRef} className="relative min-w-0">
       <input
+        ref={inputRef}
         className={inputClass}
         value={value}
         maxLength={maxLength}

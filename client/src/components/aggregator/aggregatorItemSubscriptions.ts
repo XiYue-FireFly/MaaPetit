@@ -1,5 +1,6 @@
 import type { AggregatorItem } from '@/types/aggregator';
 import { isValidStarCode, normalizeStarCode } from '@/services/aggregatorService';
+import { loadAggregatorFavorites } from './aggregatorFavorites';
 
 export interface AggregatorItemSubscription {
   id: string;
@@ -9,7 +10,6 @@ export interface AggregatorItemSubscription {
 }
 
 const STORAGE_KEY = 'maapetit.aggregator.itemSubscriptions';
-const FAVORITES_STORAGE_KEY = 'maapetit.aggregator.favorites';
 export const AGGREGATOR_ITEM_SUBSCRIPTIONS_UPDATED = 'aggregator-item-subscriptions-updated';
 export const MAX_ITEM_SUBSCRIPTIONS = 100;
 export const MAX_ITEMS_PER_REMINDER = 10;
@@ -103,15 +103,6 @@ export function addAggregatorItemSubscription(
   };
 }
 
-export function updateAggregatorItemSubscription(
-  subscriptions: readonly AggregatorItemSubscription[],
-  id: string,
-  remindAt: number,
-): AggregatorItemSubscription[] {
-  if (!Number.isFinite(remindAt) || remindAt <= 0) return sanitizeAggregatorItemSubscriptions(subscriptions);
-  return sanitizeAggregatorItemSubscriptions(subscriptions).map((item) => item.id === id ? { ...item, remindAt, sentAt: undefined } : item);
-}
-
 export function removeAggregatorItemSubscription(
   subscriptions: readonly AggregatorItemSubscription[],
   id: string,
@@ -132,21 +123,7 @@ export function toDateTimeLocalValue(timestamp: number): string {
 }
 
 export function loadSavedAggregatorFavoriteNames(): string[] {
-  try {
-    const raw = localStorage.getItem(FAVORITES_STORAGE_KEY);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    if (!Array.isArray(parsed)) return [];
-    const names = new Map<string, string>();
-    for (const entry of parsed) {
-      if (!entry || typeof entry !== 'object' || typeof (entry as Record<string, unknown>).itemName !== 'string') continue;
-      const itemName = sanitizeName((entry as Record<string, string>).itemName);
-      const key = normalizeSubscriptionItemName(itemName);
-      if (key && !names.has(key)) names.set(key, itemName);
-    }
-    return [...names.values()];
-  } catch {
-    return [];
-  }
+  return loadAggregatorFavorites().map(({ itemName }) => itemName);
 }
 
 function itemNameTokens(value: string): string[] {
@@ -155,8 +132,11 @@ function itemNameTokens(value: string): string[] {
 
 export function listingMatchesSubscription(itemName: string, listingName: string): boolean {
   const target = normalizeSubscriptionItemName(itemName);
-  if (!target) return false;
-  return itemNameTokens(listingName).includes(target);
+  const listing = normalizeSubscriptionItemName(listingName);
+  if (!target || !listing) return false;
+  if (target === listing) return true;
+  const listingTokens = new Set(itemNameTokens(listingName));
+  return itemNameTokens(itemName).some((token) => listingTokens.has(token));
 }
 
 function starCode(item: AggregatorItem): string {
@@ -183,7 +163,11 @@ export function buildAggregatorReminderItemText(
   listings: readonly AggregatorItem[],
   labels: AggregatorReminderTextLabels = defaultReminderTextLabels,
 ): string {
-  const matches = listings.filter((item) => listingMatchesSubscription(itemName, String(item.item_name ?? '')));
+  const matches = listings.filter((item) => {
+    const status = String(item.status ?? 'active').trim().toLocaleLowerCase().replace(/[\s-]+/g, '_');
+    return !['closed', 'fulfilled', 'sold_out', 'sold', 'completed'].includes(status)
+      && listingMatchesSubscription(itemName, String(item.item_name ?? ''));
+  });
   if (!matches.length) return `${itemName}\n${labels.noListings}`;
   const codes = [...new Set(matches.map(starCode).filter(Boolean))].slice(0, MAX_STAR_CODES_PER_ITEM);
   if (!codes.length) return `${itemName}\n${labels.noStarCodes}`;
@@ -199,38 +183,38 @@ export async function dispatchDueAggregatorItemSubscriptions(
   subscriptions: readonly AggregatorItemSubscription[],
   now: number,
   lookup: (itemName: string) => Promise<readonly AggregatorItem[]>,
-  notify: (title: string, content: string) => Promise<boolean>,
+  notify: (content: string) => Promise<boolean>,
   formatItem = buildAggregatorReminderItemText,
-  stillPending: (items: readonly AggregatorItemSubscription[]) => boolean = () => true,
+  filterPending: (items: readonly AggregatorItemSubscription[]) => readonly AggregatorItemSubscription[] = (items) => items,
 ): Promise<DueSubscriptionDispatchResult> {
   const due = sanitizeAggregatorItemSubscriptions(subscriptions)
     .filter((item) => !item.sentAt && item.remindAt <= now)
+    .sort((left, right) => left.remindAt - right.remindAt)
     .slice(0, MAX_ITEMS_PER_REMINDER);
   if (!due.length) return { sentIds: [], retryIds: [] };
 
-  const lines: string[] = [];
-  const ready: AggregatorItemSubscription[] = [];
+  const ready: Array<{ subscription: AggregatorItemSubscription; text: string }> = [];
   const retryIds: string[] = [];
   for (const subscription of due) {
     try {
       const listings = await lookup(subscription.itemName);
-      lines.push(formatItem(subscription.itemName, listings));
-      ready.push(subscription);
+      ready.push({ subscription, text: formatItem(subscription.itemName, listings) });
     } catch {
       retryIds.push(subscription.id);
     }
   }
   if (!ready.length) return { sentIds: [], retryIds };
-  if (!stillPending(ready)) {
-    return { sentIds: [], retryIds: [...new Set([...retryIds, ...ready.map((item) => item.id)])] };
-  }
+  const pending = filterPending(ready.map(({ subscription }) => subscription));
+  const pendingKeys = new Set(pending.map((item) => `${item.id}\u0000${item.remindAt}`));
+  const sendItems = ready.filter(({ subscription }) => pendingKeys.has(`${subscription.id}\u0000${subscription.remindAt}`));
+  if (!sendItems.length) return { sentIds: [], retryIds };
 
   let delivered = false;
   try {
-    delivered = await notify('聚合站购物提醒', lines.join('\n\n'));
+    delivered = await notify(sendItems.map(({ text }) => text).join('\n\n'));
   } catch {
     delivered = false;
   }
-  if (!delivered) return { sentIds: [], retryIds: [...new Set([...retryIds, ...ready.map((item) => item.id)])] };
-  return { sentIds: ready.map((item) => item.id), retryIds };
+  if (!delivered) return { sentIds: [], retryIds: [...new Set([...retryIds, ...sendItems.map(({ subscription }) => subscription.id)])] };
+  return { sentIds: sendItems.map(({ subscription }) => subscription.id), retryIds };
 }

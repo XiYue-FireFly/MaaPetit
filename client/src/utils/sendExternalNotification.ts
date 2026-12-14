@@ -36,7 +36,9 @@ export function dispatchExternalNotification(
   title: string,
   content: string,
   source: DeliverySource = 'run',
-  context?: { report: NotificationReport; delivery: ExternalNotificationDeliverySettings },
+  context?:
+    | { report: NotificationReport; delivery: ExternalNotificationDeliverySettings }
+    | { multilineContent: true },
 ): Promise<boolean> {
   const enabledConfigs = configs.filter((config) => config.enabled !== false);
   return deliver(enabledConfigs, source, () => {
@@ -44,10 +46,18 @@ export function dispatchExternalNotification(
     const channels = enabledConfigs.map((raw) => {
       const config = withFieldDefaults(raw);
       if (config.type !== 'qqBot' || config.format !== 'markdown') return config;
-      markdown ??= context
-        ? renderQqMarkdown(context.report, context.delivery)
-        : [title, content].map((line) =>
-            escapeQqLine(sanitizeNotificationText(line, 256, notificationSecrets(configs)))).join('\n');
+      const secrets = notificationSecrets(configs);
+      if (context && 'report' in context) {
+        markdown ??= renderQqMarkdown(context.report, context.delivery);
+      } else if (context?.multilineContent) {
+        markdown ??= [title, ...content.split(/\r?\n/)]
+          .map((line) => escapeQqLine(sanitizeNotificationText(line, 256, secrets)))
+          .join('\n');
+      } else {
+        markdown ??= [title, content]
+          .map((line) => escapeQqLine(sanitizeNotificationText(line, 256, secrets)))
+          .join('\n');
+      }
       return { ...config, qqMarkdown: markdown };
     });
     return invoke<ChannelDeliveryResult[]>('send_external_notifications_v2', { configs: channels, title, content });

@@ -344,7 +344,9 @@ export default {
         "notificationTitle": "집계소 구매 알림",
         "notificationNoListings": "현재 판매 중인 상품이 없습니다.",
         "notificationNoStarCodes": "판매 목록은 있지만 사용할 수 있는 별 코드가 없습니다.",
-        "notificationStarCodes": "별 코드"
+        "notificationStarCodes": "별 코드",
+        "notificationSetupNotice": "알림을 받으려면 알림 설정에서 외부 알림을 켜고 QQ 봇 또는 Webhook을 설정하세요.",
+        "openNotificationSettings": "알림 설정 열기"
     },
     "favorites": "즐겨찾기",
     "favoritesTitle": "즐겨찾는 아이템",

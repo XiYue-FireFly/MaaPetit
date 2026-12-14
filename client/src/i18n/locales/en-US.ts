@@ -344,7 +344,9 @@ export default {
         "notificationTitle": "Aggregator shopping reminder",
         "notificationNoListings": "No listings are currently available.",
         "notificationNoStarCodes": "Listings were found, but no star codes are available.",
-        "notificationStarCodes": "Star codes"
+        "notificationStarCodes": "Star codes",
+        "notificationSetupNotice": "Enable external notifications and configure a QQ bot or webhook in Notification Settings to receive reminders.",
+        "openNotificationSettings": "Open Notification Settings"
     },
     "favorites": "Favorites",
     "favoritesTitle": "Favorite items",

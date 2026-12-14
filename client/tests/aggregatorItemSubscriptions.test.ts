@@ -8,14 +8,16 @@ import {
   loadAggregatorItemSubscriptions,
   loadSavedAggregatorFavoriteNames,
   MAX_ITEM_SUBSCRIPTIONS,
+  MAX_ITEMS_PER_REMINDER,
   MAX_STAR_CODES_PER_ITEM,
   normalizeSubscriptionItemName,
   removeAggregatorItemSubscription,
   sanitizeAggregatorItemSubscriptions,
   saveAggregatorItemSubscriptions,
   toDateTimeLocalValue,
-  updateAggregatorItemSubscription,
 } from '../src/components/aggregator/aggregatorItemSubscriptions';
+import { getConfiguredExternalNotificationConfigs } from '../src/utils/notificationConfig';
+import { defaultExternalNotificationSettings } from '../src/types/config';
 
 const subscriptionsKey = 'maapetit.aggregator.itemSubscriptions';
 const favoritesKey = 'maapetit.aggregator.favorites';
@@ -42,7 +44,7 @@ describe('aggregator item subscriptions', () => {
     expect(toDateTimeLocalValue(reminder.getTime())).toBe('2026-12-15T09:00');
   });
 
-  it('normalizes names, rejects duplicate reminders, saves, updates, and removes items', () => {
+  it('normalizes names, rejects duplicate reminders, saves, and removes items', () => {
     const reminder = 1_800_000_000_000;
     const added = addAggregatorItemSubscription([], '  ＡＢ  ', reminder);
     expect(added.status).toBe('added');
@@ -52,10 +54,7 @@ describe('aggregator item subscriptions', () => {
     expect(saveAggregatorItemSubscriptions(added.subscriptions)).toBe(true);
     expect(loadAggregatorItemSubscriptions()).toEqual(added.subscriptions);
 
-    const updated = updateAggregatorItemSubscription(added.subscriptions, added.subscriptions[0].id, reminder + 60_000);
-    expect(updated[0].remindAt).toBe(reminder + 60_000);
-    expect(updated[0].sentAt).toBeUndefined();
-    expect(removeAggregatorItemSubscription(updated, updated[0].id)).toEqual([]);
+    expect(removeAggregatorItemSubscription(added.subscriptions, added.subscriptions[0].id)).toEqual([]);
   });
 
   it('caps stored subscriptions and truncates names by Unicode code point', () => {
@@ -84,7 +83,25 @@ describe('aggregator item subscriptions', () => {
 
     expect(loadSavedAggregatorFavoriteNames()).toEqual(['小麦', '蓝莓']);
     expect(listingMatchesSubscription('小麦', '小麦、水稻')).toBe(true);
+    expect(listingMatchesSubscription('小麦、水稻', '小麦、水稻')).toBe(true);
+    expect(listingMatchesSubscription('小麦、水稻', '水稻')).toBe(true);
     expect(listingMatchesSubscription('小麦', '丰硕小麦')).toBe(false);
+  });
+
+  it('only includes active listings in reminder messages', () => {
+    const text = buildAggregatorReminderItemText('小麦', [
+      { id: 1, item_name: '小麦', star_code: 'CLOSED11', status: 'closed' },
+      { id: 2, item_name: '小麦', star_code: 'SOLDOUT1', status: 'sold_out' },
+      { id: 3, item_name: '小麦', star_code: 'DONE0001', status: 'completed' },
+      { id: 4, item_name: '小麦', star_code: 'ACTIVE11', status: 'active' },
+    ]);
+
+    expect(text).toContain('ACTIVE11');
+    expect(text).not.toContain('CLOSED11');
+    expect(text).not.toContain('SOLDOUT1');
+    expect(text).not.toContain('DONE0001');
+    expect(buildAggregatorReminderItemText('小麦', [{ id: 5, item_name: '小麦', status: 'closed' }]))
+      .toContain('没有查到在售记录');
   });
 
   it('limits each reminder to five unique star codes and explains missing stock or codes', async () => {
@@ -100,7 +117,7 @@ describe('aggregator item subscriptions', () => {
       [subscription],
       10,
       async () => listings,
-      async (_title, content) => { sent = content; return true; },
+      async (content) => { sent = content; return true; },
     );
 
     expect(result.sentIds).toEqual(['due']);
@@ -136,12 +153,66 @@ describe('aggregator item subscriptions', () => {
       async () => [{ id: 1, item_name: '梨', star_code: 'AA11BB22' }],
       notify,
       undefined,
-      () => false,
+      () => [],
     );
 
     expect(notify).not.toHaveBeenCalled();
     expect(result.sentIds).toEqual([]);
-    expect(result.retryIds).toEqual(['due']);
+    expect(result.retryIds).toEqual([]);
+  });
+
+  it('sends only reminders that remain pending after asynchronous lookups', async () => {
+    const sent: string[] = [];
+    const result = await dispatchDueAggregatorItemSubscriptions(
+      [
+        { id: 'stale', itemName: '梨', remindAt: 5 },
+        { id: 'still-due', itemName: '蜜桃', remindAt: 6 },
+      ],
+      10,
+      async (name) => [{ id: 1, item_name: name, star_code: 'AA11BB22' }],
+      async (content) => { sent.push(content); return true; },
+      undefined,
+      (items) => items.filter((item) => item.id === 'still-due'),
+    );
+
+    expect(result.sentIds).toEqual(['still-due']);
+    expect(result.retryIds).toEqual([]);
+    expect(sent[0]).toContain('蜜桃');
+    expect(sent[0]).not.toContain('梨');
+  });
+
+  it('selects the earliest due reminders first when more than one batch is ready', async () => {
+    const subscriptions = Array.from({ length: MAX_ITEMS_PER_REMINDER + 2 }, (_, index) => ({
+      id: `id-${index}`,
+      itemName: `物品${index}`,
+      remindAt: 20 - index,
+    }));
+    const result = await dispatchDueAggregatorItemSubscriptions(
+      subscriptions,
+      20,
+      async (name) => [{ id: 1, item_name: name }],
+      async () => true,
+    );
+
+    expect(result.sentIds).toEqual(Array.from({ length: MAX_ITEMS_PER_REMINDER }, (_, index) => `id-${MAX_ITEMS_PER_REMINDER + 1 - index}`));
+    expect(result.retryIds).toEqual([]);
+  });
+
+  it('checks that notification channels are enabled and configured', () => {
+    const settings = {
+      ...defaultExternalNotificationSettings,
+      delivery: { ...defaultExternalNotificationSettings.delivery, enable: true },
+      configs: [
+        { id: 'empty-hook', type: 'customWebhook', url: '  ', headers: '', body: '' },
+        { id: 'disabled-hook', type: 'customWebhook', enabled: false, url: 'https://example.com', headers: '', body: '' },
+        { id: 'unbound-bot', type: 'qqBot', appId: 'app', appSecret: '', userOpenid: '' },
+        { id: 'ready-hook', type: 'customWebhook', url: 'https://example.com', headers: '', body: '' },
+        { id: 'ready-bot', type: 'qqBot', appId: 'app', appSecret: 'secret', userOpenid: 'user' },
+      ],
+    } as const;
+
+    expect(getConfiguredExternalNotificationConfigs(settings).map(({ id }) => id)).toEqual(['ready-hook', 'ready-bot']);
+    expect(getConfiguredExternalNotificationConfigs({ ...settings, delivery: { ...settings.delivery, enable: false } })).toEqual([]);
   });
 
   it('contains localStorage read and write failures', () => {

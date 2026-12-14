@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bell, BellRing, CalendarClock, Star, Trash2 } from 'lucide-react';
+import { Bell, BellRing, CalendarClock, Settings, Star, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   addAggregatorItemSubscription,
@@ -18,15 +18,20 @@ export function AggregatorItemSubscriptionsPanel({
   subscriptions,
   initialItemName,
   onChange,
+  notificationConfigured,
+  onOpenNotificationSettings,
 }: {
   subscriptions: AggregatorItemSubscription[];
   initialItemName: string;
   onChange: (next: AggregatorItemSubscription[]) => boolean;
+  notificationConfigured: boolean;
+  onOpenNotificationSettings: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const [itemName, setItemName] = useState(initialItemName);
   const [remindAt, setRemindAt] = useState(() => toDateTimeLocalValue(defaultAggregatorReminderTime()));
   const [favorites, setFavorites] = useState(loadSavedAggregatorFavoriteNames);
+  const itemNameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (initialItemName) setItemName(initialItemName);
@@ -68,7 +73,7 @@ export function AggregatorItemSubscriptionsPanel({
 
   const selectFavorite = (name: string) => {
     setItemName(name);
-    document.querySelector<HTMLInputElement>('#aggregator-subscription-item-name input')?.focus();
+    itemNameInputRef.current?.focus();
   };
 
   const remove = (id: string) => {
@@ -97,11 +102,20 @@ export function AggregatorItemSubscriptionsPanel({
         </div>
       </div>
 
+      {!notificationConfigured && (
+        <div role="status" className="mp-card p-3 flex flex-wrap items-center justify-between gap-3 border-warning/40 bg-warning/5">
+          <p className="text-xs leading-5 text-text-secondary">{t('aggregator.subscriptions.notificationSetupNotice')}</p>
+          <button type="button" className={`${buttonClass} shrink-0`} onClick={onOpenNotificationSettings}>
+            <Settings className="w-3.5 h-3.5" />{t('aggregator.subscriptions.openNotificationSettings')}
+          </button>
+        </div>
+      )}
+
       <form onSubmit={addItem} className="mp-card p-4 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_220px_auto] items-end gap-3">
         <div className="flex flex-col gap-1.5 min-w-0 text-xs font-medium text-text-secondary">
           <span>{t('aggregator.subscriptions.itemName')}</span>
           <div id="aggregator-subscription-item-name">
-            <CatalogItemNameInput value={itemName} onChange={setItemName} maxLength={64} ariaLabel={t('aggregator.subscriptions.itemName')} placeholder={t('aggregator.subscriptions.itemPlaceholder')} />
+            <CatalogItemNameInput value={itemName} onChange={setItemName} maxLength={64} ariaLabel={t('aggregator.subscriptions.itemName')} placeholder={t('aggregator.subscriptions.itemPlaceholder')} inputRef={itemNameInputRef} />
           </div>
         </div>
         <Field label={t('aggregator.subscriptions.remindAt')}>
