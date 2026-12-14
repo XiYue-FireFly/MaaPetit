@@ -178,6 +178,24 @@ class ResidentHarvestCoordinator:
         self.session_reels += 1
         if used_background:
             self.bg_reels += 1
+        if self.fishing_tracker is not None or self.last_known_account_key is not None:
+            self._ensure_fishing_tracker(
+                self.last_known_account_key,
+                include_current_reel_in_next=True,
+                current_used_background=used_background,
+            )
+        self._flush_fishing_progress()
+
+    def _flush_fishing_progress(self) -> None:
+        tracker = self.fishing_tracker
+        if tracker is None:
+            return
+        tracker.sync(
+            casts=self.session_reels,
+            timeouts=self.fishing_timeouts,
+            meta={"background_reels": self.bg_reels},
+        )
+        tracker.flush()
 
     def record_assist_fishing_catch(
         self,
@@ -213,12 +231,7 @@ class ResidentHarvestCoordinator:
 
     def record_assist_fishing_timeout(self) -> None:
         self.fishing_timeouts += 1
-        if self.fishing_tracker is not None:
-            self.fishing_tracker.sync(
-                casts=self.session_reels,
-                timeouts=self.fishing_timeouts,
-                meta={"background_reels": self.bg_reels},
-            )
+        self._flush_fishing_progress()
 
     def _apply_observation(
         self,

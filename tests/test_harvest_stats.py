@@ -265,6 +265,29 @@ class ResidentHarvestWatcherTests(unittest.TestCase):
 
 
 class HarvestLedgerTests(unittest.TestCase):
+    def test_assist_fishing_progress_is_flushed_without_another_catch(self) -> None:
+        from maapetit.agent.fishing_stats import FishingSessionTracker, stats_path
+        from maapetit.agent.resident_harvest import ResidentHarvestCoordinator
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            coord = ResidentHarvestCoordinator(harvest_stats_on=False, root=root)
+            tracker = FishingSessionTracker("assist", root=root, min_flush_interval_s=0.0)
+            coord.fishing_tracker = tracker
+            coord.session_reels = 1
+            tracker.record_catch("蓝唐王鱼", casts=1)
+
+            coord.record_assist_fishing_reel(used_background=True)
+            doc = json.loads(stats_path(root).read_text(encoding="utf-8"))
+            session = doc["days"][tracker.day_key]["sessions"][0]
+            self.assertEqual(session["casts"], 2)
+
+            coord.record_assist_fishing_timeout()
+            doc = json.loads(stats_path(root).read_text(encoding="utf-8"))
+            session = doc["days"][tracker.day_key]["sessions"][0]
+            self.assertEqual(session["casts"], 2)
+            self.assertEqual(session["timeouts"], 1)
+
     def test_tracker_records_upgrades_migrates_and_reconciles(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
