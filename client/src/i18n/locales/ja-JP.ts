@@ -464,7 +464,11 @@ export default {
     "mine": "自分の投稿",
     "search": "チャンネル内検索",
     "searchHint": "アイテム・名前・コードを検索…",
-    "tagFilter": { "title": "タグで絞り込む", "category": "分類", "quality": "品質" },
+    "tagFilter": {
+      "title": "タグで絞り込む",
+      "category": "分類",
+      "quality": "品質"
+    },
     "clearFilters": "条件をクリア",
     "habitatOnly": "小さな住処のみ",
     "all": "すべて",

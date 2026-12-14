@@ -464,7 +464,11 @@ export default {
     "mine": "내 게시물",
     "search": "채널 검색",
     "searchHint": "물품, 닉네임 또는 코드 검색…",
-    "tagFilter": { "title": "태그로 필터", "category": "분류", "quality": "품질" },
+    "tagFilter": {
+      "title": "태그로 필터",
+      "category": "분류",
+      "quality": "품질"
+    },
     "clearFilters": "필터 초기화",
     "habitatOnly": "서식지 전용",
     "all": "전체",

@@ -464,7 +464,11 @@ export default {
     "mine": "本人發佈",
     "search": "搜尋頻道",
     "searchHint": "搜尋物品、暱稱或星空碼…",
-    "tagFilter": { "title": "標籤篩選", "category": "分類", "quality": "品質" },
+    "tagFilter": {
+      "title": "標籤篩選",
+      "category": "分類",
+      "quality": "品質"
+    },
     "clearFilters": "清除篩選",
     "habitatOnly": "僅看小棲地",
     "all": "全部",

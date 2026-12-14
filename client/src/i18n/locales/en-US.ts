@@ -464,7 +464,11 @@ export default {
     "mine": "Your post",
     "search": "Search channel",
     "searchHint": "Search items, nicknames or star codes…",
-    "tagFilter": { "title": "Filter by tags", "category": "Category", "quality": "Quality" },
+    "tagFilter": {
+      "title": "Filter by tags",
+      "category": "Category",
+      "quality": "Quality"
+    },
     "clearFilters": "Clear filters",
     "habitatOnly": "Habitat only",
     "all": "All",
