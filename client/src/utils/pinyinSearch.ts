@@ -45,16 +45,18 @@ const PINYIN_MATCH_OPTIONS = {
 } as const;
 
 /**
- * Shop listings only support literal server-side search, so Latin pinyin and
- * mixed Han/pinyin queries must be filtered against the unsearched page.
- * Keep single-letter input on the server to avoid turning it into a broad
- * local scan; game IDs and star codes contain digits and stay server searched.
+ * Aggregator list endpoints use literal server-side search, so Latin pinyin
+ * and mixed Han/pinyin queries must be filtered against unsearched results.
+ * Keep single-letter input and valid eight-character star codes on the server
+ * so those searches retain backend pagination. English nicknames can use the
+ * explicit server-search fallback exposed by the aggregator UI.
  */
 export function isPinyinSearchQuery(query: string): boolean {
   const normalized = query.normalize('NFKC').trim();
   if (!normalized || /\d/.test(normalized) || !/[a-z]/i.test(normalized)) return false;
-  if (!/^[\p{Script=Han}\p{Script=Latin}\süÜvV]+$/u.test(normalized)) return false;
-  const latinLetters = normalized.match(/[a-z]/gi)?.length ?? 0;
+  if (/^[a-z0-9]{8}$/i.test(normalized) && /[a-z]/i.test(normalized)) return false;
+  if (!/^[\p{Script=Han}\p{Script=Latin}\s]+$/u.test(normalized)) return false;
+  const latinLetters = normalized.match(/\p{Script=Latin}/gu)?.length ?? 0;
   return latinLetters >= 2 || /\p{Script=Han}/u.test(normalized);
 }
 
