@@ -45,8 +45,8 @@ export function AggregatorItemVisual({
       ? count === 1
         ? 'w-[72px] h-[72px] p-1.5 flex items-center justify-center'
         : count === 2
-          ? 'w-[72px] h-[72px] p-1.5 grid grid-cols-2 items-center justify-items-center gap-1'
-          : 'w-[72px] h-[72px] p-1.5 grid grid-cols-2 grid-rows-2 items-center justify-items-center gap-1'
+          ? 'w-[72px] h-[72px] p-1 grid grid-cols-2 items-center justify-items-center gap-1'
+          : 'w-[72px] h-[72px] p-1 grid grid-cols-2 grid-rows-2 items-center justify-items-center gap-1'
       : count === 1
         ? 'w-28 h-28 p-2 flex items-center justify-center'
         : count === 2

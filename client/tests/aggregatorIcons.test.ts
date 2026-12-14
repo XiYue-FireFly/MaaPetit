@@ -70,8 +70,11 @@ describe('large card/list visual and error fallback', () => {
       if (count === 3) expect(html).toContain('col-span-2 justify-self-center');
     }
     const listHtml = renderToStaticMarkup(createElement(AggregatorItemVisual, { icons: icons.slice(0, 1), variant: 'list' }));
-    expect(listHtml).toContain('w-[72px] h-[72px]');
+    expect(listHtml).toContain('w-[72px] h-[72px] p-1.5');
     expect(listHtml).toContain('w-14 h-14');
+    const listTwoHtml = renderToStaticMarkup(createElement(AggregatorItemVisual, { icons: icons.slice(0, 2), variant: 'list' }));
+    expect(listTwoHtml).toContain('w-[72px] h-[72px] p-1');
+    expect(listTwoHtml).toContain('w-7 h-7');
     expect(getItemVisualLayout(icons, 'list').shown).toHaveLength(3);
     expect(getItemVisualLayout(icons, 'list').remaining).toBe(3);
   });
