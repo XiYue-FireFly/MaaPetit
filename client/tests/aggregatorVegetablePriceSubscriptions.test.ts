@@ -9,6 +9,7 @@ import {
   MAX_STAR_CODES_PER_PRICE_ALERT,
   MAX_VEGETABLE_PRICE_SUBSCRIPTIONS,
   sanitizeAggregatorVegetablePriceSubscriptions,
+  selectAggregatorVegetablePriceAlertBatch,
   saveAggregatorVegetablePriceSubscriptions,
 } from '../src/components/aggregator/aggregatorVegetablePriceSubscriptions';
 
@@ -37,6 +38,18 @@ describe('aggregator vegetable price subscriptions', () => {
     vi.stubGlobal('localStorage', { getItem: () => '{bad', setItem: () => { throw new Error('blocked'); } });
     expect(loadAggregatorVegetablePriceSubscriptions()).toEqual([]);
     expect(saveAggregatorVegetablePriceSubscriptions([{ id: 'one', crop: '小麦' }])).toBe(false);
+  });
+
+  it('accepts only numeric last-notified prices from stored data', () => {
+    const subscriptions = sanitizeAggregatorVegetablePriceSubscriptions([
+      { id: 'null', crop: '小麦', lastNotifiedPrice: null },
+      { id: 'empty', crop: '辣椒', lastNotifiedPrice: '' },
+      { id: 'false', crop: '水稻', lastNotifiedPrice: false },
+      { id: 'valid', crop: '番茄', lastNotifiedPrice: 24 },
+    ]);
+
+    expect(subscriptions.slice(0, 3).every((subscription) => !('lastNotifiedPrice' in subscription))).toBe(true);
+    expect(subscriptions[3].lastNotifiedPrice).toBe(24);
   });
 
   it('finds the current crop or overall maximum and limits unique star codes', () => {
@@ -83,5 +96,44 @@ describe('aggregator vegetable price subscriptions', () => {
     });
     expect(content.split('new high')).toHaveLength(MAX_PRICE_ALERTS_PER_MESSAGE + 1);
     expect(content).not.toContain('NO56PQ78');
+  });
+
+  it('removes deleted subscriptions before selecting a message batch', () => {
+    const crops = ['小麦', '辣椒', '水稻', '番茄', '菠萝', '卷心菜'];
+    const subscriptions = crops.map((crop, index) => ({ id: `id-${index}`, crop }));
+    const alerts = subscriptions.map((subscription) => ({
+      subscription,
+      windowKey: 'window',
+      price: 24,
+      crops: [subscription.crop],
+      starCodes: [],
+    }));
+
+    const oneRemoved = selectAggregatorVegetablePriceAlertBatch(alerts.slice(0, 2), subscriptions.slice(1, 2));
+    expect(oneRemoved.batch.map((alert) => alert.subscription.id)).toEqual(['id-1']);
+    expect(oneRemoved.hasMore).toBe(false);
+
+    const refillBatch = selectAggregatorVegetablePriceAlertBatch(alerts, subscriptions.slice(1));
+    expect(refillBatch.batch.map((alert) => alert.subscription.id)).toEqual(['id-1', 'id-2', 'id-3', 'id-4', 'id-5']);
+    expect(refillBatch.hasMore).toBe(false);
+
+    const fullBatch = selectAggregatorVegetablePriceAlertBatch(alerts, subscriptions);
+    expect(fullBatch.batch).toHaveLength(MAX_PRICE_ALERTS_PER_MESSAGE);
+    expect(fullBatch.hasMore).toBe(true);
+  });
+
+  it('does not repeat the crop name in a single-crop alert', () => {
+    const content = buildAggregatorVegetablePriceAlertText([{
+      subscription: { id: 'wheat', crop: '小麦' },
+      windowKey: 'window',
+      price: 24,
+      crops: ['小麦'],
+      starCodes: [],
+    }], {
+      allCrops: 'All crops', highestPrice: 'highest price', price: 'price', starCodes: 'codes', noStarCodes: 'none', currency: 'coins',
+    });
+
+    expect(content).toContain('小麦 · highest price：price 24 coins');
+    expect(content).not.toContain('highest price：小麦');
   });
 });

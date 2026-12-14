@@ -38,7 +38,9 @@ function sanitizeSubscription(value: unknown): AggregatorVegetablePriceSubscript
   if (crop !== null && !Object.prototype.hasOwnProperty.call(CROP_PRICE_RANGES, crop)) return null;
   const result: AggregatorVegetablePriceSubscription = { id: raw.id.slice(0, 96), crop };
   if (typeof raw.lastNotifiedWindow === 'string' && raw.lastNotifiedWindow.length <= 32) result.lastNotifiedWindow = raw.lastNotifiedWindow;
-  if (Number.isFinite(Number(raw.lastNotifiedPrice)) && Number(raw.lastNotifiedPrice) >= 0) result.lastNotifiedPrice = Number(raw.lastNotifiedPrice);
+  if (typeof raw.lastNotifiedPrice === 'number' && Number.isFinite(raw.lastNotifiedPrice) && raw.lastNotifiedPrice >= 0) {
+    result.lastNotifiedPrice = raw.lastNotifiedPrice;
+  }
   return result;
 }
 
@@ -147,11 +149,24 @@ export function findAggregatorVegetablePriceAlerts(
       subscription,
       windowKey,
       price,
-      crops: [...new Set(highest.map((entry) => entry.crop))].sort((left, right) => left.localeCompare(right)),
+      crops: [...new Set(highest.map((entry) => entry.crop))].sort((left, right) => left.localeCompare(right, 'zh-CN')),
       starCodes: [...new Set(highest.map((entry) => entry.starCode).filter(Boolean))].slice(0, MAX_STAR_CODES_PER_PRICE_ALERT),
     });
   }
   return alerts;
+}
+
+export function selectAggregatorVegetablePriceAlertBatch(
+  alerts: readonly AggregatorVegetablePriceAlert[],
+  subscriptions: readonly AggregatorVegetablePriceSubscription[],
+  limit = MAX_PRICE_ALERTS_PER_MESSAGE,
+): { batch: AggregatorVegetablePriceAlert[]; hasMore: boolean } {
+  const currentById = new Map(
+    sanitizeAggregatorVegetablePriceSubscriptions(subscriptions).map((subscription) => [subscription.id, subscription]),
+  );
+  const pending = alerts.filter((alert) => currentById.get(alert.subscription.id)?.crop === alert.subscription.crop);
+  const batchSize = Math.max(0, Math.floor(limit));
+  return { batch: pending.slice(0, batchSize), hasMore: pending.length > batchSize };
 }
 
 export interface VegetablePriceAlertLabels {
@@ -169,9 +184,10 @@ export function buildAggregatorVegetablePriceAlertText(
 ): string {
   return alerts.slice(0, MAX_PRICE_ALERTS_PER_MESSAGE).map((alert) => {
     const scope = alert.subscription.crop ?? labels.allCrops;
-    const crops = alert.crops.join('、');
+    const crops = alert.subscription.crop === null ? alert.crops.join('、') : '';
     const starCodes = alert.starCodes.slice(0, MAX_STAR_CODES_PER_PRICE_ALERT);
     const codeLine = starCodes.length ? `${labels.starCodes}：${starCodes.join('、')}` : labels.noStarCodes;
-    return `${scope} · ${labels.highestPrice}：${crops} ${labels.price} ${alert.price} ${labels.currency}\n${codeLine}`;
+    const cropLabel = crops ? `${crops} ` : '';
+    return `${scope} · ${labels.highestPrice}：${cropLabel}${labels.price} ${alert.price} ${labels.currency}\n${codeLine}`;
   }).join('\n\n');
 }

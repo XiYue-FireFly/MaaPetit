@@ -11,11 +11,12 @@ import {
   buildAggregatorVegetablePriceAlertText,
   findAggregatorVegetablePriceAlerts,
   loadAggregatorVegetablePriceSubscriptions,
-  MAX_PRICE_ALERTS_PER_MESSAGE,
+  selectAggregatorVegetablePriceAlertBatch,
   saveAggregatorVegetablePriceSubscriptions,
 } from '@/components/aggregator/aggregatorVegetablePriceSubscriptions';
 
-const CHECK_INTERVAL_MS = 120_000;
+const CHECK_INTERVAL_MS = 5 * 60_000;
+const MIN_WAKE_INTERVAL_MS = 30_000;
 const RETRY_INTERVAL_MS = 5 * 60_000;
 
 function alertKey(id: string, windowKey: string, price: number): string {
@@ -25,6 +26,7 @@ function alertKey(id: string, windowKey: string, price: number): string {
 export function useAggregatorVegetablePriceSubscriptionNotifier(): void {
   const running = useRef(false);
   const retryAt = useRef(0);
+  const lastCheckAt = useRef(0);
   const sentDuringSession = useRef(new Set<string>());
 
   useEffect(() => {
@@ -32,7 +34,8 @@ export function useAggregatorVegetablePriceSubscriptionNotifier(): void {
     let active = true;
 
     const checkSubscriptions = async () => {
-      if (!active || running.current || Date.now() < retryAt.current) return;
+      const checkedAt = Date.now();
+      if (!active || running.current || checkedAt < retryAt.current || checkedAt - lastCheckAt.current < MIN_WAKE_INTERVAL_MS) return;
       if (!getConfiguredExternalNotificationConfigs(useAppStore.getState().externalNotification).length) return;
       const subscriptions = loadAggregatorVegetablePriceSubscriptions();
       if (!subscriptions.length) return;
@@ -40,37 +43,42 @@ export function useAggregatorVegetablePriceSubscriptionNotifier(): void {
       running.current = true;
       try {
         const alerts = [];
+        let hadFailures = false;
+        const expectedWindowKey = aggregatorWindowKey('vegetable_prices', checkedAt);
         for (const subscription of subscriptions) {
-          const response = await aggregatorFetch<AggregatorListData>({
-            endpoint: 'vegetable_prices',
-            crop: subscription.crop ?? undefined,
-            sort: 'price',
-            order: 'desc',
-            page: 1,
-            limit: 50,
-          });
-          if (response.stale || response.windowKey !== aggregatorWindowKey('vegetable_prices')) {
-            throw new Error('Vegetable price data is stale');
+          try {
+            const response = await aggregatorFetch<AggregatorListData>({
+              endpoint: 'vegetable_prices',
+              crop: subscription.crop ?? undefined,
+              sort: 'price',
+              order: 'desc',
+              page: 1,
+              limit: 50,
+            });
+            if (!active) return;
+            if (response.stale || response.windowKey !== expectedWindowKey) {
+              hadFailures = true;
+              continue;
+            }
+            const result = findAggregatorVegetablePriceAlerts([subscription], response.data.items ?? [], checkedAt);
+            alerts.push(...result.filter((alert) => !sentDuringSession.current.has(alertKey(alert.subscription.id, alert.windowKey, alert.price))));
+          } catch (error) {
+            hadFailures = true;
+            loggers.app.warn('聚合站菜价订阅读取失败，已跳过该项:', error);
           }
-          const result = findAggregatorVegetablePriceAlerts([subscription], response.data.items ?? []);
-          alerts.push(...result.filter((alert) => !sentDuringSession.current.has(alertKey(alert.subscription.id, alert.windowKey, alert.price))));
         }
 
-        if (!alerts.length) {
-          retryAt.current = 0;
+        if (!active) return;
+        const latestSubscriptions = loadAggregatorVegetablePriceSubscriptions();
+        const { batch, hasMore } = selectAggregatorVegetablePriceAlertBatch(alerts, latestSubscriptions);
+        if (!batch.length) {
+          retryAt.current = hadFailures ? Date.now() + RETRY_INTERVAL_MS : 0;
           return;
         }
 
-        const batch = alerts.slice(0, MAX_PRICE_ALERTS_PER_MESSAGE);
-        const latestSubscriptions = loadAggregatorVegetablePriceSubscriptions();
-        const stillSubscribed = batch.filter((alert) => latestSubscriptions.some((subscription) =>
-          subscription.id === alert.subscription.id && subscription.crop === alert.subscription.crop,
-        ));
-        if (!stillSubscribed.length) return;
-
         const latestConfigs = getConfiguredExternalNotificationConfigs(useAppStore.getState().externalNotification);
         if (!latestConfigs.length) return;
-        const content = buildAggregatorVegetablePriceAlertText(stillSubscribed, {
+        const content = buildAggregatorVegetablePriceAlertText(batch, {
           allCrops: i18n.t('aggregator.priceSubscriptions.allCrops'),
           highestPrice: i18n.t('aggregator.priceSubscriptions.highestPrice'),
           price: i18n.t('aggregator.priceSubscriptions.price'),
@@ -85,14 +93,15 @@ export function useAggregatorVegetablePriceSubscriptionNotifier(): void {
           'run',
           { multilineContent: true },
         );
+        if (!active) return;
         if (!delivered) {
           retryAt.current = Date.now() + RETRY_INTERVAL_MS;
           return;
         }
 
-        const deliveredKeys = new Set(stillSubscribed.map((alert) => alertKey(alert.subscription.id, alert.windowKey, alert.price)));
+        const deliveredKeys = new Set(batch.map((alert) => alertKey(alert.subscription.id, alert.windowKey, alert.price)));
         for (const key of deliveredKeys) sentDuringSession.current.add(key);
-        const deliveredById = new Map(stillSubscribed.map((alert) => [alert.subscription.id, alert]));
+        const deliveredById = new Map(batch.map((alert) => [alert.subscription.id, alert]));
         const current = loadAggregatorVegetablePriceSubscriptions();
         const updated = current.map((subscription) => {
           const alert = deliveredById.get(subscription.id);
@@ -105,12 +114,13 @@ export function useAggregatorVegetablePriceSubscriptionNotifier(): void {
           retryAt.current = Date.now() + RETRY_INTERVAL_MS;
           return;
         }
-        retryAt.current = alerts.length > stillSubscribed.length ? Date.now() + RETRY_INTERVAL_MS : 0;
+        retryAt.current = hadFailures || hasMore ? Date.now() + RETRY_INTERVAL_MS : 0;
       } catch (error) {
         retryAt.current = Date.now() + RETRY_INTERVAL_MS;
         loggers.app.warn('聚合站菜价提醒暂时无法发送:', error);
       } finally {
         running.current = false;
+        lastCheckAt.current = Date.now();
       }
     };
 
