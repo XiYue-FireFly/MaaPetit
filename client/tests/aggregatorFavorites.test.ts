@@ -56,8 +56,9 @@ describe('aggregator item favorites', () => {
   });
 
   it('caps favorites at 500 and places newly added items first', () => {
-    const first = toggleAggregatorFavorite([], { itemName: 'newest' });
-    expect(first[0].itemName).toBe('newest');
+    const older = toggleAggregatorFavorite([], { itemName: 'older' });
+    const first = toggleAggregatorFavorite(older, { itemName: 'newest' });
+    expect(first.map(favorite => favorite.itemName)).toEqual(['newest', 'older']);
 
     const atLimit = Array.from({ length: MAX_FAVORITES }, (_, index) => ({ itemName: `item-${index}` }));
     values.set(storageKey, JSON.stringify(atLimit));

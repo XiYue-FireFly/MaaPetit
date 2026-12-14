@@ -196,12 +196,12 @@ export default function AggregatorPage() {
           {favorites.length ? (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 content-start">
               {favorites.map(favorite => (
-                <article key={favorite.itemName} className="mp-card p-4 flex items-center justify-between gap-3 min-w-0">
+                <article key={favorite.itemName} className="mp-card p-4 flex flex-col gap-3 min-w-0">
                   <div className="flex items-center gap-3 min-w-0">
                     <AggregatorItemVisual icons={resolveAggregatorItemIcons('shop', { item_name: favorite.itemName })} />
                     <div className="min-w-0"><h3 className="font-semibold text-sm break-words">{favorite.itemName}</h3>{(favorite.catalogCategory || favorite.catalogQuality) && <div className="flex flex-wrap gap-1 mt-1">{[favorite.catalogCategory, favorite.catalogQuality].filter(Boolean).map((tag, index) => <span key={index} className="inline-flex items-center h-5 rounded-[4px] border border-border bg-bg-canvas px-2 text-xs text-text-secondary">{tag}</span>)}</div>}</div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="pt-2 border-t border-border flex flex-wrap items-center justify-end gap-1.5">
                     <button type="button" className={`${buttonClass} shrink-0 whitespace-nowrap`} aria-label={t('aggregator.searchFavorite')} title={t('aggregator.searchFavorite')} onClick={() => searchFavoriteInShop(favorite.itemName)}><Search className="w-3.5 h-3.5" /><span>{t('aggregator.searchFavorite')}</span></button>
                     <button type="button" className={`${buttonClass} shrink-0 whitespace-nowrap`} aria-label={t('aggregator.removeFavorite')} title={t('aggregator.removeFavorite')} onClick={() => setFavorites(current => toggleAggregatorFavorite(current, favorite))}><Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" /><span>{t('aggregator.removeFavorite')}</span></button>
                   </div>
