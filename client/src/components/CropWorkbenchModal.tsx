@@ -7,7 +7,7 @@ import { HandbookBack, HandbookCard, HandbookChoice, HandbookLayoutToggle, Handb
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { cropDetails } from '@/utils/handbookCrops';
 import { matchesHandbookQuery, matchesProgress, readKnownProgress } from '@/utils/handbook';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
@@ -87,6 +87,10 @@ interface StoredCropMeta {
 const KNOWN_FRUIT_IDS = new Set(CROP_CATALOG.flatMap((crop) => crop.fruits.map((fruit) => fruit.id)));
 const CROP_BY_SEED = new Map(CROP_CATALOG.map((crop) => [crop.seedId, crop]));
 
+function loadOwnedFruits(): Set<number> {
+  return readKnownProgress(CROP_OWNED_KEY, KNOWN_FRUIT_IDS);
+}
+
 function loadCropMeta(): StoredCropMeta {
   try {
     const raw = localStorage.getItem(CROP_META_KEY);
@@ -150,6 +154,7 @@ export function CropWorkbenchModal({
   // 持久化状态：种植等级、梦幻果王保底计数、153 种果实图鉴
   const [ownedFruits, setOwnedFruits] = useState<Set<number>>(() => readKnownProgress(CROP_OWNED_KEY, KNOWN_FRUIT_IDS));
   const [meta, setMeta] = useState<StoredCropMeta>(() => loadCropMeta());
+  const applyStoredMeta = useCallback((next: StoredCropMeta) => setMeta(next), []);
   const plantingLevel = meta.plantingLevel;
   const pityCount = meta.pityCount;
 
@@ -207,8 +212,14 @@ export function CropWorkbenchModal({
     return () => window.clearInterval(timer);
   }, [open]);
 
-  const saveFailed = useSaveWorkbenchProgress(CROP_OWNED_KEY, ownedFruits, open);
-  const metaSaveFailed = useSaveWorkbenchProgress(CROP_META_KEY, meta, open, JSON.stringify);
+  const saveFailed = useSaveWorkbenchProgress(CROP_OWNED_KEY, ownedFruits, open, undefined, {
+    load: loadOwnedFruits,
+    apply: setOwnedFruits,
+  });
+  const metaSaveFailed = useSaveWorkbenchProgress(CROP_META_KEY, meta, open, JSON.stringify, {
+    load: loadCropMeta,
+    apply: applyStoredMeta,
+  });
 
   const selectedCrop = useMemo(
     () => CROP_CATALOG.find((c) => c.seedId === selectedSeedId) ?? CROP_CATALOG[0],

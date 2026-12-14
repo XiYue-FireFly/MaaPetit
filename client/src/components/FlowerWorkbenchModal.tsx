@@ -10,7 +10,7 @@ import { HandbookBack, HandbookCard, HandbookChoice, HandbookLayoutToggle, Handb
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { flowerPinyin, getFlowerDetails } from '@/utils/handbookFlowers';
 import { matchesHandbookQuery, matchesProgress } from '@/utils/handbook';
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
@@ -360,6 +360,10 @@ export function FlowerWorkbenchModal({
   const [quantityMode, setQuantityMode] = useState<QuantityMode>('fixed_pair');
   const [maxFlowerCount, setMaxFlowerCount] = useState<number>(() => loadMaxFlowerCount());
   const [maxCountDraft, setMaxCountDraft] = useState<string>(() => String(maxFlowerCount));
+  const applyStoredMaxFlowerCount = useCallback((value: number) => {
+    setMaxFlowerCount(value);
+    setMaxCountDraft(String(value));
+  }, []);
   const [colorCounts, setColorCounts] = useState<Partial<Record<FlowerColorId, number>>>({
     pink: 4,
     blue: 4,
@@ -378,9 +382,15 @@ export function FlowerWorkbenchModal({
   const [manualCells, setManualCells] = useState<Array<FlowerPlantCell | null> | null>(null);
   const [isPainting, setIsPainting] = useState(false);
 
-  const saveFailed = useSaveWorkbenchProgress(OWNED_STORAGE_KEY, owned, open);
+  const saveFailed = useSaveWorkbenchProgress(OWNED_STORAGE_KEY, owned, open, undefined, {
+    load: loadOwnedSet,
+    apply: setOwned,
+  });
 
-  const maxCountSaveFailed = useSaveWorkbenchProgress(MAX_COUNT_STORAGE_KEY, maxFlowerCount, open, String);
+  const maxCountSaveFailed = useSaveWorkbenchProgress(MAX_COUNT_STORAGE_KEY, maxFlowerCount, open, String, {
+    load: loadMaxFlowerCount,
+    apply: applyStoredMaxFlowerCount,
+  });
 
   useEffect(() => {
     if (!open) return;

@@ -397,7 +397,10 @@ export function CookingWorkbenchModal({
     void useCuisineCustomStore.getState().initialize();
   }, []);
 
-  const saveFailed = useSaveWorkbenchProgress(OWNED_STORAGE_KEY, owned, open);
+  const saveFailed = useSaveWorkbenchProgress(OWNED_STORAGE_KEY, owned, open, undefined, {
+    load: loadOwnedRecipes,
+    apply: setOwned,
+  });
 
   const [showResetAllConfirm, setShowResetAllConfirm] = useState(false);
   const lastAppliedJumpSeqRef = useRef<number>(0);
