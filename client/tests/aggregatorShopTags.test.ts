@@ -22,7 +22,9 @@ describe('aggregator shop tag filters', () => {
     expect(filterAggregatorShopItemsByTags(items as never, { categories: [], qualities: ['普通'] }).map(item => item.id)).toEqual([1]);
   });
 
-  it('keeps all results when no tags are selected', () => {
+  it('keeps all results when no tags are selected and ignores blank filter values', () => {
     expect(filterAggregatorShopItemsByTags(items as never, { categories: [], qualities: [] }).map(item => item.id)).toEqual([1, 2, 3, 4]);
+    expect(filterAggregatorShopItemsByTags(items as never, { categories: [' ', ''], qualities: [' '] }).map(item => item.id)).toEqual([1, 2, 3, 4]);
+    expect(filterAggregatorShopItemsByTags(items as never, { categories: [' 作物 '], qualities: [' 稀有 '] }).map(item => item.id)).toEqual([2]);
   });
 });

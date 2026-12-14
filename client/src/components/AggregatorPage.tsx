@@ -64,7 +64,7 @@ export default function AggregatorPage() {
   const feed = useAggregatorFeed(query);
   const response = feed.response && feed.response.endpoint === query.endpoint && responseBelongsToWindow(feed.response, feed.now) ? feed.response : null;
   const filteredItems = filterClientItems(channel, response?.data.items ?? [], { search, hiddenConsignmentIds: new Set(hiddenIds), now: feed.now });
-  const visibleTags = useMemo(() => collectAggregatorShopTags(response?.data.items ?? []), [response?.data.items]);
+  const visibleTags = useMemo(() => (channel === 'shop' ? collectAggregatorShopTags(filteredItems) : { categories: [], qualities: [] }), [channel, filteredItems]);
   const taggedItems = channel === 'shop' ? filterAggregatorShopItemsByTags(filteredItems, { categories: shopCategories, qualities: shopQualities }) : filteredItems;
   const items = channel === 'vegetable_price' ? taggedItems : sortClientItems(taggedItems, localOrder);
   const listings = channel === 'vegetable_price'
@@ -107,7 +107,7 @@ export default function AggregatorPage() {
     }));
   };
   const searchFavoriteInShop = (itemName: string) => {
-    setChannel('shop'); setActivePanel('channel'); setPage(1); setSearch(itemName); setDebounced(itemName); setCrop(''); setFlower(''); setHabitat(false); setLocalOrder('recent');
+    setChannel('shop'); setActivePanel('channel'); setPage(1); setSearch(itemName); setDebounced(itemName); setCrop(''); setFlower(''); setHabitat(false); setShopCategories([]); setShopQualities([]); setLocalOrder('recent');
   };
   const activateTabAt = (index: number) => {
     if (index === AGGREGATOR_CHANNELS.length) setActivePanel('favorites');
@@ -271,14 +271,13 @@ export default function AggregatorPage() {
       <div className="flex flex-wrap items-center gap-1.5 min-w-0">{code || uid ? <button type="button" className="inline-flex items-center gap-1 h-6 px-2 rounded-[5px] bg-[var(--mp-accent-soft)] text-accent font-mono text-xs font-semibold hover:brightness-95 transition-all max-w-full" onClick={() => void copy(code || uid)} title={t('aggregator.copyIdentity')}><Copy className="w-3 h-3 shrink-0" /><span className="truncate">{code || uid}</span></button> : <span className="text-xs text-text-muted">{t('aggregator.noCode')}</span>}{code && uid && <button type="button" className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[5px] font-mono text-xs text-text-muted hover:text-accent hover:bg-bg-hover transition-colors max-w-full" onClick={() => void copy(uid)}><span className="truncate">UID {uid}</span></button>}</div>
     </div>;
   };
-  const listingActions = (records: AggregatorItem[]) => channel === 'vegetable_price'
-    ? <div className="space-y-2">{records.map(record => <div key={String(record.id)} data-vegetable-record={String(record.id)} className="flex flex-wrap items-center justify-between gap-2">{records.length > 1 && <span className="text-xs text-text-secondary">{parseCropsData(record.crops_data).map(price => price.crop).join(' / ') || String(record.related_name ?? record.title ?? '')}</span>}{itemActions(record)}</div>)}</div>
-    : itemActions(records[0]);
+  const listingActions = (records: AggregatorItem[], showCompletedInline = true) => channel === 'vegetable_price'
+    ? <div className="space-y-1.5">{records.map((record, index) => <div key={String(record.id)} data-vegetable-record={String(record.id)} className={`flex flex-wrap items-center justify-between gap-1.5 ${index > 0 ? 'pt-1.5 border-t border-dashed border-border/70' : ''}`}>{records.length > 1 && <span className="text-xs font-medium text-text-secondary truncate max-w-[140px]">{parseCropsData(record.crops_data).map(price => price.crop).join(' / ') || String(record.related_name ?? record.title ?? '')}</span>}{itemActions(record, showCompletedInline)}</div>)}</div>
+    : itemActions(records[0], showCompletedInline);
   const clearAllFilters = () => { setSearch(''); setDebounced(''); setCrop(''); setFlower(''); setHabitat(false); setShopCategories([]); setShopQualities([]); setPage(1); };
-  const hasActiveFilters = Boolean(search.trim() || debounced.trim() || crop || flower || habitat || shopCategories.length || shopQualities.length);
+  const hasActiveFilters = Boolean(search.trim() || debounced.trim() || crop || flower || habitat || (channel === 'shop' && (shopCategories.length || shopQualities.length)));
   const toggleTag = (selected: string[], tag: string, update: (next: string[]) => void) => {
     update(selected.includes(tag) ? selected.filter(value => value !== tag) : [...selected, tag]);
-    setPage(1);
   };
 
   return <section className="aggregator-surface flex-1 min-h-0 flex flex-col w-full bg-bg-canvas text-text-primary overflow-hidden" aria-label={t('aggregator.tabTitle')} data-testid="aggregator-page">
@@ -383,17 +382,17 @@ export default function AggregatorPage() {
       )}
 
       {channel === 'shop' && (visibleTags.categories.length > 0 || visibleTags.qualities.length > 0 || shopCategories.length > 0 || shopQualities.length > 0) && (
-        <section aria-label={t('aggregator.tagFilter.title')} className="shrink-0 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[8px] border border-border bg-bg-elevated px-3 py-2">
+        <section aria-label={t('aggregator.tagFilter.title')} className="shrink-0 min-w-0 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[8px] border border-border bg-bg-elevated px-3 py-2">
           <span className="text-xs font-semibold text-text-secondary">{t('aggregator.tagFilter.title')}</span>
-          {(visibleTags.categories.length > 0 || shopCategories.length > 0) && <div className="flex flex-wrap items-center gap-1.5" aria-label={t('aggregator.tagFilter.category')}>
+          {(visibleTags.categories.length > 0 || shopCategories.length > 0) && <div className="flex flex-wrap items-center gap-1.5 min-w-0" aria-label={t('aggregator.tagFilter.category')}>
             <span className="text-xs text-text-muted mr-0.5">{t('aggregator.tagFilter.category')}</span>
-            <button type="button" aria-pressed={!shopCategories.length} className={`h-6 px-2 rounded-full border text-xs transition-colors ${!shopCategories.length ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary'}`} onClick={() => { setShopCategories([]); setPage(1); }}>{t('aggregator.all')}</button>
-            {[...new Set([...visibleTags.categories, ...shopCategories])].map(tag => <button key={tag} type="button" aria-pressed={shopCategories.includes(tag)} className={`h-6 px-2 rounded-full border text-xs transition-colors ${shopCategories.includes(tag) ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary'}`} onClick={() => toggleTag(shopCategories, tag, setShopCategories)}>{tag}</button>)}
+            <button type="button" aria-pressed={!shopCategories.length} className={`h-6 px-2 rounded-full border text-xs transition-colors ${!shopCategories.length ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary hover:text-text-primary'}`} onClick={() => setShopCategories([])}>{t('aggregator.all')}</button>
+            {[...new Set([...visibleTags.categories, ...shopCategories])].map(tag => <button key={tag} type="button" aria-pressed={shopCategories.includes(tag)} className={`h-6 px-2 rounded-full border text-xs transition-colors ${shopCategories.includes(tag) ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary hover:text-text-primary'}`} onClick={() => toggleTag(shopCategories, tag, setShopCategories)}>{tag}</button>)}
           </div>}
-          {(visibleTags.qualities.length > 0 || shopQualities.length > 0) && <div className="flex flex-wrap items-center gap-1.5" aria-label={t('aggregator.tagFilter.quality')}>
+          {(visibleTags.qualities.length > 0 || shopQualities.length > 0) && <div className="flex flex-wrap items-center gap-1.5 min-w-0" aria-label={t('aggregator.tagFilter.quality')}>
             <span className="text-xs text-text-muted mr-0.5">{t('aggregator.tagFilter.quality')}</span>
-            <button type="button" aria-pressed={!shopQualities.length} className={`h-6 px-2 rounded-full border text-xs transition-colors ${!shopQualities.length ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary'}`} onClick={() => { setShopQualities([]); setPage(1); }}>{t('aggregator.all')}</button>
-            {[...new Set([...visibleTags.qualities, ...shopQualities])].map(tag => <button key={tag} type="button" aria-pressed={shopQualities.includes(tag)} className={`h-6 px-2 rounded-full border text-xs transition-colors ${shopQualities.includes(tag) ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary'}`} onClick={() => toggleTag(shopQualities, tag, setShopQualities)}>{tag}</button>)}
+            <button type="button" aria-pressed={!shopQualities.length} className={`h-6 px-2 rounded-full border text-xs transition-colors ${!shopQualities.length ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary hover:text-text-primary'}`} onClick={() => setShopQualities([])}>{t('aggregator.all')}</button>
+            {[...new Set([...visibleTags.qualities, ...shopQualities])].map(tag => <button key={tag} type="button" aria-pressed={shopQualities.includes(tag)} className={`h-6 px-2 rounded-full border text-xs transition-colors ${shopQualities.includes(tag) ? 'border-accent bg-[var(--mp-accent-soft)] text-accent font-semibold' : 'border-border bg-bg-canvas text-text-secondary hover:text-text-primary'}`} onClick={() => toggleTag(shopQualities, tag, setShopQualities)}>{tag}</button>)}
           </div>}
         </section>
       )}

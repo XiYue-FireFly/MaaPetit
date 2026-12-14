@@ -29,9 +29,9 @@ export function filterAggregatorShopItemsByTags(
   items: readonly AggregatorItem[],
   filters: AggregatorShopTagFilters,
 ): AggregatorItem[] {
-  if (!filters.categories.length && !filters.qualities.length) return [...items];
-  const categories = new Set(filters.categories);
-  const qualities = new Set(filters.qualities);
+  const categories = new Set(filters.categories.map(tagValue).filter(Boolean));
+  const qualities = new Set(filters.qualities.map(tagValue).filter(Boolean));
+  if (!categories.size && !qualities.size) return [...items];
   return items.filter((item) => {
     const category = tagValue(item.catalog_category);
     const quality = tagValue(item.catalog_quality);
