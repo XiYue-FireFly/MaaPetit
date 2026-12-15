@@ -251,6 +251,315 @@ function qualityMetaTagClass(quality: string) {
   return 'bg-bg-panel text-text-secondary font-medium';
 }
 
+function flowerCheckBtnClass(isOwned: boolean) {
+  return clsx(
+    'w-[26px] h-[26px] rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+    isOwned
+      ? 'bg-accent text-on-accent shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
+      : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
+  );
+}
+
+interface FlowerRecipeItemProps {
+  family: FlowerFamilyId;
+  color: FlowerColorId;
+  generation: number;
+  name: string;
+  quality: string;
+  genText: string;
+  price?: number;
+  source?: string | null;
+  recipe?: FlowerRecipe;
+  isOwned: boolean;
+  onOpen: () => void;
+  onToggleOwned: () => void;
+  onSimulate: (recipe: FlowerRecipe) => void;
+}
+
+function FlowerRecipeCard({
+  family,
+  color,
+  generation,
+  name,
+  quality,
+  genText,
+  price,
+  source,
+  recipe,
+  isOwned,
+  onOpen,
+  onToggleOwned,
+  onSimulate,
+}: FlowerRecipeItemProps) {
+  const { t } = useTranslation();
+  const fallbackSource =
+    source ?? (generation ? t('handbook.pendingFormula') : t('flowerWorkbench.initialSource'));
+
+  return (
+    <article
+      data-flower-card={color}
+      className="relative @container min-w-0 rounded-[10px] border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
+    >
+      <button
+        type="button"
+        aria-pressed={isOwned}
+        aria-label={`${t('handbook.markOwned')} · ${name}`}
+        title={`${t('handbook.markOwned')} · ${name}`}
+        onClick={onToggleOwned}
+        className={clsx(flowerCheckBtnClass(isOwned), 'absolute -top-[7px] -right-[7px] z-10')}
+      >
+        <Check size={14} strokeWidth={2.6} />
+      </button>
+
+      <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
+        <div
+          className={clsx(
+            'w-[72px] h-[72px] rounded-[10px] p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
+            qualityThumbClass(quality),
+          )}
+        >
+          <HandbookItemIcon name={getFlowerIconName(family, color)} size={64} />
+        </div>
+        <div className="flex-1 min-w-0 min-h-[72px] pt-[1px] flex flex-col gap-[5px]">
+          <button
+            type="button"
+            onClick={onOpen}
+            className="text-[16px] font-bold leading-[22px] text-text-primary pr-3.5 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
+          >
+            {name}
+          </button>
+          <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden">
+            <span
+              className={clsx(
+                'inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] text-[11px] leading-[15px] shrink-0',
+                qualityMetaTagClass(quality),
+              )}
+            >
+              {t(`handbook.labels.${quality}`)}
+            </span>
+            <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary shrink-0">
+              {genText}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 min-h-[18px] text-[11.5px] text-text-muted tabular-nums">
+            {price ? (
+              <span className="font-semibold text-text-primary">
+                {t('flowerWorkbench.priceCoins', { price })}
+              </span>
+            ) : (
+              <span className="truncate">{fallbackSource}</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-auto pt-[9px] border-t border-border/60 flex items-center justify-between gap-2 text-[11.5px]">
+        {recipe ? (
+          <>
+            <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[4px] border border-border bg-bg-canvas text-text-primary min-w-0">
+                <HandbookItemIcon name={getFlowerIconName(family, recipe.parentA)} size={15} />
+                <span className="truncate">{getColorName(family, recipe.parentA)}</span>
+              </span>
+              <span className="text-text-muted shrink-0">+</span>
+              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[4px] border border-border bg-bg-canvas text-text-primary min-w-0">
+                <HandbookItemIcon name={getFlowerIconName(family, recipe.parentB)} size={15} />
+                <span className="truncate">{getColorName(family, recipe.parentB)}</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSimulate(recipe)}
+              className="relative z-10 mp-btn mp-btn-sm !h-6 !px-2 text-[11.5px] shrink-0"
+            >
+              {t('flowerWorkbench.simulateRecipe')}
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="text-text-muted truncate">{fallbackSource}</span>
+            {generation === 0 && (
+              <span className="inline-flex items-center h-6 px-2 rounded-[4px] bg-bg-panel text-text-muted shrink-0">
+                {t('flowerWorkbench.baseParent')}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function FlowerRecipeListRow({
+  family,
+  color,
+  generation,
+  name,
+  quality,
+  genText,
+  price,
+  source,
+  recipe,
+  isOwned,
+  onOpen,
+  onToggleOwned,
+  onSimulate,
+}: FlowerRecipeItemProps) {
+  const { t } = useTranslation();
+  const checkClass = flowerCheckBtnClass(isOwned);
+  const fallbackSource =
+    source ?? (generation ? t('handbook.pendingFormula') : t('flowerWorkbench.initialSource'));
+
+  return (
+    <article
+      data-flower-list-row={color}
+      className="relative min-w-0 rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
+    >
+      <button
+        type="button"
+        aria-pressed={isOwned}
+        aria-label={`${t('handbook.markOwned')} · ${name}`}
+        title={`${t('handbook.markOwned')} · ${name}`}
+        onClick={onToggleOwned}
+        className={clsx(checkClass, 'absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden')}
+      >
+        <Check size={14} strokeWidth={2.6} />
+      </button>
+
+      <div className="flex items-start gap-4 @[940px]:gap-3 min-w-0">
+        <div
+          className={clsx(
+            'w-[72px] h-[72px] rounded-[10px] p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:rounded-[9px] @[940px]:p-[3px] shrink-0 border inline-flex items-center justify-center overflow-hidden',
+            qualityThumbClass(quality),
+          )}
+        >
+          <HandbookItemIcon name={getFlowerIconName(family, color)} size={64} className="!w-full !h-full" />
+        </div>
+        <div className="flex-1 min-w-0 pt-[1px] flex flex-col gap-[5px]">
+          <button
+            type="button"
+            onClick={onOpen}
+            className="text-[16px] @[940px]:text-[15px] font-bold leading-[22px] @[940px]:leading-5 text-text-primary pr-3.5 @[940px]:pr-0 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
+          >
+            {name}
+          </button>
+          <div className="flex flex-wrap items-center gap-1">
+            <span
+              className={clsx(
+                'inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] text-[11px] leading-[15px]',
+                qualityMetaTagClass(quality),
+              )}
+            >
+              {t(`handbook.labels.${quality}`)}
+            </span>
+            <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary">
+              {genText}
+            </span>
+          </div>
+          {price ? (
+            <div
+              data-flower-l2-price={color}
+              className="flex @[940px]:hidden items-center min-h-[18px] text-[11.5px] font-semibold text-text-primary tabular-nums"
+            >
+              {t('flowerWorkbench.priceCoins', { price })}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="hidden @[940px]:flex items-center flex-wrap gap-1.5 min-w-0">
+        {recipe ? (
+          <>
+            <span className="inline-flex items-center gap-1 h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] font-medium text-text-primary whitespace-nowrap">
+              <HandbookItemIcon name={getFlowerIconName(family, recipe.parentA)} size={15} />
+              <span>{getFlowerDisplayName(family, recipe.parentA)}</span>
+            </span>
+            <span className="text-xs text-text-muted">+</span>
+            <span className="inline-flex items-center gap-1 h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] font-medium text-text-primary whitespace-nowrap">
+              <HandbookItemIcon name={getFlowerIconName(family, recipe.parentB)} size={15} />
+              <span>{getFlowerDisplayName(family, recipe.parentB)}</span>
+            </span>
+          </>
+        ) : (
+          <span className="text-[11.5px] text-text-muted truncate">{fallbackSource}</span>
+        )}
+      </div>
+
+      <div className="hidden @[940px]:block text-right text-[12.5px] font-semibold text-text-primary tabular-nums whitespace-nowrap">
+        {price ? t('flowerWorkbench.priceCoins', { price }) : '—'}
+      </div>
+
+      <div className="hidden @[940px]:flex justify-end relative z-10">
+        {recipe ? (
+          <button
+            type="button"
+            onClick={() => onSimulate(recipe)}
+            className="mp-btn mp-btn-sm !h-6 !px-2 text-[11.5px] shrink-0"
+          >
+            {t('flowerWorkbench.simulateRecipe')}
+          </button>
+        ) : generation === 0 ? (
+          <span className="inline-flex items-center h-6 px-2 rounded-[4px] bg-bg-panel text-[11.5px] text-text-muted whitespace-nowrap">
+            {t('flowerWorkbench.baseParent')}
+          </span>
+        ) : (
+          <span className="text-[11.5px] text-text-muted">—</span>
+        )}
+      </div>
+
+      <div className="hidden @[940px]:flex items-center justify-end relative z-10">
+        <button
+          type="button"
+          aria-pressed={isOwned}
+          aria-label={`${t('handbook.markOwned')} · ${name}`}
+          title={`${t('handbook.markOwned')} · ${name}`}
+          onClick={onToggleOwned}
+          className={checkClass}
+        >
+          <Check size={14} strokeWidth={2.6} />
+        </button>
+      </div>
+
+      <div
+        data-flower-l2-footer={color}
+        className="mt-auto pt-[9px] border-t border-border/60 flex @[940px]:hidden items-center justify-between gap-2 text-[11.5px]"
+      >
+        {recipe ? (
+          <>
+            <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[4px] border border-border bg-bg-canvas text-text-primary min-w-0">
+                <HandbookItemIcon name={getFlowerIconName(family, recipe.parentA)} size={15} />
+                <span className="truncate">{getFlowerDisplayName(family, recipe.parentA)}</span>
+              </span>
+              <span className="text-text-muted shrink-0">+</span>
+              <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[4px] border border-border bg-bg-canvas text-text-primary min-w-0">
+                <HandbookItemIcon name={getFlowerIconName(family, recipe.parentB)} size={15} />
+                <span className="truncate">{getFlowerDisplayName(family, recipe.parentB)}</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSimulate(recipe)}
+              className="relative z-10 mp-btn mp-btn-sm !h-6 !px-2 text-[11.5px] shrink-0"
+            >
+              {t('flowerWorkbench.simulateRecipe')}
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="text-text-muted truncate">{fallbackSource}</span>
+            {generation === 0 && (
+              <span className="inline-flex items-center h-6 px-2 rounded-[4px] bg-bg-panel text-text-muted shrink-0">
+                {t('flowerWorkbench.baseParent')}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
 function BreedingTreeView({
   node,
   owned,
@@ -343,7 +652,6 @@ export function FlowerWorkbenchModal({
   onJumpToStarsea,
 }: FlowerWorkbenchModalProps) {
   const { t, i18n } = useTranslation();
-  const isZh = (i18n.resolvedLanguage ?? i18n.language).toLowerCase().startsWith('zh');
   const isPage = variant === 'page';
   /** First seed shop or islet, translated; Chinese-only sources are hidden in other UI languages. */
   const flowerSourceLabel = (info: ReturnType<typeof getFlowerDetails>) => {
@@ -1047,156 +1355,39 @@ export function FlowerWorkbenchModal({
                 layout === 'list' ? (
                   <div className="@container w-full" data-flower-list-stage="true">
                     <div className="hidden @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-[11px] font-semibold text-text-muted">
-                      <span>{t('handbook.flowers', isZh ? '花卉' : 'Flower')}</span>
-                      <span>{isZh ? '杂交配方 / 来源' : 'Formula / Source'}</span>
-                      <span className="text-right">{isZh ? '售价' : 'Price'}</span>
-                      <span className="text-right">{isZh ? '模拟' : 'Action'}</span>
+                      <span>{t('flowerWorkbench.listColFlower')}</span>
+                      <span>{t('flowerWorkbench.listColFormulaSource')}</span>
+                      <span className="text-right">{t('flowerWorkbench.listColPrice')}</span>
+                      <span className="text-right">{t('flowerWorkbench.listColAction')}</span>
                       <span className="text-center">{t('handbook.labels.owned')}</span>
                     </div>
                     <div className="flex flex-col gap-3.5 @[940px]:gap-2 pt-2 pr-2 @[940px]:pt-0 @[940px]:pr-0">
                       {visibleColors.map(({ color, generation }) => {
-                        const name = getFlowerDisplayName(selectedFamily, color);
                         const info = getFlowerDetails(selectedFamily, color);
-                        const recipe = familyRecipes.find((entry) => entry.result === color);
-                        const quality = qualityOf(color, generation);
-                        const source = flowerSourceLabel(info);
-                        const genText =
-                          generation === 0
-                            ? t('flowerWorkbench.genBase')
-                            : t('flowerWorkbench.genHybrid', { generation });
-                        const isColorOwned = owned.has(flowerKey(selectedFamily, color));
-                        const checkBtnClass = clsx(
-                          'w-[26px] h-[26px] rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer',
-                          isColorOwned
-                            ? 'bg-accent text-on-accent shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
-                            : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
-                        );
-
                         return (
-                          <article
+                          <FlowerRecipeListRow
                             key={color}
-                            data-flower-list-row={color}
-                            className="relative min-w-0 rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_96px_88px_36px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_110px_96px_38px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_124px_108px_42px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
-                          >
-                            <button
-                              type="button"
-                              aria-pressed={isColorOwned}
-                              aria-label={`${t('handbook.markOwned')} · ${name}`}
-                              title={`${t('handbook.markOwned')} · ${name}`}
-                              onClick={() => toggleOwned(selectedFamily, color)}
-                              className={clsx(checkBtnClass, 'absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden')}
-                            >
-                              <Check size={14} strokeWidth={2.6} />
-                            </button>
-
-                            <div className="flex items-start gap-4 @[940px]:gap-3 min-w-0">
-                              <div className={clsx(
-                                'w-[72px] h-[72px] rounded-[10px] p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:rounded-[9px] @[940px]:p-[3px] shrink-0 border inline-flex items-center justify-center overflow-hidden',
-                                qualityThumbClass(quality),
-                              )}>
-                                <HandbookItemIcon name={getFlowerIconName(selectedFamily, color)} size={64} className="!w-full !h-full" />
-                              </div>
-                              <div className="flex-1 min-w-0 pt-[1px] flex flex-col gap-[5px]">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedTargetColor(color);
-                                    setDetailColor(color);
-                                  }}
-                                  className="text-[16px] @[940px]:text-[15px] font-bold leading-[22px] @[940px]:leading-5 text-text-primary pr-3.5 @[940px]:pr-0 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
-                                >
-                                  {name}
-                                </button>
-                                <div className="flex flex-wrap items-center gap-1">
-                                  <span className={clsx('inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] text-[11px] leading-[15px]', qualityMetaTagClass(quality))}>
-                                    {t(`handbook.labels.${quality}`)}
-                                  </span>
-                                  <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary">
-                                    {genText}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="hidden @[940px]:flex items-center flex-wrap gap-1.5 min-w-0">
-                              {recipe ? (
-                                <>
-                                  <span className="inline-flex items-center gap-1 h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] font-medium text-text-primary whitespace-nowrap">
-                                    <HandbookItemIcon name={getFlowerIconName(selectedFamily, recipe.parentA)} size={15} />
-                                    <span>{getFlowerDisplayName(selectedFamily, recipe.parentA)}</span>
-                                  </span>
-                                  <span className="text-xs text-text-muted">+</span>
-                                  <span className="inline-flex items-center gap-1 h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] font-medium text-text-primary whitespace-nowrap">
-                                    <HandbookItemIcon name={getFlowerIconName(selectedFamily, recipe.parentB)} size={15} />
-                                    <span>{getFlowerDisplayName(selectedFamily, recipe.parentB)}</span>
-                                  </span>
-                                </>
-                              ) : (
-                                <span className="text-[11.5px] text-text-muted truncate">
-                                  {source ?? (generation ? t('handbook.pendingFormula') : t('flowerWorkbench.initialSource'))}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="hidden @[940px]:block text-right text-[12.5px] font-semibold text-text-primary tabular-nums whitespace-nowrap">
-                              {info?.price ? t('flowerWorkbench.priceCoins', { price: info.price }) : '—'}
-                            </div>
-
-                            <div className="hidden @[940px]:flex justify-end relative z-10">
-                              {recipe ? (
-                                <button
-                                  type="button"
-                                  onClick={() => handleSimulateRecipe(recipe)}
-                                  className="mp-btn mp-btn-sm !h-6 !px-2 text-[11.5px] shrink-0"
-                                >
-                                  {t('flowerWorkbench.simulateRecipe')}
-                                </button>
-                              ) : (
-                                <span className="inline-flex items-center h-6 px-2 rounded-[4px] bg-bg-panel text-[11.5px] text-text-muted whitespace-nowrap">
-                                  {t('flowerWorkbench.baseParent')}
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="hidden @[940px]:flex items-center justify-end relative z-10">
-                              <button
-                                type="button"
-                                aria-pressed={isColorOwned}
-                                aria-label={`${t('handbook.markOwned')} · ${name}`}
-                                title={`${t('handbook.markOwned')} · ${name}`}
-                                onClick={() => toggleOwned(selectedFamily, color)}
-                                className={checkBtnClass}
-                              >
-                                <Check size={14} strokeWidth={2.6} />
-                              </button>
-                            </div>
-
-                            <div className="mt-auto pt-[9px] border-t border-border/60 flex @[940px]:hidden items-center justify-between gap-2 text-[11.5px]">
-                              {recipe ? (
-                                <>
-                                  <div className="flex items-center gap-1 min-w-0 truncate text-text-secondary">
-                                    <HandbookItemIcon name={getFlowerIconName(selectedFamily, recipe.parentA)} size={15} />
-                                    <span className="truncate">{getFlowerDisplayName(selectedFamily, recipe.parentA)}</span>
-                                    <span className="text-text-muted">+</span>
-                                    <HandbookItemIcon name={getFlowerIconName(selectedFamily, recipe.parentB)} size={15} />
-                                    <span className="truncate">{getFlowerDisplayName(selectedFamily, recipe.parentB)}</span>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSimulateRecipe(recipe)}
-                                    className="relative z-10 mp-btn mp-btn-sm !h-6 !px-2 text-[11.5px] shrink-0"
-                                  >
-                                    {t('flowerWorkbench.simulateRecipe')}
-                                  </button>
-                                </>
-                              ) : (
-                                <>
-                                  <span className="text-text-muted truncate">{source ?? t('flowerWorkbench.initialSource')}</span>
-                                  <span className="inline-flex items-center h-6 px-2 rounded-[4px] bg-bg-panel text-text-muted shrink-0">{t('flowerWorkbench.baseParent')}</span>
-                                </>
-                              )}
-                            </div>
-                          </article>
+                            family={selectedFamily}
+                            color={color}
+                            generation={generation}
+                            name={getFlowerDisplayName(selectedFamily, color)}
+                            quality={qualityOf(color, generation)}
+                            genText={
+                              generation === 0
+                                ? t('flowerWorkbench.genBase')
+                                : t('flowerWorkbench.genHybrid', { generation })
+                            }
+                            price={info?.price}
+                            source={flowerSourceLabel(info)}
+                            recipe={familyRecipes.find((entry) => entry.result === color)}
+                            isOwned={owned.has(flowerKey(selectedFamily, color))}
+                            onOpen={() => {
+                              setSelectedTargetColor(color);
+                              setDetailColor(color);
+                            }}
+                            onToggleOwned={() => toggleOwned(selectedFamily, color)}
+                            onSimulate={handleSimulateRecipe}
+                          />
                         );
                       })}
                     </div>
@@ -1204,131 +1395,31 @@ export function FlowerWorkbenchModal({
                 ) : (
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pt-2 pr-2 items-stretch" data-flower-grid="true">
                     {visibleColors.map(({ color, generation }) => {
-                      const name = getFlowerDisplayName(selectedFamily, color);
                       const info = getFlowerDetails(selectedFamily, color);
-                      const recipe = familyRecipes.find((entry) => entry.result === color);
-                      const quality = qualityOf(color, generation);
-                      const source = flowerSourceLabel(info);
-                      const genText =
-                        generation === 0
-                          ? t('flowerWorkbench.genBase')
-                          : t('flowerWorkbench.genHybrid', { generation });
-                      const isColorOwned = owned.has(flowerKey(selectedFamily, color));
-
                       return (
-                        <article
+                        <FlowerRecipeCard
                           key={color}
-                          data-flower-card={color}
-                          className="relative @container min-w-0 rounded-[10px] border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
-                        >
-                          <button
-                            type="button"
-                            aria-pressed={isColorOwned}
-                            aria-label={`${t('handbook.markOwned')} · ${name}`}
-                            title={`${t('handbook.markOwned')} · ${name}`}
-                            onClick={() => toggleOwned(selectedFamily, color)}
-                            className={clsx(
-                              'absolute -top-[7px] -right-[7px] z-10 w-[26px] h-[26px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer',
-                              isColorOwned
-                                ? 'bg-accent text-on-accent shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
-                                : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
-                            )}
-                          >
-                            <Check size={14} strokeWidth={2.6} />
-                          </button>
-
-                          <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
-                            <div
-                              className={clsx(
-                                'w-[72px] h-[72px] rounded-[10px] p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
-                                qualityThumbClass(quality),
-                              )}
-                            >
-                              <HandbookItemIcon
-                                name={getFlowerIconName(selectedFamily, color)}
-                                size={64}
-                              />
-                            </div>
-                            <div className="flex-1 min-w-0 min-h-[72px] pt-[1px] flex flex-col gap-[5px]">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedTargetColor(color);
-                                  setDetailColor(color);
-                                }}
-                                className="text-[16px] font-bold leading-[22px] text-text-primary pr-3.5 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
-                              >
-                                {name}
-                              </button>
-                              <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden">
-                                <span
-                                  className={clsx(
-                                    'inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] text-[11px] leading-[15px] shrink-0',
-                                    qualityMetaTagClass(quality),
-                                  )}
-                                >
-                                  {t(`handbook.labels.${quality}`)}
-                                </span>
-                                <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary shrink-0">
-                                  {genText}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1 min-h-[18px] text-[11.5px] text-text-muted tabular-nums">
-                                {info?.price ? (
-                                  <span className="font-semibold text-text-primary">
-                                    {t('flowerWorkbench.priceCoins', { price: info.price })}
-                                  </span>
-                                ) : (
-                                  <span className="truncate">{source ?? t('flowerWorkbench.initialSource')}</span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="mt-auto pt-[9px] border-t border-border/60 flex items-center justify-between gap-2 text-[11.5px]">
-                            {recipe ? (
-                              <>
-                                <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-                                  <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[4px] border border-border bg-bg-canvas text-text-primary min-w-0">
-                                    <HandbookItemIcon
-                                      name={getFlowerIconName(selectedFamily, recipe.parentA)}
-                                      size={15}
-                                    />
-                                    <span className="truncate">
-                                      {getColorName(selectedFamily, recipe.parentA)}
-                                    </span>
-                                  </span>
-                                  <span className="text-text-muted shrink-0">+</span>
-                                  <span className="inline-flex items-center gap-1 h-6 px-1.5 rounded-[4px] border border-border bg-bg-canvas text-text-primary min-w-0">
-                                    <HandbookItemIcon
-                                      name={getFlowerIconName(selectedFamily, recipe.parentB)}
-                                      size={15}
-                                    />
-                                    <span className="truncate">
-                                      {getColorName(selectedFamily, recipe.parentB)}
-                                    </span>
-                                  </span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => handleSimulateRecipe(recipe)}
-                                  className="relative z-10 mp-btn mp-btn-sm !h-6 !px-2 text-[11.5px] shrink-0"
-                                >
-                                  {t('flowerWorkbench.simulateRecipe')}
-                                </button>
-                              </>
-                            ) : (
-                              <>
-                                <span className="text-text-muted truncate">
-                                  {source ?? t('flowerWorkbench.initialSource')}
-                                </span>
-                                <span className="inline-flex items-center h-6 px-2 rounded-[4px] bg-bg-panel text-text-muted shrink-0">
-                                  {t('flowerWorkbench.baseParent')}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </article>
+                          family={selectedFamily}
+                          color={color}
+                          generation={generation}
+                          name={getFlowerDisplayName(selectedFamily, color)}
+                          quality={qualityOf(color, generation)}
+                          genText={
+                            generation === 0
+                              ? t('flowerWorkbench.genBase')
+                              : t('flowerWorkbench.genHybrid', { generation })
+                          }
+                          price={info?.price}
+                          source={flowerSourceLabel(info)}
+                          recipe={familyRecipes.find((entry) => entry.result === color)}
+                          isOwned={owned.has(flowerKey(selectedFamily, color))}
+                          onOpen={() => {
+                            setSelectedTargetColor(color);
+                            setDetailColor(color);
+                          }}
+                          onToggleOwned={() => toggleOwned(selectedFamily, color)}
+                          onSimulate={handleSimulateRecipe}
+                        />
                       );
                     })}
                   </div>
