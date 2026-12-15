@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import AggregatorPage from '../src/components/AggregatorPage';
+import AggregatorPage, { StarVisitButton } from '../src/components/AggregatorPage';
 import { aggregatorWindowKey } from '../src/services/aggregatorService';
 import { useAppStore } from '../src/stores/appStore';
 import { useStarVisitStore } from '../src/services/starVisitService';
@@ -10,6 +10,7 @@ import type { ProjectInterface } from '../src/types/interface';
 
 const fixture = vi.hoisted(() => ({
   channel: 'shop' as AggregatorChannel,
+  panel: 'channel' as 'channel' | 'favorites' | 'subscriptions' | 'priceSubscriptions',
   view: 'card' as 'card' | 'list',
   isTauri: true,
   response: null as unknown,
@@ -36,6 +37,7 @@ vi.mock('react', async importOriginal => {
     ...actual,
     useState: (initial: unknown) => {
       if (initial === 'shop') return [fixture.channel, vi.fn()];
+      if (initial === 'channel') return [fixture.panel, vi.fn()];
       return actual.useState(initial as never);
     },
   };
@@ -113,6 +115,7 @@ function makeResponse(endpoint: string, items: AggregatorItem[]) {
 
 beforeEach(() => {
   fixture.channel = 'shop';
+  fixture.panel = 'channel';
   fixture.view = 'card';
   fixture.isTauri = true;
   fixture.response = null;
@@ -124,7 +127,7 @@ beforeEach(() => {
     lastError: '',
   });
   useAppStore.setState({
-    backendOS: 'win',
+    backendOS: 'windows',
     projectInterface: makeInterface(),
     instances: [{ id: 'inst-1', name: '默认', isRunning: false, controllerName: 'petit_windows', selectedTasks: [] } as never],
     activeInstanceId: 'inst-1',
@@ -181,8 +184,12 @@ describe('AggregatorPage one-click star visit button and status', () => {
     const linuxHtml = renderToStaticMarkup(createElement(AggregatorPage));
     expect(linuxHtml).toContain('aggregator.starVisit.unavailablePlatform');
 
+    useAppStore.setState({ backendOS: 'macos' });
+    const macHtml = renderToStaticMarkup(createElement(AggregatorPage));
+    expect(macHtml).toContain('aggregator.starVisit.unavailablePlatform');
+
     useAppStore.setState({
-      backendOS: 'win',
+      backendOS: 'windows',
       instances: [{ id: 'inst-1', name: '钓鱼', isRunning: true, controllerName: 'petit_windows', selectedTasks: [] } as never],
     });
     const busyHtml = renderToStaticMarkup(createElement(AggregatorPage));
@@ -218,5 +225,72 @@ describe('AggregatorPage one-click star visit button and status', () => {
     const errorHtml = renderToStaticMarkup(createElement(AggregatorPage));
     expect(errorHtml).toContain('data-testid="star-visit-error"');
     expect(errorHtml).toContain('星空码拜访失败：目标星球人数已满，不重复请求。');
+  });
+
+  it('keeps the visit status and error banners visible across non-channel tabs like favorites', () => {
+    fixture.panel = 'favorites';
+
+    useStarVisitStore.setState({
+      phase: 'waiting_response',
+      targetCode: 'AB12CD34',
+      targetLabel: '星谷旅人',
+      statusMessage: '星空码拜访：请求已发出，等待对方回应。',
+      lastError: '',
+    });
+    const favStatusHtml = renderToStaticMarkup(createElement(AggregatorPage));
+    expect(favStatusHtml).toContain('data-testid="star-visit-status"');
+    expect(favStatusHtml).toContain('aggregator.starVisit.cancelAction');
+
+    useStarVisitStore.setState({
+      phase: 'idle',
+      targetCode: null,
+      targetLabel: null,
+      statusMessage: '',
+      lastError: '星空码拜访未完成，请检查游戏内提示后重试。',
+    });
+    const favErrorHtml = renderToStaticMarkup(createElement(AggregatorPage));
+    expect(favErrorHtml).toContain('data-testid="star-visit-error"');
+    expect(favErrorHtml).toContain('星空码拜访未完成，请检查游戏内提示后重试。');
+  });
+
+  it('renders shared StarVisitButton waiting_response and stopping states consistently', () => {
+    const waitingHtml = renderToStaticMarkup(
+      createElement(StarVisitButton, {
+        rawCode: 'ab12cd34',
+        targetLabel: '帮手A',
+        starVisit: {
+          phase: 'waiting_response',
+          targetCode: 'AB12CD34',
+          targetLabel: '帮手A',
+          statusMessage: '',
+          lastError: '',
+        },
+        availability: { available: false, reason: 'visit_in_progress' },
+        stopPropagation: true,
+      }),
+    );
+    expect(waitingHtml).toContain('data-aggregator-visit-btn="AB12CD34"');
+    expect(waitingHtml).toContain('aggregator.starVisit.waitingShort');
+    expect(waitingHtml).toContain('title="aggregator.starVisit.cancelAction"');
+    expect(waitingHtml).not.toContain('disabled=""');
+
+    const stoppingHtml = renderToStaticMarkup(
+      createElement(StarVisitButton, {
+        rawCode: 'ab12cd34',
+        targetLabel: '帮手A',
+        starVisit: {
+          phase: 'stopping',
+          targetCode: 'AB12CD34',
+          targetLabel: '帮手A',
+          statusMessage: '',
+          lastError: '',
+        },
+        availability: { available: false, reason: 'visit_in_progress' },
+        stopPropagation: true,
+      }),
+    );
+    expect(stoppingHtml).toContain('aggregator.starVisit.stoppingShort');
+    expect(stoppingHtml).toContain('title="aggregator.starVisit.statusStopping"');
+    expect(stoppingHtml).toContain('disabled=""');
   });
 });

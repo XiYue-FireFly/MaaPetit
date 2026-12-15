@@ -19,7 +19,7 @@ import {
 import { computeResourcePaths } from '@/utils/resourcePath';
 import { generateTaskPipelineOverride } from '@/utils/pipelineOverride';
 import { buildPiEnvVars } from '@/utils/piEnv';
-import { isTauri } from '@/utils/paths';
+import { isTauri, isWindowsOS } from '@/utils/paths';
 import {
   startGlobalCallbackListener,
   TaskResultWaitAbortedError,
@@ -125,7 +125,7 @@ export function getStarVisitAvailability(
   if (!input.isDesktopRuntime) {
     return { available: false, reason: 'desktop_only' };
   }
-  if (input.backendOS && input.backendOS !== 'win') {
+  if (input.backendOS && !isWindowsOS(input.backendOS)) {
     return { available: false, reason: 'platform_unsupported' };
   }
   if (!input.projectInterface) {
@@ -192,8 +192,33 @@ export function extractStarVisitFocusText(
   return typeof entry.content === 'string' ? entry.content.trim() : '';
 }
 
+export type StarVisitLogKind = 'waiting_response' | 'success' | 'progress' | 'failure';
+
 function isWaitingResponseLog(text: string): boolean {
   return text.includes('请求已发出') || text.includes('等待对方回应');
+}
+
+function isSuccessLog(text: string): boolean {
+  return text.includes('已识别到达动画') || text.includes('已连续识别到回家入口');
+}
+
+function isTransientProgressLog(text: string): boolean {
+  return (
+    text.includes('任务暂停')
+    || text.includes('任务继续')
+    || text.includes('正在切回游戏继续运行')
+  );
+}
+
+/**
+ * Distinguish non-error progress/success focus logs from actual failure/timeout
+ * messages so progress notices are never surfaced as error alerts.
+ */
+export function classifyStarVisitFocusLog(text: string): StarVisitLogKind {
+  if (isWaitingResponseLog(text)) return 'waiting_response';
+  if (isSuccessLog(text)) return 'success';
+  if (isTransientProgressLog(text)) return 'progress';
+  return 'failure';
 }
 
 export function startOneClickStarVisit(
@@ -249,7 +274,7 @@ async function runOneClickStarVisit(
   let created = false;
   let submitted = false;
   let submittedTaskId: number | null = null;
-  let lastAgentMessage = '';
+  let lastFailureMessage = '';
 
   const checkAborted = () => {
     if (signal.aborted) {
@@ -365,9 +390,12 @@ async function runOneClickStarVisit(
         details as MaaCallbackDetails & Record<string, unknown>,
       );
       if (!focusText) return;
-      lastAgentMessage = focusText;
+      const logKind = classifyStarVisitFocusLog(focusText);
+      if (logKind === 'failure') {
+        lastFailureMessage = focusText;
+      }
       if (signal.aborted) return;
-      if (isWaitingResponseLog(focusText)) {
+      if (logKind === 'waiting_response') {
         useStarVisitStore.setState({
           phase: 'waiting_response',
           statusMessage: focusText,
@@ -406,7 +434,6 @@ async function runOneClickStarVisit(
     });
 
     const taskLabel = i18n.t('aggregator.starVisit.taskName');
-    state.registerEntryTaskName(STAR_VISIT_ENTRY, taskLabel);
     useStarVisitStore.setState({
       phase: 'submitting',
       statusMessage: i18n.t('aggregator.starVisit.statusSubmitting'),
@@ -443,7 +470,7 @@ async function runOneClickStarVisit(
     checkAborted();
 
     if (outcome !== 'succeeded') {
-      throw new Error(lastAgentMessage || i18n.t('aggregator.starVisit.failedFallback'));
+      throw new Error(lastFailureMessage || i18n.t('aggregator.starVisit.failedFallback'));
     }
 
     toast.success(i18n.t('aggregator.starVisit.succeeded', { target: targetLabel }));
@@ -455,7 +482,7 @@ async function runOneClickStarVisit(
     }
     const message =
       error instanceof TaskResultWaitTimeoutError
-        ? lastAgentMessage || i18n.t('aggregator.starVisit.timeout')
+        ? lastFailureMessage || i18n.t('aggregator.starVisit.timeout')
         : String(error instanceof Error ? error.message : error);
     useStarVisitStore.setState({ lastError: message });
     toast.error(message);
