@@ -1756,7 +1756,7 @@ html.dark .mp-cook-ing-chip.is-gold {
   width: 100%;
 }
 .mp-cook-l1-head,
-.mp-cook-l1-row {
+.mp-cook-list-row {
   display: grid;
   grid-template-columns: 292px 84px minmax(0, 1fr) 114px 82px 128px 34px;
   align-items: center;
@@ -1765,72 +1765,277 @@ html.dark .mp-cook-ing-chip.is-gold {
 .mp-cook-l1-head {
   padding: 2px 16px 6px;
 }
-.mp-cook-l1-row {
+.mp-cook-list-row {
+  grid-template-areas: 'dish app ings buff stamina econ check';
   padding: 10px 16px;
-}
-.mp-cook-l1-thumb {
-  width: 54px;
-  height: 54px;
-}
-.mp-cook-l2-card,
-.mp-cook-mobile-card {
-  display: none;
 }
 .mp-cook-list-rows {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+.mp-cook-row-dish {
+  grid-area: dish;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.mp-cook-row-thumb {
+  width: 54px;
+  height: 54px;
+  border-radius: 9px;
+  padding: 3px;
+}
+.mp-cook-row-info {
+  flex: 1;
+  min-width: 0;
+  padding-top: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mp-cook-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.mp-cook-row-name {
+  font-size: 15px;
+  line-height: 20px;
+}
+.mp-cook-row-app {
+  grid-area: app;
+  min-width: 0;
+}
+.mp-cook-row-ings {
+  grid-area: ings;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.mp-cook-row-bottom,
+.mp-cook-row-benefit {
+  display: contents;
+}
+.mp-cook-row-buff {
+  grid-area: buff;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.mp-cook-row-stamina {
+  grid-area: stamina;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mp-cook-row-econ {
+  grid-area: econ;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.mp-cook-row-sep {
+  display: none;
+}
+.mp-cook-row-check {
+  grid-area: check;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 @container cooklist (min-width: 1400px) {
   .mp-cook-l1-head,
-  .mp-cook-l1-row {
+  .mp-cook-list-row {
     grid-template-columns: 332px 92px minmax(0, 1fr) 130px 96px 146px 40px;
     gap: 20px;
     padding-left: 20px;
     padding-right: 20px;
   }
-  .mp-cook-l1-thumb {
+  .mp-cook-row-thumb {
     width: 58px;
     height: 58px;
   }
 }
 @container cooklist (min-width: 940px) and (max-width: 1119px) {
   .mp-cook-l1-head,
-  .mp-cook-l1-row {
+  .mp-cook-list-row {
     grid-template-columns: 262px 78px minmax(0, 1fr) 106px 78px 118px 30px;
     gap: 12px;
     padding-left: 14px;
     padding-right: 14px;
   }
-  .mp-cook-l1-thumb {
+  .mp-cook-row-thumb {
     width: 50px;
     height: 50px;
   }
 }
 @container cooklist (min-width: 480px) and (max-width: 939px) {
-  .mp-cook-l1-head,
-  .mp-cook-l1-row {
+  .mp-cook-l1-head {
     display: none;
   }
   .mp-cook-list-rows {
     padding: 8px 8px 0 0;
     gap: 14px;
   }
-  .mp-cook-l2-card {
+  .mp-cook-list-row {
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-areas:
+      'dish dish'
+      'app ings'
+      'bottom bottom';
+    align-items: start;
+    row-gap: 11px;
+    column-gap: 16px;
+    padding: 14px 18px 12px;
+  }
+  .mp-cook-row-dish {
+    gap: 16px;
+  }
+  .mp-cook-row-thumb {
+    width: 72px;
+    height: 72px;
+    border-radius: 10px;
+    padding: 4px;
+  }
+  .mp-cook-row-info {
+    padding-top: 1px;
+    gap: 6px;
+  }
+  .mp-cook-row-title-line {
+    gap: 8px;
+    padding-right: 16px;
+  }
+  .mp-cook-row-name {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .mp-cook-row-app {
+    width: 72px;
+  }
+  .mp-cook-row-bottom {
+    grid-area: bottom;
     display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 9px;
+    border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+  }
+  .mp-cook-row-benefit {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .mp-cook-row-stamina {
+    width: 72px;
+    justify-content: flex-start;
+    flex-shrink: 0;
+  }
+  .mp-cook-row-econ {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--color-text-muted);
+  }
+  .mp-cook-row-sep {
+    display: inline;
+  }
+  .mp-cook-row-check {
+    position: absolute;
+    top: -7px;
+    right: -7px;
+    z-index: 10;
   }
 }
 @container cooklist (max-width: 479px) {
-  .mp-cook-l1-head,
-  .mp-cook-l1-row {
+  .mp-cook-l1-head {
     display: none;
   }
   .mp-cook-list-rows {
     padding: 8px 8px 0 0;
     gap: 14px;
   }
-  .mp-cook-mobile-card {
+  .mp-cook-list-row {
+    grid-template-columns: 72px minmax(0, 1fr);
+    grid-template-areas:
+      'dish dish'
+      'app ings'
+      'benefit benefit'
+      'econ econ';
+    align-items: start;
+    row-gap: 12px;
+    column-gap: 16px;
+    padding: 14px 18px;
+  }
+  .mp-cook-row-dish {
+    gap: 16px;
+  }
+  .mp-cook-row-thumb {
+    width: 72px;
+    height: 72px;
+    border-radius: 10px;
+    padding: 4px;
+  }
+  .mp-cook-row-info {
+    padding-top: 1px;
+    gap: 5px;
+  }
+  .mp-cook-row-title-line {
+    padding-right: 14px;
+  }
+  .mp-cook-row-name {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .mp-cook-row-app {
+    width: 72px;
+  }
+  .mp-cook-row-bottom {
+    display: contents;
+  }
+  .mp-cook-row-benefit {
+    grid-area: benefit;
     display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .mp-cook-row-stamina {
+    width: 72px;
+    justify-content: flex-start;
+    flex-shrink: 0;
+  }
+  .mp-cook-row-econ {
+    grid-area: econ;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 9px;
+    border-top: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+    font-size: 11.5px;
+    color: var(--color-text-muted);
+  }
+  .mp-cook-row-sep {
+    display: none;
+  }
+  .mp-cook-row-check {
+    position: absolute;
+    top: -7px;
+    right: -7px;
+    z-index: 10;
   }
 }
 

@@ -5,7 +5,7 @@ import { MobileNavTrigger } from './shell/MobileNavTrigger';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CookingHandbookDetail } from './handbook/CookingHandbookDetail';
 import { HandbookBack, HandbookLayoutToggle, HandbookProgressPill, WorkbenchNavigationBack, handbookSelected, type HandbookLayout } from './handbook/HandbookUI';
-import { CookingCatalogGridCard, CookingCatalogList } from './CookingCatalogCards';
+import { CookingCatalogGridCard, CookingCatalogList, buildRecipePriceTooltip } from './CookingCatalogCards';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { cookingItems, cuisineById, recipeUsesItem } from '@/utils/handbookCooking';
 import { createPortal } from 'react-dom';
@@ -51,7 +51,6 @@ import {
   getQualityLabel,
   getRecipeBuffLabel,
   getRecipeMaterialCost,
-  getRecipeMaterialCostBreakdown,
   getRecipeName,
   getRecipeNote,
   getRecipeTagLabel,
@@ -70,7 +69,6 @@ import {
 } from '@/utils/cuisineRecipes';
 import { useCuisineCustomStore } from '@/stores/cuisineCustomStore';
 import {
-  getMaterialCookingCost,
   getSlotCandidateMaterials,
   type MaterialPriceEntry,
   type SlotSelections,
@@ -179,10 +177,6 @@ function RecipeCard({
 }) {
   const { t } = useTranslation();
   const materialCost = getRecipeMaterialCost(recipe, slotSelections);
-  const costBreakdown = useMemo(
-    () => getRecipeMaterialCostBreakdown(recipe, slotSelections),
-    [recipe, slotSelections],
-  );
   const efficiency = getStaminaPerCoin(recipe, slotSelections);
   const slotCandidates = useMemo(
     () => recipe.ingredients.map((slot) => getSlotCandidateMaterials(slot) as readonly MaterialPriceEntry[]),
@@ -191,27 +185,10 @@ function RecipeCard({
   const missingSet = useMemo(() => new Set(missingSlots ?? []), [missingSlots]);
   const displayName = getRecipeName(recipe);
   const displayNote = getRecipeNote(recipe);
-  const priceTooltip = useMemo(() => {
-    if (materialCost === null || costBreakdown.length === 0) return undefined;
-    const detail = costBreakdown
-      .map((d) => {
-        const qSuffix =
-          d.slot.quality === 'purple'
-            ? `·${t('cookingWorkbench.purpleShort')}`
-            : d.slot.quality === 'gold'
-              ? `·${t('cookingWorkbench.goldShort')}`
-              : '';
-        if (d.price === null || d.minPrice === null) {
-          return `${getSlotLabel(d.slot)}${qSuffix}: ?`;
-        }
-        const cheapestNames = d.candidates
-          .filter((c) => getMaterialCookingCost(c) === d.minPrice)
-          .map((c) => c.name);
-        return `${getSlotLabel(d.slot)}${qSuffix}(${formatMaterialCost(d.price)})：${cheapestNames.join('、')}`;
-      })
-      .join('\n');
-    return t('cookingWorkbench.priceBreakdownTitle', { detail });
-  }, [costBreakdown, materialCost, t]);
+  const priceTooltip = useMemo(
+    () => buildRecipePriceTooltip(recipe, slotSelections, materialCost, t),
+    [recipe, slotSelections, materialCost, t],
+  );
 
   return (
     <div className="relative flex flex-col justify-between gap-3 rounded-[8px] border border-border bg-bg-elevated p-4 shadow-[var(--mp-card-shadow)] transition-colors hover:border-border-strong">
