@@ -535,10 +535,10 @@ export function CropWorkbenchModal({
                 layout === 'list' ? (
                   <div className="@container w-full" data-crop-list-stage="true">
                     <div className="hidden @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_120px_110px_40px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_136px_124px_40px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_150px_140px_44px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-[11px] font-semibold text-text-muted">
-                      <span>{t('handbook.crops', isZh ? '作物' : 'Crop')}</span>
-                      <span>{isZh ? '生长周期' : 'Cycle'}</span>
-                      <span className="text-right">{isZh ? '基础价' : 'Base'}</span>
-                      <span className="text-right">{isZh ? '果王价' : 'King'}</span>
+                      <span>{t('handbook.crops')}</span>
+                      <span>{t('cropWorkbench.listColCycle')}</span>
+                      <span className="text-right">{t('cropWorkbench.listColBasePrice')}</span>
+                      <span className="text-right">{t('cropWorkbench.listColKingPrice')}</span>
                       <span className="text-center">{t('handbook.labels.owned')}</span>
                     </div>
                     <div className="flex flex-col gap-3.5 @[940px]:gap-2 pt-2 pr-2 @[940px]:pt-0 @[940px]:pr-0">
@@ -611,11 +611,11 @@ export function CropWorkbenchModal({
                             </div>
 
                             <div className="hidden @[940px]:block text-right text-[12.5px] font-semibold text-text-primary tabular-nums whitespace-nowrap">
-                              {crop.basePrice} {isZh ? '碎钱' : ''}
+                              {t('handbook.coinsAmount', { price: crop.basePrice })}
                             </div>
 
                             <div className="hidden @[940px]:block text-right text-[12px] font-medium text-text-secondary tabular-nums whitespace-nowrap">
-                              {crop.kingPrice} {isZh ? '碎钱' : ''}
+                              {t('handbook.coinsAmount', { price: crop.kingPrice })}
                             </div>
 
                             <div className="hidden @[940px]:flex items-center justify-end relative z-10">
@@ -633,10 +633,20 @@ export function CropWorkbenchModal({
                               )}
                             </div>
 
-                            <div className="mt-auto pt-[9px] border-t border-border/60 flex @[940px]:hidden items-center justify-between gap-2 text-[11.5px] leading-4 text-text-muted tabular-nums">
-                              <span>{cycleText}</span>
-                              <span className="text-[12.5px] font-semibold text-text-primary">
-                                {crop.basePrice} {isZh ? '碎钱' : ''}
+                            <div
+                              data-crop-l2-footer={crop.seedId}
+                              className="mt-auto pt-[9px] border-t border-border/60 flex @[940px]:hidden items-center justify-between gap-2 text-[11.5px] leading-4 text-text-muted tabular-nums"
+                            >
+                              <span className="truncate">{cycleText}</span>
+                              <span className="inline-flex items-baseline gap-2 shrink-0 whitespace-nowrap">
+                                <span className="inline-flex items-baseline gap-1">
+                                  <span>{t('cropWorkbench.listColBasePrice')}</span>
+                                  <strong className="text-[12.5px] font-semibold text-text-primary">{crop.basePrice}</strong>
+                                </span>
+                                <span className="inline-flex items-baseline gap-1">
+                                  <span>{t('cropWorkbench.listColKingPrice')}</span>
+                                  <strong className="text-[12.5px] font-semibold text-text-primary">{crop.kingPrice}</strong>
+                                </span>
                               </span>
                             </div>
                           </article>
@@ -717,12 +727,13 @@ export function CropWorkbenchModal({
 
                           <div className="mt-auto pt-[9px] border-t border-border/60 flex items-center justify-between gap-2 text-[11.5px] leading-4 text-text-muted tabular-nums whitespace-nowrap">
                             <span className="inline-flex items-baseline gap-1">
-                              <span>{t('cropWorkbench.basePriceShort', isZh ? '基础价' : 'Base')}</span>
-                              <strong className="text-[12.5px] font-semibold text-text-primary">{crop.basePrice}</strong>
-                              {isZh && <span>碎钱</span>}
+                              <span>{t('cropWorkbench.listColBasePrice')}</span>
+                              <strong className="text-[12.5px] font-semibold text-text-primary">
+                                {t('handbook.coinsAmount', { price: crop.basePrice })}
+                              </strong>
                             </span>
                             <span className="inline-flex items-baseline gap-1">
-                              <span>{t('cropWorkbench.kingPriceShort', isZh ? '果王' : 'King')}</span>
+                              <span>{t('cropWorkbench.listColKingPrice')}</span>
                               <strong className="text-[12.5px] font-semibold text-text-primary">{crop.kingPrice}</strong>
                             </span>
                           </div>
