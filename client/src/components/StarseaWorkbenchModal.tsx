@@ -966,9 +966,9 @@ export function StarseaWorkbenchModal({
                 <div className="@container w-full" data-starsea-list-stage="true">
                   <div className="hidden @[940px]:grid @[940px]:grid-cols-[262px_minmax(0,1fr)_110px_92px_38px] @[1120px]:grid-cols-[292px_minmax(0,1fr)_124px_104px_40px] @[1400px]:grid-cols-[332px_minmax(0,1fr)_140px_116px_44px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-[11px] font-semibold text-text-muted">
                     <span>{t('handbook.starsea')}</span>
-                    <span>{locale.toLowerCase().startsWith('zh') ? '特产资源' : 'Specialties'}</span>
+                    <span>{t('handbook.specialties')}</span>
                     <span className="text-right">{t('handbook.creatures')}</span>
-                    <span className="text-right">{locale.toLowerCase().startsWith('zh') ? '探访状态' : 'Status'}</span>
+                    <span className="text-right">{t('handbook.starseaColStatus')}</span>
                     <span className="text-center">{t('handbook.visited')}</span>
                   </div>
                   <div className="flex flex-col gap-3.5 @[940px]:gap-2 pt-2 pr-2 @[940px]:pt-0 @[940px]:pr-0">
@@ -1049,6 +1049,21 @@ export function StarseaWorkbenchModal({
                                   </span>
                                 )}
                               </div>
+                              {specialtyNames.length > 0 && (
+                                <div
+                                  data-starsea-l2-specs={item.id}
+                                  className="flex @[940px]:hidden flex-wrap items-center gap-1"
+                                >
+                                  {specialtyNames.slice(0, 2).map((specName) => (
+                                    <span
+                                      key={specName}
+                                      className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] border border-border/80 bg-bg-canvas/80 text-[11px] leading-[15px] text-text-secondary truncate max-w-[110px]"
+                                    >
+                                      {specName}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           </div>
 
