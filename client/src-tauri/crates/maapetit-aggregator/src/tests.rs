@@ -1206,6 +1206,37 @@ fn local_icon_cache_single_flight_disk_hit_and_traversal_rejection() {
 }
 
 #[test]
+fn startup_prunes_stale_cached_icons_across_legacy_and_manifest_updates() {
+    let dir = std::env::temp_dir().join(format!("maapetit-agg-icon-prune-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let icons_dir = dir.join("icons");
+    std::fs::create_dir_all(&icons_dir).unwrap();
+    // 1. Pre-manifest upgrade: legacy wrong creature sprites are pruned while valid sprites stay.
+    std::fs::write(icons_dir.join("鳄雀鳝.png"), b"old-gar").unwrap();
+    std::fs::write(icons_dir.join("红纹鳜.png"), b"old-perch").unwrap();
+    std::fs::write(icons_dir.join("塔法花树种子.png"), b"valid-seed").unwrap();
+    let _ = AggregatorState::new(Some(dir.clone())).unwrap();
+    assert!(!icons_dir.join("鳄雀鳝.png").exists());
+    assert!(!icons_dir.join("红纹鳜.png").exists());
+    assert!(icons_dir.join("塔法花树种子.png").is_file());
+    assert!(icons_dir.join("manifest.json").is_file());
+
+    // 2. Subsequent manifest diff: only entries whose mapped CDN path changed are pruned.
+    std::fs::write(icons_dir.join("鳕鱼.png"), b"old-cod").unwrap();
+    let mut old_manifest = icon_paths().clone();
+    old_manifest.insert("鳕鱼".into(), "6/60/old_cod_path_for_test.png".into());
+    std::fs::write(
+        icons_dir.join("manifest.json"),
+        serde_json::to_vec(&old_manifest).unwrap(),
+    )
+    .unwrap();
+    let _ = AggregatorState::new(Some(dir.clone())).unwrap();
+    assert!(!icons_dir.join("鳕鱼.png").exists());
+    assert!(icons_dir.join("塔法花树种子.png").is_file());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn shop_item_catalog_requires_keyword_and_stays_memory_only() {
     let empty = request(AggregatorEndpoint::ShopItemCatalog);
     assert!(normalize(&empty).is_err());

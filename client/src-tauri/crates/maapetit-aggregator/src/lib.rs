@@ -1022,12 +1022,49 @@ fn icon_paths() -> &'static HashMap<String, String> {
     static PATHS: OnceLock<HashMap<String, String>> = OnceLock::new();
     PATHS.get_or_init(|| serde_json::from_str(include_str!("../../../../src/data/aggregatorWikiIcons.json")).unwrap_or_default())
 }
+const ICON_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
+const LEGACY_STALE_ICONS: &[&str] = &[
+    "鳇鱼.png", "鳄雀鳝.png", "鳕鱼.png", "红纹鳜.png", "蓝鳍金枪鱼.png",
+    "多宝鱼.png", "黄鳍金枪鱼.png", "鞭尾魟.png", "写鲤.png", "狮鲆.png",
+];
+fn is_safe_icon_name(name: &str) -> bool {
+    let reserved = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    !name.is_empty() && !name.contains("..") && !name.ends_with(['.', ' '])
+        && !name.chars().any(|c| c.is_control() || "/\\<>:\"|?*".contains(c))
+        && !["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"].contains(&reserved.as_str())
+}
+fn write_icon_manifest(icons_dir: &std::path::Path) {
+    if let Ok(bytes) = serde_json::to_vec(icon_paths()) {
+        let _ = atomic_write(&icons_dir.join("manifest.json"), &bytes);
+    }
+}
+fn prune_stale_cached_icons(dir: &std::path::Path) {
+    let icons_dir = dir.join("icons");
+    if !icons_dir.is_dir() { return; }
+    let manifest_path = icons_dir.join("manifest.json");
+    let current = icon_paths();
+    let parsed = read_file_bounded(&manifest_path, ICON_MANIFEST_BYTES)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<HashMap<String, String>>(&bytes).ok());
+    if let Some(previous) = parsed {
+        if previous == *current { return; }
+        for (name, old_rel) in &previous {
+            if current.get(name) != Some(old_rel) && is_safe_icon_name(name) {
+                if let Some(ext) = old_rel.rsplit('.').next() {
+                    let _ = std::fs::remove_file(icons_dir.join(format!("{name}.{ext}")));
+                }
+            }
+        }
+    } else {
+        for file in LEGACY_STALE_ICONS {
+            let _ = std::fs::remove_file(icons_dir.join(file));
+        }
+    }
+    write_icon_manifest(&icons_dir);
+}
 fn icon_path(name: &str) -> Result<(&'static str, &'static str), AggregatorError> {
     static PATH: OnceLock<regex::Regex> = OnceLock::new();
-    let reserved = name.split('.').next().unwrap_or("").to_ascii_uppercase();
-    if name.is_empty() || name.contains("..") || name.ends_with(['.', ' '])
-        || name.chars().any(|c| c.is_control() || "/\\<>:\"|?*".contains(c))
-        || ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"].contains(&reserved.as_str()) {
+    if !is_safe_icon_name(name) {
         return Err(AggregatorError::invalid("Invalid icon name"));
     }
     let rel = icon_paths().get(name).ok_or_else(|| AggregatorError::invalid("Unknown icon name"))?;
@@ -1103,6 +1140,9 @@ impl AggregatorState {
             if let Some(dir) = &directory {
                 if let Ok(count) = write_snapshot(dir, snapshot_candidates(&inner)) { inner.disk_entries = count; }
             }
+        }
+        if let Some(dir) = &directory {
+            prune_stale_cached_icons(dir);
         }
         let state = Self {
             client,
@@ -1221,7 +1261,21 @@ impl AggregatorState {
         let mime_type = icon_mime(&bytes).ok_or_else(|| AggregatorError::upstream(502, 0))?;
         if let Some(path) = path {
             let local = bytes.clone();
-            if !matches!(tokio::task::spawn_blocking(move || atomic_write(&path, &local)).await, Ok(Ok(()))) {
+            if !matches!(
+                tokio::task::spawn_blocking(move || {
+                    let res = atomic_write(&path, &local);
+                    if res.is_ok() {
+                        if let Some(icons_dir) = path.parent() {
+                            if !icons_dir.join("manifest.json").is_file() {
+                                write_icon_manifest(icons_dir);
+                            }
+                        }
+                    }
+                    res
+                })
+                .await,
+                Ok(Ok(()))
+            ) {
                 log::warn!("Aggregator icon cache write unavailable; serving icon from memory");
             }
         }
