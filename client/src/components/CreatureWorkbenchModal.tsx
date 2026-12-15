@@ -788,7 +788,7 @@ export function CreatureWorkbenchModal({
                       <span>{t('handbook.creatures')}</span>
                       <span>{label('habitat')}</span>
                       <span>{t('handbook.conditions')}</span>
-                      <span className="text-right">{language.toLowerCase().startsWith('zh') ? '售价' : 'Price'}</span>
+                      <span className="text-right">{t('handbook.creatureColPrice')}</span>
                       <span className="text-center">{label('owned')}</span>
                     </div>
                     <div className="flex flex-col gap-3.5 @[940px]:gap-2 pt-2 pr-2 @[940px]:pt-0 @[940px]:pr-0">
@@ -862,6 +862,12 @@ export function CreatureWorkbenchModal({
                                   <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary">
                                     {label(item.kind)}
                                   </span>
+                                </div>
+                                <div
+                                  data-creature-l2-loc={item.id}
+                                  className="flex @[940px]:hidden items-center min-h-[18px] text-[11.5px] text-text-secondary"
+                                >
+                                  <span className="truncate">{locText}</span>
                                 </div>
                               </div>
                             </div>
