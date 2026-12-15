@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import clsx from 'clsx';
+import { Check } from 'lucide-react';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { daysUntilBirthday, handbookName, hasNeighborText, isVietnameseLanguage, neighborBondUnlock, neighborText } from '@/utils/handbook';
 import { cuisineByName } from '@/utils/handbookCooking';
@@ -9,18 +11,15 @@ import { DialogFrame } from './ui/DialogFrame';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { RecipePeekCard } from './handbook/RecipePeekCard';
 import {
-  HandbookCard,
   HandbookChoice,
   HandbookHero,
   HandbookLayoutToggle,
   HandbookLink,
-  HandbookMark,
   HandbookModal,
   HandbookProgressPill,
   HandbookSearch,
   HandbookSection,
   handbookControl,
-  handbookGrid,
   type HandbookLayout,
   type ProgressFilter,
 } from './handbook/HandbookUI';
@@ -52,6 +51,7 @@ export function NeighborWorkbenchModal({
 }: Props) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
+  const isZh = language.toLowerCase().startsWith('zh');
   const isPage = variant === 'page';
   const [id, setId] = useState(initialNeighborId);
   const [query, setQuery] = useState('');
@@ -293,8 +293,8 @@ export function NeighborWorkbenchModal({
       {!isPage && detailContent ? (
         detailContent
       ) : (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="space-y-3">
+          <div className="rounded-[10px] border border-border bg-bg-elevated px-3.5 py-3 shadow-[var(--mp-card-shadow)] flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
               <HandbookSearch
                 value={query}
@@ -337,70 +337,180 @@ export function NeighborWorkbenchModal({
 
           {visible.length ? (
             layout === 'list' ? (
-              <div className="space-y-2">
-                {visible.map((item) => (
-                  <HandbookCard
-                    key={item.id}
-                    name={handbookName(item.names, language)}
-                    icon={item.names['zh-CN']}
-                    layout="list"
-                    onOpen={() => setId(item.id)}
-                    badge={item.hobbies.slice(0, 2).map((hobby) => neighborText(hobby, language)).join(' · ')}
-                    subtitle={
-                      <>
-                        {neighborText(item.nickname, language)} · {t('handbook.birthday', item.birthday)} ·{' '}
-                        {handbookName(item.recipe.names, language)}
-                      </>
-                    }
-                    mark={{
-                      checked: owned.has(item.id),
-                      label: `${t('handbook.markMet')} · ${handbookName(item.names, language)}`,
-                      onToggle: () => toggle(item.id),
-                    }}
-                  />
-                ))}
+              <div className="@container w-full" data-neighbor-list-stage="true">
+                <div className="hidden @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-[11px] font-semibold text-text-muted">
+                  <span>{t('handbook.neighbors', isZh ? '友邻' : 'Neighbor')}</span>
+                  <span>{isZh ? '擅长爱好' : 'Hobbies'}</span>
+                  <span>{t('handbook.signatureRecipe')}</span>
+                  <span className="text-right">{isZh ? '生日' : 'Birthday'}</span>
+                  <span className="text-center">{t('handbook.met')}</span>
+                </div>
+                <div className="flex flex-col gap-3.5 @[940px]:gap-2 pt-2 pr-2 @[940px]:pt-0 @[940px]:pr-0">
+                  {visible.map((item) => {
+                    const displayName = handbookName(item.names, language);
+                    const recipeName = handbookName(item.recipe.names, language);
+                    const hobbiesText = item.hobbies.slice(0, 2).map((hobby) => neighborText(hobby, language)).join(' · ');
+                    const isMet = owned.has(item.id);
+                    const daysLeft = daysUntilBirthday(item.birthday.month, item.birthday.day);
+                    const checkBtnClass = clsx(
+                      'w-[26px] h-[26px] rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer',
+                      isMet
+                        ? 'bg-accent text-on-accent shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
+                        : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
+                    );
+                    return (
+                      <article
+                        key={item.id}
+                        data-neighbor-list-row={item.id}
+                        className="relative min-w-0 rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors py-3.5 px-4 @[940px]:py-2.5 @[940px]:px-3.5 @[1120px]:px-4 @[1400px]:px-5 flex flex-col gap-3 @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] @[940px]:items-center @[940px]:gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={isMet}
+                          aria-label={`${t('handbook.markMet')} · ${displayName}`}
+                          title={`${t('handbook.markMet')} · ${displayName}`}
+                          onClick={() => toggle(item.id)}
+                          className={clsx(checkBtnClass, 'absolute -top-[7px] -right-[7px] z-10 @[940px]:hidden')}
+                        >
+                          <Check size={14} strokeWidth={2.6} />
+                        </button>
+
+                        <div className="flex items-start gap-4 @[940px]:gap-3 min-w-0">
+                          <div className="w-[72px] h-[72px] p-1 @[940px]:w-[50px] @[940px]:h-[50px] @[1120px]:w-[54px] @[1120px]:h-[54px] @[1400px]:w-[58px] @[1400px]:h-[58px] @[940px]:p-[3px] rounded-full shrink-0 bg-bg-panel border border-border/70 inline-flex items-center justify-center overflow-hidden">
+                            <HandbookItemIcon name={item.names['zh-CN']} size={64} rounded className="!w-full !h-full" />
+                          </div>
+                          <div className="flex-1 min-w-0 pt-[1px] flex flex-col gap-[5px]">
+                            <button
+                              type="button"
+                              onClick={() => setId(item.id)}
+                              className="text-[16px] @[940px]:text-[15px] font-bold leading-[22px] @[940px]:leading-5 text-text-primary pr-3.5 @[940px]:pr-0 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
+                            >
+                              {displayName}
+                            </button>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary">
+                                {neighborText(item.nickname, language)}
+                              </span>
+                              <span className="inline-flex @[940px]:hidden items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary">
+                                {t('handbook.birthday', item.birthday)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="hidden @[940px]:flex items-center min-w-0">
+                          <span className="mp-pill neutral !rounded-[4px] !h-6 !px-2 !text-[11.5px] truncate max-w-full">
+                            {hobbiesText}
+                          </span>
+                        </div>
+
+                        <div className="hidden @[940px]:flex items-center gap-1.5 min-w-0">
+                          <span className="inline-flex items-center gap-1.5 h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] font-medium text-text-primary max-w-full">
+                            <HandbookItemIcon name={item.recipe.names['zh-CN']} size={16} />
+                            <span className="truncate">{recipeName}</span>
+                          </span>
+                        </div>
+
+                        <div className="hidden @[940px]:flex flex-col items-end gap-0.5 tabular-nums whitespace-nowrap">
+                          <span className="text-[12px] font-semibold text-text-primary">{t('handbook.birthday', item.birthday)}</span>
+                          <span className="text-[11px] text-text-muted">
+                            {daysLeft ? t('handbook.daysUntil', { count: daysLeft }) : t('handbook.today')}
+                          </span>
+                        </div>
+
+                        <div className="hidden @[940px]:flex items-center justify-end relative z-10">
+                          <button
+                            type="button"
+                            aria-pressed={isMet}
+                            aria-label={`${t('handbook.markMet')} · ${displayName}`}
+                            title={`${t('handbook.markMet')} · ${displayName}`}
+                            onClick={() => toggle(item.id)}
+                            className={checkBtnClass}
+                          >
+                            <Check size={14} strokeWidth={2.6} />
+                          </button>
+                        </div>
+
+                        <div className="mt-auto pt-[9px] border-t border-border/60 flex @[940px]:hidden items-center justify-between gap-2 text-[11.5px] leading-4 text-text-muted">
+                          <span className="inline-flex items-center gap-1.5 min-w-0 text-text-primary font-medium">
+                            <HandbookItemIcon name={item.recipe.names['zh-CN']} size={16} />
+                            <span className="truncate">{recipeName}</span>
+                          </span>
+                          <span className="mp-pill neutral !rounded-[4px] !h-6 !px-2 !text-[11px] shrink-0">
+                            {hobbiesText}
+                          </span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
               </div>
             ) : (
-              <div className={handbookGrid}>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pt-2 pr-2 items-stretch" data-neighbor-grid="true">
                 {visible.map((item) => {
                   const displayName = handbookName(item.names, language);
                   const recipeName = handbookName(item.recipe.names, language);
+                  const hobbiesText = item.hobbies.slice(0, 2).map((hobby) => neighborText(hobby, language)).join(' · ');
+                  const isMet = owned.has(item.id);
+                  const daysLeft = daysUntilBirthday(item.birthday.month, item.birthday.day);
                   return (
-                    <article key={item.id} className="mp-dex-card">
-                      <div className="mp-dex-card-top !items-center">
-                        <div className="mp-dex-thumb round">
-                          <HandbookItemIcon name={item.names['zh-CN']} size={40} rounded />
+                    <article
+                      key={item.id}
+                      data-neighbor-card={item.id}
+                      className="relative @container min-w-0 rounded-[10px] border border-border bg-bg-elevated py-3.5 px-[clamp(14px,5cqi,18px)] shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={isMet}
+                        aria-label={`${t('handbook.markMet')} · ${displayName}`}
+                        title={`${t('handbook.markMet')} · ${displayName}`}
+                        onClick={() => toggle(item.id)}
+                        className={clsx(
+                          'absolute -top-[7px] -right-[7px] z-10 w-[26px] h-[26px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer',
+                          isMet
+                            ? 'bg-accent text-on-accent shadow-[0_2px_6px_rgba(0,0,0,0.22)]'
+                            : 'bg-bg-elevated border border-border text-text-muted hover:border-accent hover:text-text-primary shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:border-border-strong dark:shadow-[0_2px_6px_rgba(0,0,0,0.35)]',
+                        )}
+                      >
+                        <Check size={14} strokeWidth={2.6} />
+                      </button>
+
+                      <div className="flex items-start gap-[clamp(16px,5.5cqi,20px)] min-w-0">
+                        <div className="w-[72px] h-[72px] rounded-full p-1 bg-bg-panel border border-border/70 shrink-0 inline-flex items-center justify-center overflow-hidden">
+                          <HandbookItemIcon name={item.names['zh-CN']} size={64} rounded />
                         </div>
-                        <div className="mp-dex-card-info">
+                        <div className="flex-1 min-w-0 min-h-[72px] pt-[1px] flex flex-col gap-[5px]">
                           <button
                             type="button"
                             onClick={() => setId(item.id)}
-                            className="mp-dex-card-title text-left after:absolute after:inset-0 after:rounded-[8px]"
+                            className="text-[16px] font-bold leading-[22px] text-text-primary pr-3.5 truncate text-left after:absolute after:inset-0 after:rounded-[10px]"
                           >
                             {displayName}
                           </button>
-                          <div className="mp-dex-card-meta">
-                            <span>{neighborText(item.nickname, language)}</span>
-                            <span>·</span>
-                            <span>{t('handbook.birthday', item.birthday)}</span>
+                          <div className="flex items-center gap-1 whitespace-nowrap overflow-hidden">
+                            <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary shrink-0">
+                              {neighborText(item.nickname, language)}
+                            </span>
+                            <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary shrink-0 tabular-nums">
+                              {t('handbook.birthday', item.birthday)}
+                            </span>
                           </div>
-                          <div className="mp-dex-card-meta !flex-nowrap text-text-secondary">
-                            <HandbookItemIcon name={item.recipe.names['zh-CN']} size={16} />
-                            <span className="truncate">{recipeName}</span>
-                          </div>
-                          <div className="mp-dex-card-meta">
-                            <span className="mp-pill neutral truncate max-w-full">
-                              {item.hobbies.slice(0, 2).map((hobby) => neighborText(hobby, language)).join(' · ')}
+                          <div className="flex items-center min-h-[22px]">
+                            <span className="mp-pill neutral !h-[22px] !rounded-[4px] !px-2 !text-[11px] truncate max-w-full">
+                              {hobbiesText}
                             </span>
                           </div>
                         </div>
-                        <div className="relative z-10 self-start">
-                          <HandbookMark
-                            checked={owned.has(item.id)}
-                            label={`${t('handbook.markMet')} · ${displayName}`}
-                            onToggle={() => toggle(item.id)}
-                          />
-                        </div>
+                      </div>
+
+                      <div className="mt-auto pt-[9px] border-t border-border/60 flex items-center justify-between gap-2 text-[11.5px] leading-4 text-text-muted">
+                        <span className="inline-flex items-center gap-1.5 min-w-0 text-text-primary font-medium">
+                          <HandbookItemIcon name={item.recipe.names['zh-CN']} size={18} />
+                          <span className="truncate">{recipeName}</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums whitespace-nowrap">
+                          {daysLeft ? t('handbook.daysUntil', { count: daysLeft }) : t('handbook.today')}
+                        </span>
                       </div>
                     </article>
                   );
