@@ -47,14 +47,16 @@ const PINYIN_MATCH_OPTIONS = {
 /**
  * Aggregator list endpoints use literal server-side search, so Latin pinyin
  * and mixed Han/pinyin queries must be filtered against unsearched results.
- * Keep single-letter input and valid eight-character star codes on the server
- * so those searches retain backend pagination. English nicknames can use the
+ * Keep single-letter input, digit-bearing star codes, and uppercase
+ * eight-letter star codes on the server so those searches retain backend
+ * pagination, while allowing 8-letter lowercase full pinyin (e.g. `huanggua`)
+ * to match locally. English nicknames and lowercase star codes can use the
  * explicit server-search fallback exposed by the aggregator UI.
  */
 export function isPinyinSearchQuery(query: string): boolean {
   const normalized = query.normalize('NFKC').trim();
   if (!normalized || /\d/.test(normalized) || !/\p{Script=Latin}/u.test(normalized)) return false;
-  if (/^[a-z0-9]{8}$/i.test(normalized) && /[a-z]/i.test(normalized)) return false;
+  if (/^[A-Z]{8}$/.test(normalized)) return false;
   if (!/^[\p{Script=Han}\p{Script=Latin}\s]+$/u.test(normalized)) return false;
   const latinLetters = normalized.match(/\p{Script=Latin}/gu)?.length ?? 0;
   return latinLetters >= 2 || /\p{Script=Han}/u.test(normalized);

@@ -17,8 +17,12 @@ describe('pinyinSearch core matching', () => {
     expect(isPinyinSearchQuery('时yt')).toBe(true);
     expect(isPinyinSearchQuery('x')).toBe(false);
     expect(isPinyinSearchQuery('AB12CD34')).toBe(false);
+    expect(isPinyinSearchQuery('ab12cd34')).toBe(false);
     expect(isPinyinSearchQuery('ABCDEFGH')).toBe(false);
-    expect(isPinyinSearchQuery('abcdefgh')).toBe(false);
+    expect(isPinyinSearchQuery('huanggua')).toBe(true);
+    expect(isPinyinSearchQuery('fenyueji')).toBe(true);
+    expect(isPinyinSearchQuery('baiyueji')).toBe(true);
+    expect(isPinyinSearchQuery('xiangcai')).toBe(true);
     expect(isPinyinSearchQuery('lü')).toBe(true);
     expect(isPinyinSearchQuery('lv')).toBe(true);
     expect(isPinyinSearchQuery('ü')).toBe(false);
