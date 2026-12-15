@@ -64,5 +64,12 @@ describe('CreatureWorkbenchModal Artideck UI sizing', () => {
     expect(html).toContain('handbook.conditions');
     expect(html).toContain('handbook.creatureColPrice');
     expect(html).toContain('data-creature-l2-loc=');
+
+    // 41080 (樱鳟): single-season (winter) + all-day -> highlight season chip, keep time chip neutral
+    expect(html).toMatch(/data-creature-l1-season="41080" class="[^"]*bg-\[#fef3c7\]/);
+    expect(html).toMatch(/data-creature-l1-time="41080" class="[^"]*bg-bg-panel/);
+    // 41009 (红纹刺鳅): multi-season + night -> keep season chip neutral, highlight time chip
+    expect(html).toMatch(/data-creature-l1-season="41009" class="[^"]*bg-bg-canvas/);
+    expect(html).toMatch(/data-creature-l1-time="41009" class="[^"]*bg-\[#fef3c7\]/);
   });
 });

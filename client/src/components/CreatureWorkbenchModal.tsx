@@ -814,7 +814,9 @@ export function CreatureWorkbenchModal({
                             : item.time !== 'all'
                               ? label(item.time)
                               : label('allDay');
-                        const isRestricted = item.time !== 'all' || item.weather !== 'all' || item.seasons.length === 1;
+                        const isSeasonRestricted = item.seasons.length === 1;
+                        const isTimeRestricted = item.time !== 'all' || item.weather !== 'all';
+                        const isRestricted = isSeasonRestricted || isTimeRestricted;
                         const isOwned = owned.has(item.id);
                         const checkBtnClass = clsx(
                           'w-[26px] h-[26px] rounded-full inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer',
@@ -877,15 +879,26 @@ export function CreatureWorkbenchModal({
                             </div>
 
                             <div className="hidden @[940px]:flex items-center flex-wrap gap-1.5 min-w-0">
-                              <span className="inline-flex items-center h-6 px-2 rounded-[4px] border border-border bg-bg-canvas text-[11.5px] font-medium text-text-primary whitespace-nowrap">
+                              <span
+                                data-creature-l1-season={item.id}
+                                className={clsx(
+                                  'inline-flex items-center h-6 px-2 rounded-[4px] text-[11.5px] whitespace-nowrap',
+                                  isSeasonRestricted
+                                    ? 'bg-[#fef3c7] text-[#92400e] dark:bg-[rgba(251,191,36,0.14)] dark:text-[#fcd34d] font-semibold'
+                                    : 'border border-border bg-bg-canvas font-medium text-text-primary',
+                                )}
+                              >
                                 {seasonPart}
                               </span>
-                              <span className={clsx(
-                                'inline-flex items-center h-6 px-2 rounded-[4px] text-[11.5px] whitespace-nowrap',
-                                isRestricted
-                                  ? 'bg-[#fef3c7] text-[#92400e] dark:bg-[rgba(251,191,36,0.14)] dark:text-[#fcd34d] font-semibold'
-                                  : 'bg-bg-panel text-text-secondary font-medium',
-                              )}>
+                              <span
+                                data-creature-l1-time={item.id}
+                                className={clsx(
+                                  'inline-flex items-center h-6 px-2 rounded-[4px] text-[11.5px] whitespace-nowrap',
+                                  isTimeRestricted
+                                    ? 'bg-[#fef3c7] text-[#92400e] dark:bg-[rgba(251,191,36,0.14)] dark:text-[#fcd34d] font-semibold'
+                                    : 'bg-bg-panel text-text-secondary font-medium',
+                                )}
+                              >
                                 {timePart}
                               </span>
                             </div>
