@@ -14,6 +14,7 @@ export default {
       home: "Quê nhà",
     },
     neighborSearchPlaceholder: "Tìm theo tên, biệt danh hoặc sở trường của hàng xóm",
+    neighborColNeighbor: "Hàng xóm",
     neighborColHobbies: "Sở trường",
     neighborColBirthday: "Sinh nhật",
     bondUnlockQuest: "Hoàn thành “{{quest}}” để lên cấp",

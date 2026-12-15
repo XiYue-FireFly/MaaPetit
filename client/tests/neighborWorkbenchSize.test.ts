@@ -60,10 +60,11 @@ describe('NeighborWorkbenchModal Artideck UI sizing', () => {
     );
 
     expect(html).toContain('data-neighbor-list-stage="true"');
-    expect(html).toContain('handbook.neighbors');
+    expect(html).toContain('handbook.neighborColNeighbor');
     expect(html).toContain('handbook.neighborColHobbies');
     expect(html).toContain('handbook.signatureRecipe');
     expect(html).toContain('handbook.neighborColBirthday');
+    expect(html).toContain('hidden @[940px]:flex items-center justify-center relative z-10');
     expect(html).toContain('data-neighbor-l2-countdown=');
   });
 });

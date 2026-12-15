@@ -12,6 +12,7 @@ export default {
       home: "Home",
     },
     neighborSearchPlaceholder: "Search neighbor names, nicknames, hobbies or pinyin",
+    neighborColNeighbor: "Neighbor",
     neighborColHobbies: "Hobbies",
     neighborColBirthday: "Birthday",
     bondUnlockQuest: "Complete “{{quest}}” to level up",

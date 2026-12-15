@@ -12,6 +12,7 @@ export default {
       home: "ホーム",
     },
     neighborSearchPlaceholder: "友隣の名前・ニックネーム・特技・ピンインで検索",
+    neighborColNeighbor: "友隣",
     neighborColHobbies: "特技・趣味",
     neighborColBirthday: "誕生日",
     bondUnlockQuest: "『{{quest}}』を完了すると昇級",
