@@ -51,7 +51,6 @@ export function NeighborWorkbenchModal({
 }: Props) {
   const { t, i18n } = useTranslation();
   const language = i18n.resolvedLanguage ?? i18n.language;
-  const isZh = language.toLowerCase().startsWith('zh');
   const isPage = variant === 'page';
   const [id, setId] = useState(initialNeighborId);
   const [query, setQuery] = useState('');
@@ -339,10 +338,10 @@ export function NeighborWorkbenchModal({
             layout === 'list' ? (
               <div className="@container w-full" data-neighbor-list-stage="true">
                 <div className="hidden @[940px]:grid @[940px]:grid-cols-[240px_minmax(0,1fr)_200px_116px_38px] @[1120px]:grid-cols-[268px_minmax(0,1fr)_224px_128px_40px] @[1400px]:grid-cols-[300px_minmax(0,1fr)_252px_142px_44px] items-center gap-3 @[1120px]:gap-3.5 @[1400px]:gap-5 px-3.5 @[1120px]:px-4 @[1400px]:px-5 pt-0.5 pb-1.5 text-[11px] font-semibold text-text-muted">
-                  <span>{t('handbook.neighbors', isZh ? '友邻' : 'Neighbor')}</span>
-                  <span>{isZh ? '擅长爱好' : 'Hobbies'}</span>
+                  <span>{t('handbook.neighbors')}</span>
+                  <span>{t('handbook.neighborColHobbies')}</span>
                   <span>{t('handbook.signatureRecipe')}</span>
-                  <span className="text-right">{isZh ? '生日' : 'Birthday'}</span>
+                  <span className="text-right">{t('handbook.neighborColBirthday')}</span>
                   <span className="text-center">{t('handbook.met')}</span>
                 </div>
                 <div className="flex flex-col gap-3.5 @[940px]:gap-2 pt-2 pr-2 @[940px]:pt-0 @[940px]:pr-0">
@@ -391,8 +390,14 @@ export function NeighborWorkbenchModal({
                               <span className="inline-flex items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary">
                                 {neighborText(item.nickname, language)}
                               </span>
-                              <span className="inline-flex @[940px]:hidden items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary">
+                              <span className="inline-flex @[940px]:hidden items-center px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary tabular-nums">
                                 {t('handbook.birthday', item.birthday)}
+                              </span>
+                              <span
+                                data-neighbor-l2-countdown={item.id}
+                                className="inline-flex @[940px]:hidden items-center px-[5px] py-[1.5px] rounded-[4px] bg-[var(--mp-accent-soft)] text-[11px] leading-[15px] font-medium text-accent tabular-nums"
+                              >
+                                {daysLeft ? t('handbook.daysUntil', { count: daysLeft }) : t('handbook.today')}
                               </span>
                             </div>
                           </div>
