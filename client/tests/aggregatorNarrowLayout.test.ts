@@ -139,7 +139,9 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
 
     // Container query on #aggregator-panel and Artideck auto-fill grid keep 1-5 responsive columns cleanly sized
     expect(html).toContain('@container');
-    expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4');
+    expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(min(285px,100%),1fr))] gap-4');
+    // Card horizontal padding resolves 5cqi against the card @container rather than self-querying #aggregator-panel
+    expect(html).toContain('<article data-aggregator-card="shop" class="mp-card @container !rounded-[10px] flex flex-col min-w-0 hover:border-border-strong transition-colors"><div class="flex-1 min-w-0 py-3.5 px-[clamp(14px,5cqi,18px)] flex flex-col gap-3">');
 
     // Card visuals match Artideck 72×72 card thumb spec (inner 64×64)
     expect(html).toContain('w-[72px] h-[72px] rounded-[10px] p-1');
@@ -167,7 +169,7 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
 
     const html = renderToStaticMarkup(createElement(AggregatorPage));
     expect(html).toContain('data-aggregator-favorite-card="true"');
-    expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4');
+    expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(min(285px,100%),1fr))] gap-4');
     expect(html).not.toContain('grid-cols-1 md:grid-cols-2 xl:grid-cols-3');
     expect(html).toContain('aggregator.searchFavorite');
     expect(html).toContain('aggregator.removeFavorite');

@@ -39,7 +39,7 @@ export function AggregatorItemVisual({
   const count = available.length;
   const title = available.map((icon) => icon.label).join('、');
 
-  // Artideck spec sizing: 72×72 (inner 64×64) for cards; 50/54/58px container-responsive for list rows
+  // Artideck spec sizing: 72×72 box for cards; 50/54/58px container-responsive box for list rows
   const size =
     variant === 'list'
       ? count === 1
@@ -71,12 +71,12 @@ export function AggregatorItemVisual({
           className={`object-contain min-w-0 min-h-0 mp-sprite-shadow ${
             variant === 'list'
               ? count === 1
-                ? 'w-11 h-11 @[1120px]:w-12 @[1120px]:h-12 @[1400px]:w-[52px] @[1400px]:h-[52px]'
+                ? 'w-full h-full'
                 : count === 2
                   ? 'w-5 h-5 @[1120px]:w-[22px] @[1120px]:h-[22px] @[1400px]:w-6 @[1400px]:h-6'
                   : `w-[19px] h-[19px] @[1120px]:w-5 @[1120px]:h-5 @[1400px]:w-[22px] @[1400px]:h-[22px] ${count === 3 && index === 2 ? 'col-span-2 justify-self-center' : ''}`
               : count === 1
-                ? 'w-16 h-16'
+                ? 'w-full h-full'
                 : `w-7 h-7 ${count === 3 && index === 2 ? 'col-span-2 justify-self-center' : ''}`
           }`}
           onError={async (event) => {
