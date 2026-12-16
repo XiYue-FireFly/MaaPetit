@@ -178,7 +178,15 @@ export function useAggregatorFeed(request: AggregatorFetchRequest, options: UseA
     return () => { cancelled = true; };
   }, [request.endpoint, visible, metadataReset]);
   const load = useCallback(async (forceRefresh = false) => {
-    if (!alive.current || latestRequest.current !== request || latestAggregate.current !== aggregateAllPages || document.visibilityState === 'hidden' || pendingReset.current?.endpoint === request.endpoint) return;
+    if (
+      !alive.current
+      || latestRequest.current !== request
+      || latestAggregate.current !== aggregateAllPages
+      || latestMaxPages.current !== maxPages
+      || latestPreserveSearch.current !== preserveSearch
+      || document.visibilityState === 'hidden'
+      || pendingReset.current?.endpoint === request.endpoint
+    ) return;
     const id = ++sequence.current; inFlight.current = true; setLoading(true); setError('');
     const isCancelled = () => (
       !alive.current

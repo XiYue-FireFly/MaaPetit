@@ -10,7 +10,7 @@ import { useIsMobile, useMediaQuery } from '@/hooks/useIsMobile';
 import { MobileNavTrigger } from './shell/MobileNavTrigger';
 import { MobileSheet } from './shell/MobileSheet';
 import { aggregatorFetch, aggregatorMutate, aggregatorWindowKey, getAggregatorClientToken, getAggregatorIdentity, getAggregatorIdentityStore, getAggregatorOwnerTokens, setAggregatorOwnerToken, getHiddenConsignmentIds, setConsignmentHidden, parseCropsData, type CropPrice } from '@/services/aggregatorService';
-import type { AggregatorChannel, AggregatorFetchRequest, AggregatorItem, AggregatorMutateRequest, WantedOffersData } from '@/types/aggregator';
+import type { AggregatorChannel, AggregatorFetchRequest, AggregatorFetchResponse, AggregatorItem, AggregatorListData, AggregatorMutateRequest, WantedOffersData } from '@/types/aggregator';
 import { AGGREGATOR_CHANNELS, CHANNEL_ENDPOINT_MAP, CHANNEL_OWNER_ENDPOINT, CHANNEL_SITE_URLS, FEATURED_FLOWER_TYPES, PAGE_SIZE_OPTIONS, buildAggregatorPageView, isLocalSearchChannel, formatCountdownHMS, formatItemTimestamp, getItemAuthorName, getItemAuthorUid, getItemStarCode, getItemLikes, getItemOfferCount, getItemDisplayPrice, nextChannelResetMs, loadSavedViewMode, saveViewMode, copyTextToClipboard, openExternalUrl, getMyWantedOfferIds, setMyWantedOfferId, validateIdentityInput, type AggregatorViewMode, type LocalItemOrder } from './aggregator/aggregatorUtils';
 import { AggregatorDialog, Field, inputClass, buttonClass, primaryClass } from './aggregator/AggregatorDialog';
 import { IdentityDialog, IdentityFields, IdentitySwitcher, PublishDialog } from './aggregator/AggregatorForms';
@@ -23,6 +23,7 @@ import { AggregatorShopFilterBar } from './aggregator/AggregatorShopFilterBar';
 import {
   clearShopFilterGroup,
   collectAggregatorShopFacets,
+  CORE_SHOP_CATEGORIES,
   EMPTY_SHOP_FACETS,
   EMPTY_SHOP_FILTERS,
   extractShopItemMetadata,
@@ -157,53 +158,84 @@ export default function AggregatorPage() {
     preserveSearch: shopAggregatedFilter && sendServerSearch,
   });
   const response = feed.response && feed.responseMatchesRequest !== false && feed.response.endpoint === query.endpoint && (!aggregateAllPages || feed.aggregated === true) && responseBelongsToWindow(feed.response, feed.now) ? feed.response : null;
+  const shopScopeKey = `${channel}|${debounced}|${habitat ? '1' : '0'}`;
+  const [shopSnapshot, setShopSnapshot] = useState<{
+    scopeKey: string;
+    response: AggregatorFetchResponse<AggregatorListData> | null;
+    items: AggregatorItem[];
+    aggregated: boolean;
+  }>({ scopeKey: '', response: null, items: [], aggregated: false });
+  const keepShopDisplayDuringScan = channel === 'shop'
+    && !response
+    && !hasShopFilters
+    && !feed.error
+    && !feed.reset
+    && shopSnapshot.scopeKey === shopScopeKey
+    && shopSnapshot.response !== null
+    && responseBelongsToWindow(shopSnapshot.response, feed.now);
+  const displayResponse = response ?? (keepShopDisplayDuringScan ? shopSnapshot.response : null);
+  const effectiveLocalSearchPaginated = keepShopDisplayDuringScan ? shopSnapshot.aggregated : localSearchPaginated;
   const hiddenSet = useMemo(() => new Set(hiddenIds), [hiddenIds]);
   const clientSearch = localSearchActive ? (search.trim() || debounced) : localPinyinSearch ? debounced : '';
   const { baseItems, items, listings, total, totalPages, page: effectivePage } = useMemo(
-    () => buildAggregatorPageView(channel, response, {
+    () => buildAggregatorPageView(channel, displayResponse, {
       search: clientSearch,
       shopFilters: channel === 'shop' ? shopFilters : undefined,
       hiddenConsignmentIds: hiddenSet,
       localOrder,
       page,
       limit,
-      localSearchPaginated,
+      localSearchPaginated: effectiveLocalSearchPaginated,
       now: feed.now,
     }),
-    [channel, response, clientSearch, shopFilters, hiddenSet, localOrder, page, limit, localSearchPaginated, feed.now],
+    [channel, displayResponse, clientSearch, shopFilters, hiddenSet, localOrder, page, limit, effectiveLocalSearchPaginated, feed.now],
   );
-  const shopBaseCacheRef = useRef<{ scopeKey: string; items: AggregatorItem[] }>({ scopeKey: '', items: [] });
-  const shopScopeKey = `${channel}|${debounced}|${habitat ? '1' : '0'}`;
-  if (channel !== 'shop') {
-    shopBaseCacheRef.current = { scopeKey: '', items: [] };
-  } else if (shopBaseCacheRef.current.scopeKey !== shopScopeKey) {
-    shopBaseCacheRef.current = { scopeKey: shopScopeKey, items: baseItems };
-  } else if (response) {
-    shopBaseCacheRef.current = { scopeKey: shopScopeKey, items: baseItems };
-  }
+  useEffect(() => {
+    if (channel !== 'shop') {
+      setShopSnapshot(prev => (prev.scopeKey === '' && prev.response === null && prev.items.length === 0
+        ? prev
+        : { scopeKey: '', response: null, items: [], aggregated: false }));
+      return;
+    }
+    if (response) {
+      setShopSnapshot({ scopeKey: shopScopeKey, response, items: baseItems, aggregated: Boolean(feed.aggregated) });
+    } else {
+      setShopSnapshot(prev => (prev.scopeKey === shopScopeKey
+        ? prev
+        : { scopeKey: shopScopeKey, response: null, items: [], aggregated: false }));
+    }
+  }, [channel, shopScopeKey, response, baseItems, feed.aggregated]);
   const facetSourceItems = channel === 'shop'
-    ? (response ? baseItems : shopBaseCacheRef.current.items)
+    ? (response ? baseItems : shopSnapshot.scopeKey === shopScopeKey ? shopSnapshot.items : [])
+    : [];
+  const pruneSourceItems = channel === 'shop' && response && (!shopAggregatedFilter || feed.aggregated)
+    ? baseItems
     : [];
   const shopFacets = useMemo(
-    () => (channel === 'shop' ? collectAggregatorShopFacets(facetSourceItems, shopFilters) : EMPTY_SHOP_FACETS),
-    [channel, facetSourceItems, shopFilters],
+    () => (channel === 'shop'
+      ? collectAggregatorShopFacets(facetSourceItems, shopFilters, {
+        defaultCategories: !debounced && !habitat && !(response && feed.aggregated) ? CORE_SHOP_CATEGORIES : undefined,
+      })
+      : EMPTY_SHOP_FACETS),
+    [channel, facetSourceItems, shopFilters, debounced, habitat, response, feed.aggregated],
   );
   const shopScannedCount = response?.data.items?.length ?? 0;
   const shopUpstreamTotal = Number(response?.data.pagination?.upstreamTotal ?? response?.data.pagination?.total ?? shopScannedCount);
   const toggleShopFilter = (group: ShopFilterGroupKey, value: string) => {
-    const next = toggleShopFilterValue(shopFilters, group, value, facetSourceItems);
-    setShopFilters(next);
-    setPage(1);
-    if (group === 'categories' && next.categories.length > shopFilters.categories.length) {
+    const normalized = value.trim();
+    if (!normalized) return;
+    if (group === 'categories' && !shopFilters.categories.includes(normalized)) {
       setShopFilterOpen(true);
     }
+    setShopFilters(current => toggleShopFilterValue(current, group, normalized, pruneSourceItems));
+    setPage(1);
   };
   const clearShopGroup = (group: ShopFilterGroupKey) => {
-    setShopFilters(current => clearShopFilterGroup(current, group, facetSourceItems));
+    setShopFilters(current => clearShopFilterGroup(current, group, pruneSourceItems));
     setPage(1);
   };
   const removeShopChip = (group: ShopFilterGroupKey, value: string) => {
-    setShopFilters(current => removeShopFilterChip(current, group, value, facetSourceItems));
+    setShopFilters(current => removeShopFilterChip(current, group, value, pruneSourceItems));
     setPage(1);
   };
   const clearShopFiltersOnly = () => {
@@ -693,7 +725,7 @@ export default function AggregatorPage() {
         </div>
       )}
 
-      {(feed.loading || (aggregateAllPages && !feed.aggregated && !feed.error && !feed.reset)) && !response ? <div className="grid grid-cols-[repeat(auto-fill,minmax(min(285px,100%),1fr))] gap-4 content-start items-stretch" aria-label={t('common.loading')}>{Array.from({ length: 9 }, (_, i) => <div key={i} className="mp-card !rounded-[10px] py-3.5 px-4 h-44 animate-pulse space-y-3"><div className="h-4 w-2/3 rounded bg-bg-panel" /><div className="h-7 rounded bg-bg-panel" /><div className="h-3 w-1/2 rounded bg-bg-panel" /><div className="h-6 w-1/3 rounded bg-bg-panel" /></div>)}</div>
+      {(feed.loading || (aggregateAllPages && !feed.aggregated && !feed.error && !feed.reset)) && !displayResponse ? <div className="grid grid-cols-[repeat(auto-fill,minmax(min(285px,100%),1fr))] gap-4 content-start items-stretch" aria-label={t('common.loading')}>{Array.from({ length: 9 }, (_, i) => <div key={i} className="mp-card !rounded-[10px] py-3.5 px-4 h-44 animate-pulse space-y-3"><div className="h-4 w-2/3 rounded bg-bg-panel" /><div className="h-7 rounded bg-bg-panel" /><div className="h-3 w-1/2 rounded bg-bg-panel" /><div className="h-6 w-1/3 rounded bg-bg-panel" /></div>)}</div>
         : !items.length ? (
           feed.error && !response ? (
             <section className="flex-1 min-h-56 rounded-[8px] border border-dashed border-error/40 bg-bg-elevated flex flex-col items-center justify-center text-center gap-3 p-8">

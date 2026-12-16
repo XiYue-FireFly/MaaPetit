@@ -5,6 +5,7 @@ import type { AggregatorFetchResponse, AggregatorItem, AggregatorListData } from
 import {
   clearShopFilterGroup,
   collectAggregatorShopFacets,
+  CORE_SHOP_CATEGORIES,
   countActiveShopAttributeFilters,
   countActiveShopFilters,
   EMPTY_SHOP_FILTERS,
@@ -276,6 +277,65 @@ describe('Issue #695 aggregator shop multi-condition item filtering', () => {
     expect(state.categories).toEqual([]);
     expect(state.subcategories).toEqual([]);
     expect(state.itemTypes).toEqual([]);
+  });
+
+  it('preserves explicit attribute filters within supported dimensions when narrowing subcategories or itemTypes', () => {
+    // User selected 粉色 under 服饰 -> 饰品, then narrows to 外套 / 帽子 where sample has no matching color:
+    // keep 粉色 so the list honestly shows 0 results instead of silently dropping the color filter.
+    let state: AggregatorShopFilters = {
+      ...EMPTY_SHOP_FILTERS,
+      categories: ['服饰'],
+      subcategories: ['饰品'],
+      colors: ['蓝色'],
+      styles: ['浪漫'],
+    };
+    state = toggleShopFilterValue(state, 'itemTypes', '帽子', FIXTURE_ITEMS);
+    expect(state.itemTypes).toEqual(['帽子']);
+    expect(state.colors).toEqual(['蓝色']);
+    expect(state.styles).toEqual(['浪漫']);
+    expect(filterAggregatorShopItems(FIXTURE_ITEMS, state)).toEqual([]);
+
+    // Switching subcategory from 饰品 to 上装 drops饰品-only itemType (帽子) but preserves color/style picks.
+    state = toggleShopFilterValue(state, 'subcategories', '上装', FIXTURE_ITEMS);
+    state = toggleShopFilterValue(state, 'subcategories', '饰品', FIXTURE_ITEMS);
+    expect(state.subcategories).toEqual(['上装']);
+    expect(state.itemTypes).toEqual([]);
+    expect(state.colors).toEqual(['蓝色']);
+    expect(state.styles).toEqual(['浪漫']);
+
+    // Switching category from 服饰 to 家具 drops styles (unsupported by furniture) while keeping color 粉色.
+    const pinkCloth: AggregatorShopFilters = {
+      ...EMPTY_SHOP_FILTERS,
+      categories: ['服饰'],
+      colors: ['粉色'],
+      styles: ['浪漫'],
+    };
+    const withFurn = toggleShopFilterValue(pinkCloth, 'categories', '家具', FIXTURE_ITEMS);
+    const onlyFurn = toggleShopFilterValue(withFurn, 'categories', '服饰', FIXTURE_ITEMS);
+    expect(onlyFurn.categories).toEqual(['家具']);
+    expect(onlyFurn.styles).toEqual([]);
+    expect(onlyFurn.colors).toEqual(['粉色']);
+
+    // Switching to 种子 (which structurally lacks color/material/style/quality) clears unsupported dimensions.
+    const withSeed = toggleShopFilterValue(onlyFurn, 'categories', '种子', FIXTURE_ITEMS);
+    const onlySeed = toggleShopFilterValue(withSeed, 'categories', '家具', FIXTURE_ITEMS);
+    expect(onlySeed.categories).toEqual(['种子']);
+    expect(onlySeed.colors).toEqual([]);
+  });
+
+  it('keeps core shop category pills available on single-category page-1 snapshots when defaultCategories is provided', () => {
+    const furnitureOnlyPage = FIXTURE_ITEMS.filter(item => item.catalog_category === '家具');
+    const coldFacets = collectAggregatorShopFacets(furnitureOnlyPage, EMPTY_SHOP_FILTERS, {
+      defaultCategories: CORE_SHOP_CATEGORIES,
+    });
+    expect(coldFacets.categories).toEqual(['家具', '服饰', '种子', '杂货']);
+    expect(coldFacets.showSubcategories).toBe(false);
+
+    // Empty item list does not fabricate category pills.
+    const emptyFacets = collectAggregatorShopFacets([], EMPTY_SHOP_FILTERS, {
+      defaultCategories: CORE_SHOP_CATEGORIES,
+    });
+    expect(emptyFacets.categories).toEqual([]);
   });
 
   it('combines keyword/pinyin search with catalog filters and re-paginates accurately via buildAggregatorPageView', () => {

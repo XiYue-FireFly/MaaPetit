@@ -78,6 +78,9 @@ export const SHOP_FILTER_GROUP_ORDER: readonly ShopFilterGroupKey[] = [
   'qualities',
 ] as const;
 
+/** Core shop top-level categories kept visible as stable entry points on unaggregated page-1 views. */
+export const CORE_SHOP_CATEGORIES: readonly string[] = ['家具', '服饰', '种子', '杂货'] as const;
+
 const MULTI_TAG_SPLIT_RE = /[|｜、,，/]+/;
 
 const PREFERRED_ORDER: Record<ShopFilterGroupKey, readonly string[]> = {
@@ -280,9 +283,15 @@ export function filterAggregatorShopItems(
  * Selected values remain visible in their respective groups so users can toggle or
  * multi-select within a group without chips jumping away.
  */
+export interface CollectShopFacetsOptions {
+  /** Fallback top-level categories to include when items exist (e.g. unaggregated page-1 cold start). */
+  defaultCategories?: readonly string[];
+}
+
 export function collectAggregatorShopFacets(
   items: readonly AggregatorItem[],
   filters: AggregatorShopFilters = EMPTY_SHOP_FILTERS,
+  options?: CollectShopFacetsOptions,
 ): AggregatorShopFacets {
   const parsed = items.map(extractShopItemMetadata);
   const selectedCategories = normalizeGroup(filters.categories);
@@ -290,6 +299,12 @@ export function collectAggregatorShopFacets(
   const selectedItemTypes = normalizeGroup(filters.itemTypes);
 
   const categoriesSet = new Set<string>(selectedCategories);
+  if (items.length > 0 && options?.defaultCategories?.length) {
+    for (const cat of options.defaultCategories) {
+      const normalized = singleTagValue(cat);
+      if (normalized) categoriesSet.add(normalized);
+    }
+  }
   for (const meta of parsed) {
     if (meta.category) categoriesSet.add(meta.category);
   }
@@ -357,9 +372,12 @@ export function collectAggregatorShopFacets(
 }
 
 /**
- * Prune downstream selections that cannot exist under the newly chosen higher-level
- * classification (e.g., switching from 服饰 to 家具 drops 服饰-only subcategories and styles),
+ * Prune downstream selections that structurally cannot exist under the newly chosen higher-level
+ * classification (e.g., switching from 服饰 to 家具 drops 服饰-only subcategories, itemTypes, and styles),
  * only when `baseItems` provides items in the new scope to verify against.
+ *
+ * Individual attribute picks (colors, materials, styles, qualities) within dimensions that the target
+ * category supports are preserved so narrowing never silently deletes a user's active filter.
  */
 function pruneDownstreamFilters(
   next: AggregatorShopFilters,
@@ -367,7 +385,7 @@ function pruneDownstreamFilters(
   baseItems: readonly AggregatorItem[],
 ): AggregatorShopFilters {
   if (!baseItems.length) return next;
-  if (changedGroup !== 'categories' && changedGroup !== 'subcategories' && changedGroup !== 'itemTypes') {
+  if (changedGroup !== 'categories' && changedGroup !== 'subcategories') {
     return next;
   }
 
@@ -392,45 +410,34 @@ function pruneDownstreamFilters(
     : categoryScoped;
 
   let itemTypes = [...next.itemTypes];
-  if (changedGroup === 'categories' || changedGroup === 'subcategories') {
-    if (subcategoryScoped.length) {
-      const validTypes = new Set(subcategoryScoped.map((meta) => meta.itemType).filter(Boolean));
-      itemTypes = itemTypes.filter((v) => validTypes.has(v));
-    }
+  if (subcategoryScoped.length) {
+    const validTypes = new Set(subcategoryScoped.map((meta) => meta.itemType).filter(Boolean));
+    itemTypes = itemTypes.filter((v) => validTypes.has(v));
   }
 
-  const typeSet = normalizeGroup(itemTypes);
-  const attrScoped = changedGroup === 'categories'
-    ? categoryScoped
-    : changedGroup === 'subcategories'
-      ? subcategoryScoped
-      : typeSet.size
-        ? subcategoryScoped.filter((meta) => matchesSingle(typeSet, meta.itemType))
-        : subcategoryScoped;
-
-  if (!attrScoped.length) {
+  if (changedGroup !== 'categories') {
     return { ...next, subcategories, itemTypes };
   }
 
-  const validColors = new Set<string>();
-  const validMaterials = new Set<string>();
-  const validStyles = new Set<string>();
-  const validQualities = new Set<string>();
-  for (const meta of attrScoped) {
-    for (const c of meta.colors) validColors.add(c);
-    for (const m of meta.materials) validMaterials.add(m);
-    for (const s of meta.styles) validStyles.add(s);
-    if (meta.quality) validQualities.add(meta.quality);
+  let hasColors = false;
+  let hasMaterials = false;
+  let hasStyles = false;
+  let hasQualities = false;
+  for (const meta of categoryScoped) {
+    if (meta.colors.length > 0) hasColors = true;
+    if (meta.materials.length > 0) hasMaterials = true;
+    if (meta.styles.length > 0) hasStyles = true;
+    if (meta.quality) hasQualities = true;
   }
 
   return {
     ...next,
     subcategories,
     itemTypes,
-    colors: next.colors.filter((v) => validColors.has(v)),
-    materials: next.materials.filter((v) => validMaterials.has(v)),
-    styles: next.styles.filter((v) => validStyles.has(v)),
-    qualities: next.qualities.filter((v) => validQualities.has(v)),
+    colors: hasColors ? next.colors : [],
+    materials: hasMaterials ? next.materials : [],
+    styles: hasStyles ? next.styles : [],
+    qualities: hasQualities ? next.qualities : [],
   };
 }
 
