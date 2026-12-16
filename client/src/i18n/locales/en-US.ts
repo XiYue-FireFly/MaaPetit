@@ -3560,6 +3560,8 @@ export default {
             week: '7-day catches',
             history: 'All-time catches',
           },
+          filteredCatchesTitle: '{{scope}} · {{name}}',
+          filteredShareLine: '{{pct}}% of {{total}} total catches',
           durationTitle: 'Fishing time',
           durationMetaWithCasts: '{{sessions}} runs · {{rate}}% rate ({{casts}} casts)',
           cphTitle: 'Catches / hr',
@@ -3572,6 +3574,7 @@ export default {
         chart: {
           hourlyTitle: 'Hourly efficiency & catches',
           weekTrendTitle: 'Last 7 days trend',
+          historyTrendTitle: 'Historical trend (last 30 active days)',
           hintHourly: 'Hover to inspect hourly rate',
           viewHourly: 'Hourly',
           hourlyMetricLabel: 'Hourly metric',

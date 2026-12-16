@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp, Crown, Filter } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { FishAvatar } from '@/components/fishing/FishAvatar';
 import { RarityStarPill } from '@/components/fishing/FishingCuteDecor';
-import { RadiantBadge } from '@/components/FishingReportPanel';
+import { RadiantBadge } from '@/components/fishing/RadiantBadge';
 import type { FishRankingItem } from '@/utils/fishingDashboard';
 import {
   calcWeightedUnitPrice,

@@ -3596,6 +3596,8 @@ export default {
             week: 'Cá 7 ngày qua',
             history: 'Tổng lịch sử',
           },
+          filteredCatchesTitle: '{{scope}} · {{name}}',
+          filteredShareLine: '{{pct}}% trong tổng {{total}} con',
           durationTitle: 'Thời gian câu',
           durationMetaWithCasts: '{{sessions}} phiên · {{rate}}% ({{casts}} lần quăng)',
           cphTitle: 'Cá mỗi giờ',
@@ -3608,6 +3610,7 @@ export default {
         chart: {
           hourlyTitle: 'Hiệu suất & sản lượng theo giờ',
           weekTrendTitle: 'Xu hướng 7 ngày qua',
+          historyTrendTitle: 'Xu hướng lịch sử (30 ngày hoạt động gần nhất)',
           hintHourly: 'Di chuột để xem từng khung giờ',
           viewHourly: 'Theo giờ',
           hourlyMetricLabel: 'Chỉ số theo giờ',

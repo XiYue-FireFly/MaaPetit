@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import clsx from 'clsx';
 import { Sparkles, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -101,6 +102,11 @@ export function FishingHeaderBackdrop({ className }: { className?: string }) {
  * bobbing red-and-cream float, concentric water ripples, rising bubbles, curious little fish, and stars.
  */
 export function FishingEmptyIllustration({ className }: { className?: string }) {
+  const uid = useId();
+  const pondWaterId = `${uid}-pond-water`;
+  const pondSkyId = `${uid}-pond-sky`;
+  const cuteFishId = `${uid}-cute-fish`;
+
   return (
     <div
       aria-hidden="true"
@@ -108,22 +114,22 @@ export function FishingEmptyIllustration({ className }: { className?: string }) 
     >
       <svg viewBox="0 0 224 144" fill="none" className="h-full w-full overflow-visible">
         <defs>
-          <linearGradient id="mpPondWater" x1="112" y1="68" x2="112" y2="136" gradientUnits="userSpaceOnUse">
+          <linearGradient id={pondWaterId} x1="112" y1="68" x2="112" y2="136" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.24" />
             <stop offset="100%" stopColor="#14b8a6" stopOpacity="0.10" />
           </linearGradient>
-          <linearGradient id="mpPondSkyGlow" x1="112" y1="8" x2="112" y2="90" gradientUnits="userSpaceOnUse">
+          <linearGradient id={pondSkyId} x1="112" y1="8" x2="112" y2="90" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.16" />
             <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
           </linearGradient>
-          <linearGradient id="mpCuteFish" x1="58" y1="96" x2="102" y2="122" gradientUnits="userSpaceOnUse">
+          <linearGradient id={cuteFishId} x1="58" y1="96" x2="102" y2="122" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#fb923c" />
             <stop offset="100%" stopColor="#f472b6" />
           </linearGradient>
         </defs>
 
         {/* Warm ambient halo */}
-        <ellipse cx="112" cy="64" rx="88" ry="52" fill="url(#mpPondSkyGlow)" />
+        <ellipse cx="112" cy="64" rx="88" ry="52" fill={`url(#${pondSkyId})`} />
 
         {/* Cozy pond oval */}
         <ellipse
@@ -131,7 +137,7 @@ export function FishingEmptyIllustration({ className }: { className?: string }) 
           cy="102"
           rx="92"
           ry="31"
-          fill="url(#mpPondWater)"
+          fill={`url(#${pondWaterId})`}
           className="stroke-sky-400/40 dark:stroke-sky-300/30"
           strokeWidth="1.5"
         />
@@ -185,7 +191,7 @@ export function FishingEmptyIllustration({ className }: { className?: string }) 
             fill="#f472b6"
             fillOpacity="0.85"
           />
-          <ellipse cx="82" cy="108" rx="18" ry="11" fill="url(#mpCuteFish)" />
+          <ellipse cx="82" cy="108" rx="18" ry="11" fill={`url(#${cuteFishId})`} />
           {/* Dorsal fin */}
           <path d="M76 98 C80 92, 88 93, 90 98 Z" fill="#fbbf24" fillOpacity="0.85" />
           {/* Eye + blush + smile */}

@@ -3,13 +3,17 @@ import type { Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  aggregateHourlyFromDays,
   buildDailyTrendSeries,
   buildFishingScopeSnapshot,
   buildHourlySeries,
   buildQualityDonutSegments,
   buildRecentDayKeys,
   buildStarEstimateDonutSegments,
+  computeNiceAxisMax,
+  formatAxisTick,
   resolveFishIconName,
+  sumDaysCatches,
 } from '@/utils/fishingDashboard';
 import { DEFAULT_FISHING_PROFIT_SETTINGS } from '@/utils/fishingProfit';
 import { FishingReportPanel, type FishingDayDoc, type FishingStatsResponse } from '@/components/FishingReportPanel';
@@ -321,6 +325,130 @@ describe('fishingDashboard analytics helpers', () => {
     expect(resolveFishIconName('虎河豚')).toBe('虎河鲀');
     expect(resolveFishIconName('赤红')).toBe('赤魟');
     expect(resolveFishIconName('虹鳟')).toBe('虹鳟');
+  });
+
+  it('backfills archived gold and purple totals in history scope without spilling into normalQuality', () => {
+    const daysMap = makeSampleDays();
+    const historySnap = buildFishingScopeSnapshot({
+      scope: 'history',
+      daysMap,
+      totals: {
+        active_days: 20,
+        total_sessions: 30,
+        completed_sessions: 30,
+        total_casts: 300,
+        total_catches: 200,
+        total_gold_catches: 10,
+        total_gold_rarity_catches: 25,
+        total_purple_catches: 60,
+        total_radiant_catches: 8,
+        total_new_catches: 5,
+        total_unidentified_catches: 2,
+        total_eats: 3,
+        total_escaped: 10,
+        total_timeouts: 4,
+        total_duration_secs: 7200,
+        best_catches_per_hour: 90,
+      },
+      todayKey: '2026-12-10',
+      monthKey: '2026-12',
+      knownRarity: {},
+      fishFilter: 'all',
+      profitSettings: DEFAULT_FISHING_PROFIT_SETTINGS,
+    });
+    expect(historySnap.catches).toBe(200);
+    expect(historySnap.goldQuality).toBe(25);
+    expect(historySnap.purpleQuality).toBe(60);
+    expect(historySnap.normalQuality).toBe(115);
+  });
+
+  it('produces non-duplicate undistorted Y-axis bounds and ticks for small integers and decimal rates', () => {
+    for (const [raw, allowDecimal, expectedTicks] of [
+      [0, false, ['0', '2', '4']],
+      [1, false, ['0', '1', '2']],
+      [3, false, ['0', '2', '4']],
+      [5, false, ['0', '3', '6']],
+      [0.4, true, ['0', '0.2', '0.4']],
+      [0.5, true, ['0', '0.3', '0.6']],
+      [82, false, ['0', '50', '100']],
+    ] as const) {
+      const maxVal = computeNiceAxisMax(raw, allowDecimal);
+      const ticks = [0, 0.5, 1].map((lv) => formatAxisTick(maxVal * lv));
+      expect(ticks, `raw=${raw}`).toEqual(expectedTicks);
+      expect(new Set(ticks).size, `unique ticks for raw=${raw}`).toBe(3);
+    }
+  });
+
+  it('uses MM-DD short labels when daily trend crosses month boundaries and day numbers within one month', () => {
+    const daysMap = makeSampleDays();
+    const crossMonthKeys = buildRecentDayKeys('2026-12-02', 7);
+    const crossSeries = buildDailyTrendSeries(daysMap, crossMonthKeys, 'catches', 'all', {});
+    expect(crossSeries[0].spansMultipleMonths).toBe(true);
+    expect(crossSeries[0].shortLabel).toBe('11-26');
+    expect(crossSeries[6].shortLabel).toBe('12-02');
+
+    const singleMonthKeys = buildRecentDayKeys('2026-12-10', 7);
+    const singleSeries = buildDailyTrendSeries(daysMap, singleMonthKeys, 'catches', 'all', {});
+    expect(singleSeries[0].spansMultipleMonths).toBe(false);
+    expect(singleSeries[0].shortLabel).toBe('4');
+    expect(singleSeries[6].shortLabel).toBe('10');
+  });
+
+  it('aligns comparison delta and share on filtered species and compares sessions by reference even with empty ids', () => {
+    const daysMap = makeSampleDays();
+    const filteredToday = buildFishingScopeSnapshot({
+      scope: 'today',
+      daysMap,
+      todayKey: '2026-12-10',
+      monthKey: '2026-12',
+      knownRarity: {},
+      fishFilter: '虹鳟',
+      profitSettings: DEFAULT_FISHING_PROFIT_SETTINGS,
+    });
+    // Today has 8 虹鳟 vs yesterday's 5 虹鳟 -> +3 (+60%), share 8/30 = 26.7%
+    expect(filteredToday.filteredFishTotal).toBe(8);
+    expect(filteredToday.filteredSharePct).toBe(26.7);
+    expect(filteredToday.comparison.hasBaseline).toBe(true);
+    expect(filteredToday.comparison.catchesDiff).toBe(3);
+    expect(filteredToday.comparison.catchesDeltaPct).toBe(60);
+
+    // Sessions with missing/empty id must still participate in baseline comparison via object reference
+    const emptyIdDays: Record<string, FishingDayDoc> = {
+      '2026-12-10': {
+        summary: { sessions: 2, catches: 30, duration_secs: 3600 },
+        sessions: [
+          {
+            id: '', session_id: '', mode: 'coastal', started_at: '2026-12-10T08:00:00+08:00',
+            ended_at: '2026-12-10T08:30:00+08:00', duration_secs: 1800, status: 'completed',
+            casts: 15, catches: 10, gold_catches: 0, new_catches: 0, eats: 0, escaped: 0, timeouts: 0,
+          },
+          {
+            id: '', session_id: '', mode: 'coastal', started_at: '2026-12-10T10:00:00+08:00',
+            ended_at: '2026-12-10T10:30:00+08:00', duration_secs: 1800, status: 'completed',
+            casts: 25, catches: 20, gold_catches: 0, new_catches: 0, eats: 0, escaped: 0, timeouts: 0,
+          },
+        ],
+      },
+    };
+    const sessSnap = buildFishingScopeSnapshot({
+      scope: 'session',
+      daysMap: emptyIdDays,
+      todayKey: '2026-12-10',
+      monthKey: '2026-12',
+      knownRarity: {},
+      fishFilter: 'all',
+      profitSettings: DEFAULT_FISHING_PROFIT_SETTINGS,
+    });
+    expect(sessSnap.catches).toBe(20);
+    expect(sessSnap.comparison.hasBaseline).toBe(true);
+    expect(sessSnap.comparison.baselineCatches).toBe(10);
+    expect(sessSnap.comparison.catchesDeltaPct).toBe(100);
+
+    // Lightweight helpers match full snapshot
+    expect(sumDaysCatches(daysMap, ['2026-12-09', '2026-12-10'])).toBe(50);
+    const hourlyMap = aggregateHourlyFromDays(daysMap);
+    expect(hourlyMap['14']?.catches).toBe(18);
+    expect(hourlyMap['09']?.catches).toBe(16);
   });
 });
 

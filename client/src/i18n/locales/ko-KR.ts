@@ -3508,6 +3508,8 @@ export default {
             week: '최근 7일 어획',
             history: '누적 어획',
           },
+          filteredCatchesTitle: '{{scope}} · {{name}}',
+          filteredShareLine: '전체 어획의 {{pct}}% (총 {{total}}마리)',
           durationTitle: '낚시 시간',
           durationMetaWithCasts: '{{sessions}}회 · 성공률 {{rate}}% ({{casts}}회 투척)',
           cphTitle: '시간당 어획',
@@ -3520,6 +3522,7 @@ export default {
         chart: {
           hourlyTitle: '시간대별 낚시 효율 및 어획',
           weekTrendTitle: '최근 7일 어획 추이',
+          historyTrendTitle: '전체 어획 추이 (최근 30 활성일)',
           hintHourly: '마우스를 올려 시간대별 효율 확인',
           viewHourly: '시간대',
           hourlyMetricLabel: '시간대 차트 지표',

@@ -34,7 +34,7 @@ import { calculateCatchRatePct } from '@/utils/fishingStats';
 import { matchesPinyinText } from '@/utils/pinyinSearch';
 import { matchesHandbookQuery } from '@/utils/handbook';
 import { findFishCreatureId, localizedCreatureName } from '@/utils/handbookCreatures';
-import { buildFishingScopeSnapshot, buildHourlySeries } from '@/utils/fishingDashboard';
+import { aggregateHourlyFromDays, buildHourlySeries } from '@/utils/fishingDashboard';
 import { FishAvatar } from './fishing/FishAvatar';
 import { FishingEmptyIllustration, RarityStarPill } from './fishing/FishingCuteDecor';
 import { FishingQualityDonutCard } from './fishing/FishingQualityDonutCard';
@@ -399,19 +399,10 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
     totalCatches - raritySummary.goldCount - raritySummary.purpleCount,
   );
 
-  const overviewHourlyPoints = useMemo(() => {
-    const snapshot = buildFishingScopeSnapshot({
-      scope: 'history',
-      daysMap: data?.stats?.days ?? {},
-      totals,
-      todayKey,
-      monthKey,
-      knownRarity: {},
-      fishFilter: 'all',
-      profitSettings,
-    });
-    return buildHourlySeries(snapshot.hourly);
-  }, [data?.stats?.days, monthKey, profitSettings, todayKey, totals]);
+  const overviewHourlyPoints = useMemo(
+    () => buildHourlySeries(aggregateHourlyFromDays(data?.stats?.days)),
+    [data?.stats?.days],
+  );
 
   const overviewMaxSpeciesCount = useMemo(
     () => speciesRows.reduce((mx, row) => Math.max(mx, row.count), 1),

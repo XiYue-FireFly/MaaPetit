@@ -55,24 +55,56 @@ import {
   saveFishingProfitSettings,
   type FishingProfitSettings,
 } from '@/utils/fishingProfit';
-import { calculateCatchRatePct } from '@/utils/fishingStats';
+import {
+  calcCatchesPerHour,
+  formatDuration,
+  type FishingDayDoc,
+  type FishingDaySummary,
+  type FishingHourlyBucket,
+  type FishingLastCatch,
+  type FishingMode,
+  type FishingModeBucket,
+  type FishingSessionEntry,
+  type FishingStatsAccount,
+  type FishingStatsResponse,
+  type FishingTotals,
+} from '@/utils/fishingStats';
 import { findFishCreatureId } from '@/utils/handbookCreatures';
 import {
   buildDailyTrendSeries,
   buildFishingScopeSnapshot,
   buildHourlySeries,
+  buildRecentDayKeys,
   SCOPE_ORDER,
+  sumDaysCatches,
   type FishingChartMetric,
   type FishingTimeScope,
 } from '@/utils/fishingDashboard';
 import { FishAvatar } from './fishing/FishAvatar';
-import { FishingEmptyIllustration, FishingHeaderBackdrop } from './fishing/FishingCuteDecor';
+import { FishingEmptyIllustration, FishingHeaderBackdrop, RarityStarPill } from './fishing/FishingCuteDecor';
+import { RadiantBadge } from './fishing/RadiantBadge';
 import { FishingQualityDonutCard } from './fishing/FishingQualityDonutCard';
 import { FishingSpeciesRankingCard } from './fishing/FishingSpeciesRankingCard';
 import { FishingTrendChart } from './fishing/FishingTrendChartCard';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FishingProfitCard } from './FishingProfitCard';
 import { Segmented } from './ui/FeaturePage';
+
+export {
+  calcCatchesPerHour,
+  formatDuration,
+  RadiantBadge,
+  type FishingDayDoc,
+  type FishingDaySummary,
+  type FishingHourlyBucket,
+  type FishingLastCatch,
+  type FishingMode,
+  type FishingModeBucket,
+  type FishingSessionEntry,
+  type FishingStatsAccount,
+  type FishingStatsResponse,
+  type FishingTotals,
+};
 
 /** 鱼种标签单击后等待双击的窗口（毫秒），用于区分「单击看详情」与「双击筛选」。
  * Web 无法读取系统双击间隔，这是同一控件兼顾单击/双击的固定折中窗口。 */
@@ -82,146 +114,6 @@ const CreatureWorkbenchModal = lazy(async () => {
   const module = await import('./CreatureWorkbenchModal');
   return { default: module.CreatureWorkbenchModal };
 });
-
-export type FishingMode = 'spot' | 'coastal' | 'bazaar_bridge' | 'inland_lake' | 'assist';
-
-export interface FishingModeBucket {
-  sessions: number;
-  completed: number;
-  casts: number;
-  catches: number;
-  gold_catches: number;
-  purple_catches?: number;
-  gold_rarity_catches?: number;
-  radiant_catches?: number;
-  new_catches: number;
-  unidentified_catches: number;
-  eats: number;
-  escaped: number;
-  timeouts: number;
-  duration_secs: number;
-  last_run_at?: string | null;
-}
-
-export interface FishingHourlyBucket {
-  catches: number;
-  active_secs: number;
-}
-
-export interface FishingLastCatch {
-  time: string;
-  name: string;
-  rarity?: string | null;
-  radiant?: boolean;
-  cast_no?: number;
-}
-
-export interface FishingSessionEntry {
-  id: string;
-  session_id: string;
-  mode: FishingMode | string;
-  started_at: string;
-  updated_at?: string | null;
-  ended_at?: string | null;
-  duration_secs: number;
-  status: 'running' | 'completed' | 'stopped' | 'interrupted' | string;
-  stop_reason?: string;
-  casts: number;
-  catches: number;
-  gold_catches: number;
-  purple_catches?: number;
-  gold_rarity_catches?: number;
-  radiant_catches?: number;
-  new_catches: number;
-  unidentified_catches?: number;
-  eats: number;
-  escaped: number;
-  timeouts: number;
-  red_pauses?: number;
-  record_harvest?: boolean;
-  fish?: Record<string, number>;
-  fish_rarity?: Record<string, string>;
-  radiant_fish?: Record<string, number>;
-  hourly?: Record<string, FishingHourlyBucket>;
-  last_catch?: FishingLastCatch | null;
-  meta?: Record<string, unknown>;
-}
-
-export interface FishingDaySummary {
-  sessions?: number;
-  completed_sessions?: number;
-  casts?: number;
-  catches?: number;
-  gold_catches?: number;
-  purple_catches?: number;
-  gold_rarity_catches?: number;
-  radiant_catches?: number;
-  new_catches?: number;
-  unidentified_catches?: number;
-  eats?: number;
-  escaped?: number;
-  timeouts?: number;
-  duration_secs?: number;
-  by_mode?: Record<string, FishingModeBucket>;
-}
-
-export interface FishingDayDoc {
-  summary?: FishingDaySummary;
-  fish?: Record<string, number>;
-  fish_rarity?: Record<string, string>;
-  radiant_fish?: Record<string, number>;
-  hourly?: Record<string, FishingHourlyBucket>;
-  last_catch?: FishingLastCatch | null;
-  sessions?: FishingSessionEntry[];
-}
-
-export interface FishingTotals {
-  first_recorded_at?: string | null;
-  active_days: number;
-  total_sessions: number;
-  completed_sessions: number;
-  total_casts: number;
-  total_catches: number;
-  total_gold_catches: number;
-  total_purple_catches?: number;
-  total_gold_rarity_catches?: number;
-  total_radiant_catches?: number;
-  total_new_catches: number;
-  total_unidentified_catches: number;
-  total_eats: number;
-  total_escaped: number;
-  total_timeouts: number;
-  total_duration_secs: number;
-  best_catches_per_hour: number;
-  fish?: Record<
-    string,
-    {
-      count: number;
-      last_caught_at?: string | null;
-      rarity?: string | null;
-      radiant_count?: number;
-    }
-  >;
-  by_mode?: Record<string, FishingModeBucket>;
-}
-
-export function RadiantBadge({ count }: { count?: number }) {
-  if (count !== undefined && count <= 0) return null;
-  return (
-    <span
-      title={
-        count && count > 1
-          ? i18n.t('stats.fishing.radiant.titleCount', { n: count })
-          : i18n.t('stats.fishing.radiant.title')
-      }
-      className="mp-pill mp-pill-radiant shrink-0"
-    >
-      {count && count > 1
-        ? i18n.t('stats.fishing.radiant.badgeCount', { n: count })
-        : i18n.t('stats.fishing.radiant.badge')}
-    </span>
-  );
-}
 
 export function FishRarityBadge({
   rarity,
@@ -243,27 +135,6 @@ export function FishRarityBadge({
       {verbose ? meta.label : meta.short}
     </span>
   );
-}
-
-export interface FishingStatsAccount {
-  key: string;
-  uid?: string | null;
-  label: string;
-  days_count: number;
-  updated_at?: string | null;
-}
-
-export interface FishingStatsResponse {
-  selected_key: string;
-  accounts: FishingStatsAccount[];
-  stats: {
-    schema_version: number;
-    scope: string;
-    account_key: string;
-    updated_at?: string | null;
-    totals?: FishingTotals;
-    days: Record<string, FishingDayDoc>;
-  };
 }
 
 export const MODE_META: Record<
@@ -341,17 +212,6 @@ function isChineseUi(): boolean {
   return uiLanguage().toLowerCase().startsWith('zh');
 }
 
-export function formatDuration(seconds: number): string {
-  const safe = Math.max(0, Math.round(seconds));
-  if (safe < 60) return i18n.t('stats.fishing.duration.seconds', { n: safe });
-  const totalMinutes = Math.max(1, Math.round(safe / 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours === 0) return i18n.t('stats.fishing.duration.minutes', { n: minutes });
-  if (minutes === 0) return i18n.t('stats.fishing.duration.hours', { n: hours });
-  return i18n.t('stats.fishing.duration.hoursMinutes', { h: hours, m: minutes });
-}
-
 export function formatTimeOnly(iso?: string | null): string {
   if (!iso) return '--:--:--';
   const date = new Date(iso);
@@ -364,11 +224,6 @@ export function formatDateTime(iso?: string | null): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleString(uiLanguage(), { hour12: false });
-}
-
-export function calcCatchesPerHour(catches: number, durationSecs: number): number {
-  if (catches <= 0 || durationSecs < 30) return 0;
-  return Number((catches / (durationSecs / 3600)).toFixed(1));
 }
 
 type ChartMetric = FishingChartMetric;
@@ -604,71 +459,6 @@ export function FishingReportPanel({
     }
   }, [availableSpecies, fishFilter, loading]);
 
-  const monthTotals = useMemo(() => {
-    let casts = 0;
-    let catches = 0;
-    let gold = 0;
-    let goldQuality = 0;
-    let purpleQuality = 0;
-    let radiant = 0;
-    let newCatches = 0;
-    let eats = 0;
-    let escaped = 0;
-    let timeouts = 0;
-    let durationSecs = 0;
-    let activeDays = 0;
-    let filteredFishTotal = 0;
-    const monthFish = new Map<string, number>();
-
-    for (const day of monthDays) {
-      const doc = daysMap[day];
-      if (!doc) continue;
-      const s = doc.summary ?? {};
-      const rc = dayRarityCounts(doc, knownFishRarity);
-      if ((s.sessions ?? doc.sessions?.length ?? 0) > 0) activeDays += 1;
-      casts += s.casts ?? 0;
-      catches += s.catches ?? 0;
-      gold += s.gold_catches ?? 0;
-      goldQuality += rc.gold;
-      purpleQuality += rc.purple;
-      radiant += s.radiant_catches ?? 0;
-      newCatches += s.new_catches ?? 0;
-      eats += s.eats ?? 0;
-      escaped += s.escaped ?? 0;
-      timeouts += s.timeouts ?? 0;
-      durationSecs += s.duration_secs ?? 0;
-      if (fishFilter !== 'all') {
-        filteredFishTotal += doc.fish?.[fishFilter] ?? 0;
-      }
-      for (const [fname, qty] of Object.entries(doc.fish ?? {})) {
-        if (qty > 0) monthFish.set(fname, (monthFish.get(fname) ?? 0) + qty);
-      }
-    }
-    const topSpecies = [...monthFish.entries()].sort(
-      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'),
-    )[0];
-
-    return {
-      casts,
-      catches,
-      gold,
-      goldQuality,
-      purpleQuality,
-      radiant,
-      newCatches,
-      eats,
-      escaped,
-      timeouts,
-      durationSecs,
-      activeDays,
-      filteredFishTotal,
-      topSpecies,
-      catchRate: calculateCatchRatePct(catches, casts),
-      goldRate: catches > 0 ? Math.round((gold / catches) * 100) : 0,
-      cph: calcCatchesPerHour(catches, durationSecs),
-    };
-  }, [daysMap, fishFilter, knownFishRarity, monthDays]);
-
   const selectedDoc = daysMap[selectedDay];
   const hasSpotHistory = selectedDoc?.sessions?.some((session) => session.mode === 'spot') ?? false;
   useEffect(() => {
@@ -828,34 +618,25 @@ export function FishingReportPanel({
 
   const scopeBadgeCounts = useMemo(() => {
     const todayCatches = daysMap[todayKey]?.summary?.catches ?? 0;
-    const weekCatches = buildFishingScopeSnapshot({
-      scope: 'week',
-      daysMap,
-      todayKey,
-      monthKey,
-      knownRarity: knownFishRarity,
-      fishFilter: 'all',
-      profitSettings,
-    }).catches;
+    const weekCatches = sumDaysCatches(daysMap, buildRecentDayKeys(todayKey, 7));
+    const monthCatches = sumDaysCatches(daysMap, monthDays);
     const sessionCatches = scopeSnapshot.latestSession?.catches ?? 0;
     const historyCatches = Math.max(
       data?.stats?.totals?.total_catches ?? 0,
-      Object.values(daysMap).reduce((sum, doc) => sum + (doc.summary?.catches ?? 0), 0),
+      sumDaysCatches(daysMap, availableDayKeys),
     );
     return {
       session: sessionCatches,
       today: todayCatches,
       week: weekCatches,
-      month: monthTotals.catches,
+      month: monthCatches,
       history: historyCatches,
     };
   }, [
+    availableDayKeys,
     data?.stats?.totals?.total_catches,
     daysMap,
-    knownFishRarity,
-    monthKey,
-    monthTotals.catches,
-    profitSettings,
+    monthDays,
     scopeSnapshot.latestSession?.catches,
     todayKey,
   ]);
@@ -887,9 +668,15 @@ export function FishingReportPanel({
     scopeSnapshot.profit.soupCoinsPerHour,
   );
   const scopeCatchesTitle =
-    timeScope === 'month'
-      ? T('cards.monthCatches')
-      : TDash(`kpi.catchesTitle.${timeScope}`);
+    fishFilter !== 'all'
+      ? timeScope === 'month'
+        ? T('cards.filteredSpecies', { name: fishName(fishFilter) })
+        : TDash('kpi.filteredCatchesTitle', { scope: TDash(`scope.${timeScope}`), name: fishName(fishFilter) })
+      : timeScope === 'month'
+        ? T('cards.monthCatches')
+        : TDash(`kpi.catchesTitle.${timeScope}`);
+  const filteredSpeciesRarity =
+    fishFilter !== 'all' ? getFishRarity(fishFilter, knownFishRarity[fishFilter]) : null;
   const scopeComparisonLabel =
     timeScope === 'session'
       ? TDash('compare.vsSessionAvg')
@@ -1168,43 +955,62 @@ export function FishingReportPanel({
 
       {/* 顶部 4 张独立核心指标卡：渔获总数 / 钓鱼时长 / 每小时渔获 / 预计收益 */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 shrink-0">
-        {/* 1. 渔获总数 */}
+        {/* 1. 渔获总数（按单鱼种筛选时同步切换为该鱼种数量与占比口径） */}
         <div className="mp-card mp-fish-card mp-fish-kpi p-3.5 sm:p-4 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-text-secondary truncate">{scopeCatchesTitle}</span>
-            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300">
-              <Fish className="h-3.5 w-3.5" aria-hidden="true" />
-            </span>
+            {fishFilter !== 'all' && filteredSpeciesRarity ? (
+              <FishAvatar name={fishFilter} rarity={filteredSpeciesRarity} size={28} rounded />
+            ) : (
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300">
+                <Fish className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            )}
           </div>
           <div className="text-2xl font-bold leading-7 tabular-nums text-text-primary flex items-baseline gap-1.5">
             <span>{num(fishFilter === 'all' ? scopeSnapshot.catches : scopeSnapshot.filteredFishTotal)}</span>
             <span className="text-[13px] font-medium text-text-secondary">{T('units.fish')}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-text-muted tabular-nums">
-            <span className="font-semibold text-[#b45309] dark:text-amber-300">
-              {T('cards.gold', { n: num(scopeSnapshot.goldQuality) })}
-            </span>
-            <span>·</span>
-            <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
-              {T('cards.purple', { n: num(scopeSnapshot.purpleQuality) })}
-            </span>
-            <span>·</span>
-            <span className="font-semibold text-[#c026d3] dark:text-fuchsia-300">
-              {T('cards.radiant', { n: num(scopeSnapshot.radiant) })}
-            </span>
-            {scopeSnapshot.goldEdge > 0 && (
-              <>
-                <span>·</span>
-                <span>{T('cards.goldEdge', { n: scopeSnapshot.goldEdge })}</span>
-              </>
-            )}
-            {scopeSnapshot.newCatches > 0 && (
-              <>
-                <span>·</span>
-                <span>{T('cards.newHandbook', { n: scopeSnapshot.newCatches })}</span>
-              </>
-            )}
-          </div>
+          {fishFilter !== 'all' && filteredSpeciesRarity ? (
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-text-muted tabular-nums">
+              <RarityStarPill rarity={filteredSpeciesRarity} compact />
+              {scopeSnapshot.filteredRadiantTotal > 0 && (
+                <RadiantBadge count={scopeSnapshot.filteredRadiantTotal} />
+              )}
+              <span>
+                {TDash('kpi.filteredShareLine', {
+                  pct: scopeSnapshot.filteredSharePct,
+                  total: num(scopeSnapshot.catches),
+                })}
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-text-muted tabular-nums">
+              <span className="font-semibold text-[#b45309] dark:text-amber-300">
+                {T('cards.gold', { n: num(scopeSnapshot.goldQuality) })}
+              </span>
+              <span>·</span>
+              <span className="font-semibold text-[#7c3aed] dark:text-purple-300">
+                {T('cards.purple', { n: num(scopeSnapshot.purpleQuality) })}
+              </span>
+              <span>·</span>
+              <span className="font-semibold text-[#c026d3] dark:text-fuchsia-300">
+                {T('cards.radiant', { n: num(scopeSnapshot.radiant) })}
+              </span>
+              {scopeSnapshot.goldEdge > 0 && (
+                <>
+                  <span>·</span>
+                  <span>{T('cards.goldEdge', { n: scopeSnapshot.goldEdge })}</span>
+                </>
+              )}
+              {scopeSnapshot.newCatches > 0 && (
+                <>
+                  <span>·</span>
+                  <span>{T('cards.newHandbook', { n: scopeSnapshot.newCatches })}</span>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         {/* 2. 钓鱼时长 */}
@@ -1324,9 +1130,11 @@ export function FishingReportPanel({
                   <h2 className="mp-card-title truncate">
                     {leftView === 'hourly'
                       ? TDash('chart.hourlyTitle')
-                      : timeScope === 'week' && leftView === 'trend'
+                      : leftView === 'trend' && timeScope === 'week'
                         ? TDash('chart.weekTrendTitle')
-                        : T('calendar.title', { month: formatMonthLabel(monthKey) })}
+                        : leftView === 'trend' && timeScope === 'history'
+                          ? TDash('chart.historyTrendTitle')
+                          : T('calendar.title', { month: formatMonthLabel(monthKey) })}
                   </h2>
                   <span className="hidden sm:inline text-xs text-text-muted shrink-0">
                     {leftView === 'calendar'

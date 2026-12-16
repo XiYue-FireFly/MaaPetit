@@ -3520,6 +3520,8 @@ export default {
             week: '過去7日の釣果',
             history: '累計釣果',
           },
+          filteredCatchesTitle: '{{scope}}「{{name}}」',
+          filteredShareLine: '総釣果の {{pct}}%（全 {{total}} 匹）',
           durationTitle: '釣り時間',
           durationMetaWithCasts: '{{sessions}} 回 · 成功率 {{rate}}%（{{casts}} 投）',
           cphTitle: '1時間あたり釣果',
@@ -3532,6 +3534,7 @@ export default {
         chart: {
           hourlyTitle: '時間帯別の効率と釣果',
           weekTrendTitle: '過去7日間の釣果推移',
+          historyTrendTitle: '累計釣果推移（直近30稼働日）',
           hintHourly: 'ホバーで時間帯別の詳細を表示',
           viewHourly: '時間帯',
           hourlyMetricLabel: '時間帯グラフ指標',

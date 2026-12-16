@@ -2108,7 +2108,6 @@ html.dark .mp-fish-banner {
   box-shadow:
     0 2px 6px rgb(15 23 42 / 0.06),
     0 8px 22px rgb(14 116 144 / 0.075);
-  transform: translateY(-1px);
 }
 html.dark .mp-fish-kpi:hover {
   box-shadow:
@@ -2127,8 +2126,11 @@ html.dark .mp-fish-empty {
     radial-gradient(70% 60% at 50% 24%, rgb(56 189 248 / 0.08), transparent 72%),
     var(--color-bg-elevated);
 }
-.mp-fish-chip:hover {
-  transform: translateY(-1px);
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  html:not([data-mp-motion='off']) .mp-fish-kpi:hover,
+  html:not([data-mp-motion='off']) .mp-fish-chip:hover {
+    transform: translateY(-1px);
+  }
 }
 
 @keyframes mpFishBubbleFloat {

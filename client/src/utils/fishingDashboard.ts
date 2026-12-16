@@ -1,11 +1,12 @@
 import {
   calcCatchesPerHour,
+  calculateCatchRatePct,
   type FishingDayDoc,
   type FishingHourlyBucket,
   type FishingMode,
   type FishingSessionEntry,
   type FishingStatsResponse,
-} from '@/components/FishingReportPanel';
+} from '@/utils/fishingStats';
 import {
   countFishMapByRarity,
   getFishRarity,
@@ -20,7 +21,6 @@ import {
   type FishingProfitSettings,
   type StarWeights,
 } from '@/utils/fishingProfit';
-import { calculateCatchRatePct } from '@/utils/fishingStats';
 import { creatureById, findFishCreatureId } from '@/utils/handbookCreatures';
 
 export type FishingTimeScope = 'session' | 'today' | 'week' | 'month' | 'history';
@@ -74,6 +74,8 @@ export interface FishingScopeSnapshot {
   escaped: number;
   timeouts: number;
   filteredFishTotal: number;
+  filteredRadiantTotal: number;
+  filteredSharePct: number;
   fish: Record<string, number>;
   radiantFish: Record<string, number>;
   hourly: Record<string, FishingHourlyBucket>;
@@ -99,6 +101,7 @@ export interface TrendChartPoint {
   key: string;
   label: string;
   shortLabel: string;
+  spansMultipleMonths: boolean;
   value: number;
   catches: number;
   rare: number;
@@ -124,6 +127,45 @@ export function resolveFishIconName(rawName: string): string {
     if (zhName) return zhName;
   }
   return normalizeFishLookupName(rawName) || rawName.trim();
+}
+
+/**
+ * Compute an upper Y-axis bound whose midpoint (`max / 2`) renders cleanly with
+ * zero duplicate or rounded-away ticks for both small integers and decimal rates.
+ */
+export function computeNiceAxisMax(rawMax: number, allowDecimal = false): number {
+  if (!Number.isFinite(rawMax) || rawMax <= 0) return 4;
+
+  if (allowDecimal && rawMax < 2) {
+    for (const candidate of [0.2, 0.4, 0.6, 0.8, 1, 1.2, 1.6, 2]) {
+      if (rawMax <= candidate) return candidate;
+    }
+    return 2;
+  }
+
+  // Integer or >= 2: align to an even nice ceiling so `0`, `max / 2`, `max` are exact distinct integers.
+  if (rawMax <= 2) return 2;
+  if (rawMax <= 4) return 4;
+  if (rawMax <= 6) return 6;
+  if (rawMax <= 8) return 8;
+  if (rawMax <= 10) return 10;
+
+  const magnitude = 10 ** Math.floor(Math.log10(rawMax));
+  const scaled = rawMax / magnitude;
+  const multipliers = [1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10];
+  for (const mult of multipliers) {
+    if (scaled <= mult) {
+      const candidate = Math.round(mult * magnitude);
+      return candidate % 2 === 0 ? candidate : candidate + 1;
+    }
+  }
+  return Math.ceil(rawMax / 2) * 2;
+}
+
+export function formatAxisTick(value: number): string {
+  if (Math.abs(value) < 1e-9) return '0';
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
 /** Parse YYYY-MM-DD into a UTC Date, returning null if invalid. */
@@ -177,6 +219,18 @@ export function shiftMonthKey(monthKey: string, delta: number): string {
   const [y, m] = monthKey.split('-').map(Number);
   const d = new Date(Date.UTC(y, (m || 1) - 1 + delta, 1));
   return d.toISOString().slice(0, 7);
+}
+
+/** Lightweight sum of catches across a list of day keys (avoids full profit/ranking computation for badges). */
+export function sumDaysCatches(
+  daysMap: Record<string, FishingDayDoc>,
+  dayKeys: readonly string[],
+): number {
+  let total = 0;
+  for (const key of dayKeys) {
+    total += daysMap[key]?.summary?.catches ?? 0;
+  }
+  return total;
 }
 
 function extractHourFromIso(iso?: string | null): string | null {
@@ -246,6 +300,18 @@ function addDayHourly(
   }
 }
 
+/** Lightweight hourly aggregation across all days in a ledger (without computing profit/ranking). */
+export function aggregateHourlyFromDays(
+  daysMap: Record<string, FishingDayDoc> | undefined,
+): Record<string, FishingHourlyBucket> {
+  const hourly: Record<string, FishingHourlyBucket> = {};
+  if (!daysMap) return hourly;
+  for (const doc of Object.values(daysMap)) {
+    addDayHourly(hourly, doc);
+  }
+  return hourly;
+}
+
 /** Find the latest fishing session across all days (preferring a running session if active). */
 export function findLatestSession(
   daysMap: Record<string, FishingDayDoc>,
@@ -290,6 +356,7 @@ interface RawAggregate {
   escaped: number;
   timeouts: number;
   filteredFishTotal: number;
+  filteredRadiantTotal: number;
   fish: Record<string, number>;
   radiantFish: Record<string, number>;
   hourly: Record<string, FishingHourlyBucket>;
@@ -312,6 +379,7 @@ function emptyAggregate(): RawAggregate {
     escaped: 0,
     timeouts: 0,
     filteredFishTotal: 0,
+    filteredRadiantTotal: 0,
     fish: {},
     radiantFish: {},
     hourly: {},
@@ -361,6 +429,7 @@ function aggregateDaysList(
     agg.durationSecs += s.duration_secs ?? 0;
     if (fishFilter !== 'all') {
       agg.filteredFishTotal += doc.fish?.[fishFilter] ?? 0;
+      agg.filteredRadiantTotal += doc.radiant_fish?.[fishFilter] ?? 0;
     }
     for (const [name, qty] of Object.entries(doc.fish ?? {})) {
       if (qty > 0) agg.fish[name] = (agg.fish[name] ?? 0) + qty;
@@ -398,6 +467,7 @@ function aggregateSingleSession(
   agg.durationSecs = session.duration_secs ?? 0;
   if (fishFilter !== 'all') {
     agg.filteredFishTotal = session.fish?.[fishFilter] ?? 0;
+    agg.filteredRadiantTotal = session.radiant_fish?.[fishFilter] ?? 0;
   }
   for (const [name, qty] of Object.entries(session.fish ?? {})) {
     if (qty > 0) agg.fish[name] = qty;
@@ -486,6 +556,7 @@ export function buildFishingScopeSnapshot(params: {
   const { scope, daysMap, totals, todayKey, monthKey, knownRarity, fishFilter, profitSettings } = params;
   const allDayKeys = Object.keys(daysMap).sort();
   const latest = findLatestSession(daysMap);
+  const isFiltered = fishFilter !== 'all';
 
   let dayKeys: string[] = [];
   let agg: RawAggregate;
@@ -494,21 +565,27 @@ export function buildFishingScopeSnapshot(params: {
   if (scope === 'session') {
     dayKeys = latest ? [latest.day] : [];
     agg = aggregateSingleSession(latest?.session ?? null, knownRarity, fishFilter);
-    // Compare latest session against average across other sessions
+    // Compare latest session against average across other sessions (use object reference to avoid empty-id collisions).
     const allSessions: FishingSessionEntry[] = [];
     for (const doc of Object.values(daysMap)) {
       for (const s of doc.sessions ?? []) {
-        if (!latest || s.id !== latest.session.id) allSessions.push(s);
+        if (!latest || s !== latest.session) allSessions.push(s);
       }
     }
     if (allSessions.length > 0 && latest) {
-      const avgCatches = allSessions.reduce((sum, s) => sum + (s.catches ?? 0), 0) / allSessions.length;
+      const currentCount = isFiltered ? agg.filteredFishTotal : agg.catches;
+      const baseCountSum = allSessions.reduce(
+        (sum, s) => sum + (isFiltered ? (s.fish?.[fishFilter] ?? 0) : (s.catches ?? 0)),
+        0,
+      );
+      const avgCount = baseCountSum / allSessions.length;
       const totalBaseCatches = allSessions.reduce((sum, s) => sum + (s.catches ?? 0), 0);
       const totalBaseDur = allSessions.reduce((sum, s) => sum + (s.duration_secs ?? 0), 0);
       const avgDur = totalBaseDur / allSessions.length;
       const baseCph = calcCatchesPerHour(totalBaseCatches, totalBaseDur);
       const curCph = calcCatchesPerHour(agg.catches, agg.durationSecs);
-      comparison = buildDelta(agg.catches, curCph, agg.durationSecs, avgCatches, baseCph, avgDur, true);
+      const hasBase = !isFiltered || baseCountSum > 0;
+      comparison = buildDelta(currentCount, curCph, agg.durationSecs, avgCount, baseCph, avgDur, hasBase);
     } else {
       comparison = buildDelta(0, 0, 0, 0, 0, 0, false);
     }
@@ -517,12 +594,14 @@ export function buildFishingScopeSnapshot(params: {
     agg = aggregateDaysList(daysMap, dayKeys, knownRarity, fishFilter);
     const yesterdayKey = shiftDayKey(todayKey, -1);
     const prevAgg = aggregateDaysList(daysMap, [yesterdayKey], knownRarity, fishFilter);
-    const hasBase = prevAgg.catches > 0 || prevAgg.sessions > 0;
+    const curCount = isFiltered ? agg.filteredFishTotal : agg.catches;
+    const prevCount = isFiltered ? prevAgg.filteredFishTotal : prevAgg.catches;
+    const hasBase = isFiltered ? prevCount > 0 : prevAgg.catches > 0 || prevAgg.sessions > 0;
     comparison = buildDelta(
-      agg.catches,
+      curCount,
       calcCatchesPerHour(agg.catches, agg.durationSecs),
       agg.durationSecs,
-      prevAgg.catches,
+      prevCount,
       calcCatchesPerHour(prevAgg.catches, prevAgg.durationSecs),
       prevAgg.durationSecs,
       hasBase,
@@ -533,12 +612,14 @@ export function buildFishingScopeSnapshot(params: {
     const prevEnd = shiftDayKey(todayKey, -7);
     const prevKeys = buildRecentDayKeys(prevEnd, 7);
     const prevAgg = aggregateDaysList(daysMap, prevKeys, knownRarity, fishFilter);
-    const hasBase = prevAgg.catches > 0 || prevAgg.sessions > 0;
+    const curCount = isFiltered ? agg.filteredFishTotal : agg.catches;
+    const prevCount = isFiltered ? prevAgg.filteredFishTotal : prevAgg.catches;
+    const hasBase = isFiltered ? prevCount > 0 : prevAgg.catches > 0 || prevAgg.sessions > 0;
     comparison = buildDelta(
-      agg.catches,
+      curCount,
       calcCatchesPerHour(agg.catches, agg.durationSecs),
       agg.durationSecs,
-      prevAgg.catches,
+      prevCount,
       calcCatchesPerHour(prevAgg.catches, prevAgg.durationSecs),
       prevAgg.durationSecs,
       hasBase,
@@ -548,12 +629,14 @@ export function buildFishingScopeSnapshot(params: {
     agg = aggregateDaysList(daysMap, dayKeys, knownRarity, fishFilter);
     const prevMonth = shiftMonthKey(monthKey, -1);
     const prevAgg = aggregateDaysList(daysMap, buildMonthDayKeys(prevMonth), knownRarity, fishFilter);
-    const hasBase = prevAgg.catches > 0 || prevAgg.sessions > 0;
+    const curCount = isFiltered ? agg.filteredFishTotal : agg.catches;
+    const prevCount = isFiltered ? prevAgg.filteredFishTotal : prevAgg.catches;
+    const hasBase = isFiltered ? prevCount > 0 : prevAgg.catches > 0 || prevAgg.sessions > 0;
     comparison = buildDelta(
-      agg.catches,
+      curCount,
       calcCatchesPerHour(agg.catches, agg.durationSecs),
       agg.durationSecs,
-      prevAgg.catches,
+      prevCount,
       calcCatchesPerHour(prevAgg.catches, prevAgg.durationSecs),
       prevAgg.durationSecs,
       hasBase,
@@ -561,16 +644,41 @@ export function buildFishingScopeSnapshot(params: {
   } else {
     dayKeys = allDayKeys;
     agg = aggregateDaysList(daysMap, allDayKeys, knownRarity, fishFilter);
-    // If totals carries more historical rows than `days` (e.g. archived totals), preserve higher totals
-    if (totals && totals.total_catches > agg.catches && fishFilter === 'all') {
-      agg.catches = totals.total_catches;
-      agg.casts = Math.max(agg.casts, totals.total_casts ?? 0);
-      agg.durationSecs = Math.max(agg.durationSecs, totals.total_duration_secs ?? 0);
-      agg.sessions = Math.max(agg.sessions, totals.total_sessions ?? 0);
-      agg.activeDays = Math.max(agg.activeDays, totals.active_days ?? 0);
-      agg.radiant = Math.max(agg.radiant, totals.total_radiant_catches ?? 0);
-      agg.goldEdge = Math.max(agg.goldEdge, totals.total_gold_catches ?? 0);
-      agg.newCatches = Math.max(agg.newCatches, totals.total_new_catches ?? 0);
+    // Backfill archived totals (aligning with TaskStatsPage.tsx Math.max semantics so gold/purple never spill into normalQuality).
+    if (totals) {
+      let totalsGoldFromFish = 0;
+      let totalsPurpleFromFish = 0;
+      for (const [name, info] of Object.entries(totals.fish ?? {})) {
+        const qty = info?.count ?? 0;
+        if (qty <= 0) continue;
+        const rarity = getFishRarity(name, info?.rarity ?? knownRarity[name]);
+        if (rarity === 'gold') totalsGoldFromFish += qty;
+        else if (rarity === 'purple') totalsPurpleFromFish += qty;
+      }
+      const totalsGold = Math.max(totalsGoldFromFish, totals.total_gold_rarity_catches ?? 0);
+      const totalsPurple = Math.max(totalsPurpleFromFish, totals.total_purple_catches ?? 0);
+
+      if (!isFiltered && totals.total_catches > agg.catches) {
+        agg.catches = totals.total_catches;
+        agg.casts = Math.max(agg.casts, totals.total_casts ?? 0);
+        agg.durationSecs = Math.max(agg.durationSecs, totals.total_duration_secs ?? 0);
+        agg.sessions = Math.max(agg.sessions, totals.total_sessions ?? 0);
+        agg.activeDays = Math.max(agg.activeDays, totals.active_days ?? 0);
+        agg.radiant = Math.max(agg.radiant, totals.total_radiant_catches ?? 0);
+        agg.goldEdge = Math.max(agg.goldEdge, totals.total_gold_catches ?? 0);
+        agg.newCatches = Math.max(agg.newCatches, totals.total_new_catches ?? 0);
+        agg.unidentified = Math.max(agg.unidentified, totals.total_unidentified_catches ?? 0);
+      }
+      if (!isFiltered) {
+        agg.goldQuality = Math.max(agg.goldQuality, totalsGold);
+        agg.purpleQuality = Math.max(agg.purpleQuality, totalsPurple);
+      } else {
+        const archivedFish = totals.fish?.[fishFilter];
+        if (archivedFish) {
+          agg.filteredFishTotal = Math.max(agg.filteredFishTotal, archivedFish.count ?? 0);
+          agg.filteredRadiantTotal = Math.max(agg.filteredRadiantTotal, archivedFish.radiant_count ?? 0);
+        }
+      }
     }
     comparison = buildDelta(0, 0, 0, 0, 0, 0, false);
   }
@@ -578,16 +686,20 @@ export function buildFishingScopeSnapshot(params: {
   const cph = calcCatchesPerHour(agg.catches, agg.durationSecs);
   const catchRate = calculateCatchRatePct(agg.catches, agg.casts);
   const normalQuality = Math.max(0, agg.catches - agg.goldQuality - agg.purpleQuality);
+  const filteredSharePct =
+    isFiltered && agg.catches > 0
+      ? Math.round((agg.filteredFishTotal / agg.catches) * 1000) / 10
+      : 0;
   const ranking = buildFishRanking(agg.fish, knownRarity, agg.radiantFish);
 
   const profitFish: Record<string, number> =
-    fishFilter === 'all'
+    !isFiltered
       ? agg.fish
       : agg.fish[fishFilter]
         ? { [fishFilter]: agg.fish[fishFilter] }
         : {};
   const profitRadiant: Record<string, number> =
-    fishFilter === 'all'
+    !isFiltered
       ? agg.radiantFish
       : agg.radiantFish[fishFilter]
         ? { [fishFilter]: agg.radiantFish[fishFilter] }
@@ -598,8 +710,8 @@ export function buildFishingScopeSnapshot(params: {
       fish: profitFish,
       fishRarity: knownRarity,
       radiantFish: profitRadiant,
-      unidentifiedCatches: fishFilter === 'all' ? agg.unidentified : 0,
-      durationSecs: fishFilter === 'all' ? agg.durationSecs : 0,
+      unidentifiedCatches: !isFiltered ? agg.unidentified : 0,
+      durationSecs: !isFiltered ? agg.durationSecs : 0,
     },
     profitSettings,
   );
@@ -624,6 +736,8 @@ export function buildFishingScopeSnapshot(params: {
     escaped: agg.escaped,
     timeouts: agg.timeouts,
     filteredFishTotal: agg.filteredFishTotal,
+    filteredRadiantTotal: agg.filteredRadiantTotal,
+    filteredSharePct,
     fish: agg.fish,
     radiantFish: agg.radiantFish,
     hourly: agg.hourly,
@@ -665,6 +779,7 @@ export function buildDailyTrendSeries(
   fishFilter: string,
   knownRarity: Record<string, string>,
 ): TrendChartPoint[] {
+  const spansMultipleMonths = new Set(dayKeys.map((day) => day.slice(0, 7))).size > 1;
   return dayKeys.map((day) => {
     const doc = daysMap[day];
     const s = doc?.summary;
@@ -685,7 +800,8 @@ export function buildDailyTrendSeries(
     return {
       key: day,
       label: day,
-      shortLabel: day.slice(8, 10).replace(/^0/, ''),
+      shortLabel: spansMultipleMonths ? day.slice(5) : day.slice(8, 10).replace(/^0/, ''),
+      spansMultipleMonths,
       value,
       catches,
       rare,

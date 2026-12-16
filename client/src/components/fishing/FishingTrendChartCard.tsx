@@ -1,14 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { BarChart3, Clock3, TrendingUp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
+  computeNiceAxisMax,
+  formatAxisTick,
   type FishingChartMetric,
   type FishingChartStyle,
   type HourlyChartPoint,
   type TrendChartPoint,
 } from '@/utils/fishingDashboard';
-import { formatDuration } from '@/components/FishingReportPanel';
+import { formatDuration } from '@/utils/fishingStats';
 
 export interface FishingTrendChartProps {
   mode: 'trend' | 'hourly';
@@ -65,6 +67,9 @@ export function FishingTrendChart({
   const TPanel = (key: string, vars?: Record<string, unknown>) => t(`stats.fishing.panel.${key}`, vars);
   const TDash = (key: string, vars?: Record<string, unknown>) => t(`stats.fishing.dashboard.chart.${key}`, vars);
 
+  const chartUid = useId();
+  const areaGradientId = `${chartUid}-area`;
+  const barGradientId = `${chartUid}-bar`;
   const [chartStyle, setChartStyle] = useState<FishingChartStyle>('bar');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -97,13 +102,11 @@ export function FishingTrendChart({
     }));
   }, [hourlyMetric, hourlyPoints, mode, trendPoints]);
 
+  const allowDecimalAxis = (mode === 'trend' && metric === 'rate') || (mode === 'hourly' && hourlyMetric === 'rate');
   const maxValue = useMemo(() => {
     const rawMax = series.reduce((mx, pt) => Math.max(mx, pt.value), 0);
-    if (rawMax <= 0) return 4;
-    // Nice ceiling for grid ticks
-    const magnitude = 10 ** Math.floor(Math.log10(rawMax));
-    return Math.ceil(rawMax / (magnitude / 2)) * (magnitude / 2);
-  }, [series]);
+    return computeNiceAxisMax(rawMax, allowDecimalAxis);
+  }, [allowDecimalAxis, series]);
 
   const activeItems = useMemo(() => series.filter((pt) => pt.value > 0), [series]);
   const summary = useMemo(() => {
@@ -170,7 +173,22 @@ export function FishingTrendChart({
   };
 
   const gridLevels = [0, 0.5, 1];
-  const xTickStep = series.length > 20 ? 4 : series.length > 12 ? 3 : series.length > 7 ? 2 : 1;
+  const hasWideXLabels = mode === 'trend' && Boolean(trendPoints[0]?.spansMultipleMonths);
+  const xTickStep = hasWideXLabels
+    ? series.length > 20
+      ? 6
+      : series.length > 12
+        ? 4
+        : series.length > 7
+          ? 2
+          : 1
+    : series.length > 20
+      ? 4
+      : series.length > 12
+        ? 3
+        : series.length > 7
+          ? 2
+          : 1;
 
   return (
     <div className="p-4 flex flex-col gap-3 flex-1 justify-between">
@@ -287,11 +305,11 @@ export function FishingTrendChart({
           aria-label={mode === 'hourly' ? TDash('hourlyAria') : TDash('trendAria')}
         >
           <defs>
-            <linearGradient id={`mpFishArea-${mode}-${metric}`} x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={areaGradientId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
               <stop offset="100%" stopColor={strokeColor} stopOpacity="0.02" />
             </linearGradient>
-            <linearGradient id={`mpFishBar-${mode}-${metric}`} x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={barGradientId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={strokeColor} stopOpacity="0.95" />
               <stop offset="100%" stopColor={strokeColor} stopOpacity="0.52" />
             </linearGradient>
@@ -300,7 +318,7 @@ export function FishingTrendChart({
           {/* Horizontal Gridlines & Y Labels */}
           {gridLevels.map((lv) => {
             const y = PAD_T + PLOT_H * (1 - lv);
-            const tickVal = Math.round(maxValue * lv);
+            const tickLabel = formatAxisTick(maxValue * lv);
             return (
               <g key={lv}>
                 <line
@@ -318,7 +336,7 @@ export function FishingTrendChart({
                   textAnchor="end"
                   className="fill-text-muted text-[10px] tabular-nums"
                 >
-                  {tickVal}
+                  {tickLabel}
                 </text>
               </g>
             );
@@ -360,7 +378,7 @@ export function FishingTrendChart({
                       pt.value > 0
                         ? isSelected || isHovered
                           ? strokeColor
-                          : `url(#mpFishBar-${mode}-${metric})`
+                          : `url(#${barGradientId})`
                         : 'var(--color-border)'
                     }
                     opacity={
@@ -378,7 +396,7 @@ export function FishingTrendChart({
           ) : (
             <g>
               {areaPath && (
-                <path d={areaPath} fill={`url(#mpFishArea-${mode}-${metric})`} />
+                <path d={areaPath} fill={`url(#${areaGradientId})`} />
               )}
               {linePath && (
                 <path

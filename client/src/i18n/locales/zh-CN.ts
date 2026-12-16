@@ -3490,6 +3490,8 @@ export default {
             week: '近 7 日渔获',
             history: '历史总渔获',
           },
+          filteredCatchesTitle: '{{scope}}「{{name}}」',
+          filteredShareLine: '占总渔获 {{pct}}%（共 {{total}} 条）',
           durationTitle: '钓鱼时长',
           durationMetaWithCasts: '{{sessions}} 场 · 收竿率 {{rate}}%（{{casts}} 竿）',
           cphTitle: '每小时渔获',
@@ -3502,6 +3504,7 @@ export default {
         chart: {
           hourlyTitle: '分时段钓鱼效率与渔获',
           weekTrendTitle: '近 7 日渔获趋势',
+          historyTrendTitle: '历史渔获趋势（近 30 个活跃日）',
           hintHourly: '悬停查看各时段效率',
           viewHourly: '时段',
           hourlyMetricLabel: '时段图表指标',
