@@ -260,6 +260,34 @@ function formatHourRange(hour: number): { short: string; full: string } {
   };
 }
 
+/** 将 `[startMs, endMs)` 按服务器小时边界拆分为连续段，供渔获与失败数按时长比例分摊复用。 */
+function splitSessionIntoHourlySegments(
+  startMs: number,
+  endMs: number,
+): { hour: number; wallMs: number }[] {
+  const segments: { hour: number; wallMs: number }[] = [];
+  let cursor = startMs;
+  while (cursor < endMs && segments.length < 25) {
+    const dt = toServerDate(cursor);
+    const nextHourServerMs = Date.UTC(
+      dt.getUTCFullYear(),
+      dt.getUTCMonth(),
+      dt.getUTCDate(),
+      dt.getUTCHours() + 1,
+      0,
+      0,
+      0,
+    );
+    const segEnd = Math.min(endMs, nextHourServerMs - PETIT_SERVER_OFFSET_MS);
+    const wallMs = Math.max(0, segEnd - cursor);
+    if (wallMs > 0) {
+      segments.push({ hour: dt.getUTCHours(), wallMs });
+    }
+    cursor = segEnd;
+  }
+  return segments;
+}
+
 /**
  * 兼容旧账本（无 session.hourly 字段）时，根据场次起止时间把渔获与活跃时长按比例分配到跨过的小时槽中。
  */
@@ -308,26 +336,7 @@ function buildHourlyMapFromDay(dayDoc?: FishingDayDoc): Map<number, FishingHourl
       continue;
     }
 
-    const segments: { hour: number; wallMs: number }[] = [];
-    let cursor = startMs;
-    while (cursor < endMs && segments.length < 25) {
-      const dt = toServerDate(cursor);
-      const nextHourServerMs = Date.UTC(
-        dt.getUTCFullYear(),
-        dt.getUTCMonth(),
-        dt.getUTCDate(),
-        dt.getUTCHours() + 1,
-        0,
-        0,
-        0,
-      );
-      const segEnd = Math.min(endMs, nextHourServerMs - PETIT_SERVER_OFFSET_MS);
-      const wallMs = Math.max(0, segEnd - cursor);
-      if (wallMs > 0) {
-        segments.push({ hour: dt.getUTCHours(), wallMs });
-      }
-      cursor = segEnd;
-    }
+    const segments = splitSessionIntoHourlySegments(startMs, endMs);
 
     const totalWall = segments.reduce((sum, s) => sum + s.wallMs, 0);
     if (totalWall <= 0) {
@@ -396,26 +405,7 @@ function buildHourlyFailureMapFromDay(dayDoc?: FishingDayDoc): Map<number, numbe
       continue;
     }
 
-    const segments: { hour: number; wallMs: number }[] = [];
-    let cursor = startMs;
-    while (cursor < endMs && segments.length < 25) {
-      const dt = toServerDate(cursor);
-      const nextHourServerMs = Date.UTC(
-        dt.getUTCFullYear(),
-        dt.getUTCMonth(),
-        dt.getUTCDate(),
-        dt.getUTCHours() + 1,
-        0,
-        0,
-        0,
-      );
-      const segEnd = Math.min(endMs, nextHourServerMs - PETIT_SERVER_OFFSET_MS);
-      const wallMs = Math.max(0, segEnd - cursor);
-      if (wallMs > 0) {
-        segments.push({ hour: dt.getUTCHours(), wallMs });
-      }
-      cursor = segEnd;
-    }
+    const segments = splitSessionIntoHourlySegments(startMs, endMs);
     const totalWall = segments.reduce((sum, s) => sum + s.wallMs, 0);
     if (totalWall <= 0) {
       addFailure(toServerDate(startMs).getUTCHours(), sessionFails);
@@ -634,15 +624,13 @@ export function buildFishingOverlayViewModel(
   }
   hourlySlots.sort((a, b) => gameDayHourOrder(a.hour) - gameDayHourOrder(b.hour));
 
-  // 为每个小时槽补齐平滑预估效率基线（历史小时采用截至当小时的累计活跃折算速率，当前小时采用实时采样预估速率）
+  // 为每个小时槽补齐平滑预估效率基线（累计滚动活跃折算速率，便于与单小时瞬时效率对比走势）
   let cumulativeCatches = 0;
   let cumulativeSecs = 0;
   for (const slot of hourlySlots) {
     cumulativeCatches += slot.catches;
     cumulativeSecs += slot.activeSecs;
-    if (slot.isCurrent) {
-      slot.estimatedCph = slot.cph;
-    } else if (cumulativeSecs >= 30 && cumulativeCatches > 0) {
+    if (cumulativeSecs >= 30 && cumulativeCatches > 0) {
       slot.estimatedCph =
         Math.round((cumulativeCatches / (cumulativeSecs / 3600)) * 10) / 10;
     } else {

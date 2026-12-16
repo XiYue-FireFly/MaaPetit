@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { isTauri, isWindowsOS } from '@/utils/paths';
+import { isTauri } from '@/utils/paths';
 import { hasLockedSecrets, isChannelLocked } from '@/utils/lockedSecrets';
-import { ChevronDown, ChevronUp, Eye, EyeOff, Plus, QrCode, Send } from 'lucide-react';
-import { SelectDropdown } from '@/components/ui/SelectDropdown';
+import { ChevronDown, ChevronUp, Plus, QrCode, Send } from 'lucide-react';
 import { command } from '@/services/hostClient';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import clsx from 'clsx';
@@ -55,11 +54,6 @@ export function NotificationSection() {
     lockedSecrets,
     secretStoreError,
     resetLockedConfigSecrets,
-    backendOS,
-    fishingOverlay,
-    fishingOverlayPreview,
-    setFishingOverlay,
-    setFishingOverlayPreview,
   } = useAppStore(
     useShallow((state) => ({
       language: state.language,
@@ -72,11 +66,6 @@ export function NotificationSection() {
       lockedSecrets: state.lockedSecrets,
       secretStoreError: state.secretStoreError,
       resetLockedConfigSecrets: state.resetLockedConfigSecrets,
-      backendOS: state.backendOS,
-      fishingOverlay: state.fishingOverlay,
-      fishingOverlayPreview: state.fishingOverlayPreview,
-      setFishingOverlay: state.setFishingOverlay,
-      setFishingOverlayPreview: state.setFishingOverlayPreview,
     })),
   );
   const { delivery, configs } = externalNotification;
@@ -835,70 +824,6 @@ export function NotificationSection() {
       <FishingNotifications language={language} enabled={delivery.sendOnRadiantCatch !== false} automatic={delivery.enable}
         targets={desktop ? receivers : undefined}
         onChange={sendOnRadiantCatch => setExternalNotificationDelivery({ sendOnRadiantCatch })} />
-
-      {desktop && isWindowsOS(backendOS) && fishingOverlay && (
-        <div className="mp-card">
-          <div className="mp-set-row">
-            <div className="mp-set-row-left">
-              <div className="mp-set-row-label">
-                <span>{t('settings.fishingOverlay')}</span>
-                <HelpTip alwaysVisible content={t('settings.fishingOverlayUiModeHint')} />
-              </div>
-            </div>
-            <div className="mp-set-row-right flex flex-wrap items-center gap-2">
-              <SelectDropdown
-                ariaLabel={t('settings.fishingOverlayUiMode')}
-                value={fishingOverlay.uiMode ?? 'dynamic-island'}
-                onChange={(val) => {
-                  const nextMode = val === 'dynamic-island' ? 'dynamic-island' : 'classic';
-                  setFishingOverlay?.({
-                    uiMode: nextMode,
-                    ...(nextMode === 'dynamic-island' && fishingOverlay.position === 'top-right'
-                      ? { position: 'top-center', customX: undefined, customY: undefined }
-                      : {}),
-                  });
-                }}
-                className="w-[196px]"
-                triggerClassName="!h-8 text-[12px]"
-                minMenuWidth={196}
-                options={[
-                  { value: 'classic', label: t('settings.fishingOverlayUiClassic') },
-                  { value: 'dynamic-island', label: t('settings.fishingOverlayUiIsland') },
-                ]}
-              />
-              {fishingOverlay.enabled && (
-                <button
-                  type="button"
-                  onClick={() => setFishingOverlayPreview?.(!fishingOverlayPreview)}
-                  className={clsx(
-                    'mp-btn mp-btn-sm shrink-0',
-                    fishingOverlayPreview
-                      ? 'border-accent bg-[var(--mp-selected-bg)] text-accent'
-                      : 'mp-btn-ghost',
-                  )}
-                >
-                  {fishingOverlayPreview ? (
-                    <EyeOff className="w-3.5 h-3.5" />
-                  ) : (
-                    <Eye className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {fishingOverlayPreview
-                      ? t('settings.fishingOverlayStopPreview')
-                      : t('settings.fishingOverlayStartPreview')}
-                  </span>
-                </button>
-              )}
-              <SwitchButton
-                ariaLabel={t('settings.fishingOverlay')}
-                value={fishingOverlay.enabled}
-                onChange={(v) => setFishingOverlay?.({ enabled: v })}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
       {desktop && <SubscriptionLinks />}
     </section>
   );

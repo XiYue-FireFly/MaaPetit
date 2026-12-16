@@ -898,6 +898,7 @@ mod win32_overlay {
     pub(super) fn cursor_in_island_orb(
         window: &WebviewWindow,
         orb_size_px: i32,
+        content_width_px: i32,
         align: super::OrbAlign,
     ) -> bool {
         let _dpi = PerMonitorDpiGuard::enter();
@@ -909,11 +910,12 @@ mod win32_overlay {
             return false;
         }
         let orb = orb_size_px.max(1).min(rect.width());
+        let effective_w = content_width_px.max(orb).min(rect.width());
         let (orb_left, orb_right) = match align {
             super::OrbAlign::Left => (rect.left, rect.left + orb),
-            super::OrbAlign::Right => (rect.right - orb, rect.right),
+            super::OrbAlign::Right => (rect.left + effective_w - orb, rect.left + effective_w),
             super::OrbAlign::Center => {
-                let left = rect.left + (rect.width() - orb) / 2;
+                let left = rect.left + (effective_w - orb) / 2;
                 (left, left + orb)
             }
         };
@@ -1004,6 +1006,7 @@ mod win32_overlay {
     pub(super) fn cursor_in_island_orb(
         _window: &WebviewWindow,
         _orb_size_px: i32,
+        _content_width_px: i32,
         _align: super::OrbAlign,
     ) -> bool {
         true
@@ -1041,12 +1044,12 @@ pub(super) enum OrbAlign {
 /// Alt unlocks the debug log for scrolling. The classic fishing HUD never intercepts
 /// input below its header, even with Alt held. Dynamic Island mode allows full-card
 /// hover/click/scroll interaction whenever unlocked and `mouse_guard` is not armed;
-/// in dot-orb mode (`IslandOrb`) only the 44x44 orb sub-rect is interactive.
+/// in dot-orb mode (`IslandOrb`) only the 48px orb sub-rect (44px orb + 2px margin) is interactive.
 enum HitArea {
     Header,
     Log,
     Island,
-    IslandOrb(i32, OrbAlign),
+    IslandOrb(i32, i32, OrbAlign),
 }
 
 impl HitArea {
@@ -1067,8 +1070,9 @@ impl HitArea {
                             || (!locked && cursor_in_header(window, header))
                     }
                     Island => (!locked || is_alt_pressed()) && cursor_in_window(window),
-                    IslandOrb(orb_px, align) => {
-                        (!locked || is_alt_pressed()) && cursor_in_island_orb(window, orb_px, align)
+                    IslandOrb(orb_px, content_w_px, align) => {
+                        (!locked || is_alt_pressed())
+                            && cursor_in_island_orb(window, orb_px, content_w_px, align)
                     }
                 });
         let ignore = !interactive;

@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildIslandLiveActivity } from '@/utils/fishingIslandTelemetry';
+import {
+  buildIslandLiveActivity,
+  isSameIslandLiveActivity,
+} from '@/utils/fishingIslandTelemetry';
 import {
   buildFishingOverlayViewModel,
   splitRadiantOverlaySpecies,
 } from '@/utils/fishingOverlayStats';
+import { normalizeFishingOverlaySettings, useAppStore } from '@/stores/appStore';
 import { defaultFishingOverlaySettings } from '@/types/config';
 import type { FishingStatsResponse } from '@/components/FishingReportPanel';
 
@@ -13,10 +17,11 @@ function makeEmptyVm() {
 }
 
 describe('buildIslandLiveActivity', () => {
-  it('prioritizes red-line danger state during reeling', () => {
+  it('prioritizes red-line danger state during active reeling', () => {
     const view = buildIslandLiveActivity(
       {
         running: true,
+        category: 'fishing',
         phase: 'reeling',
         mode: 'coastal',
         fishing: {
@@ -46,14 +51,121 @@ describe('buildIslandLiveActivity', () => {
     expect(view.progressPct).toBe(30);
   });
 
+  it('does not flash red-line danger when reeling finishes with timeout or caught', () => {
+    const timeoutView = buildIslandLiveActivity(
+      {
+        running: true,
+        category: 'fishing',
+        phase: 'reeling',
+        mode: 'coastal',
+        fishing: {
+          cast_no: 19,
+          reel: {
+            line_state: 'done',
+            outcome: 'timeout',
+            lmb_down: false,
+            red_pauses: 1,
+          },
+        },
+      },
+      makeEmptyVm(),
+      true,
+      false,
+    );
+    expect(timeoutView.danger).toBe(false);
+    expect(timeoutView.kind).toBe('recovery');
+    expect(timeoutView.badge).toBe('收线结束');
+
+    const caughtView = buildIslandLiveActivity(
+      {
+        running: true,
+        category: 'fishing',
+        phase: 'reeling',
+        mode: 'coastal',
+        fishing: {
+          cast_no: 20,
+          reel: {
+            line_state: 'done',
+            outcome: 'caught',
+            lmb_down: false,
+            red_pauses: 0,
+          },
+        },
+      },
+      makeEmptyVm(),
+      true,
+      false,
+    );
+    expect(caughtView.danger).toBe(false);
+    expect(caughtView.kind).toBe('reel_safe');
+    expect(caughtView.badge).toBe('已上鱼');
+    expect(caughtView.progressPct).toBe(100);
+  });
+
+  it('maps bite_detected phase accurately even when stale fish_shadow is locked', () => {
+    const view = buildIslandLiveActivity(
+      {
+        running: true,
+        category: 'fishing',
+        phase: 'bite_detected',
+        mode: 'coastal',
+        fishing: {
+          cast_no: 9,
+          fish_shadow: { state: 'locked', x: 640, y: 400 },
+          bite: { hit: true, cc_score: 0.91, elapsed_s: 4.2, timeout_s: 25 },
+        },
+      },
+      makeEmptyVm(),
+      true,
+      false,
+    );
+
+    expect(view.kind).toBe('bite');
+    expect(view.badge).toBe('已咬钩!');
+    expect(view.detail).toContain('cc=0.91');
+    expect(view.progressPct).toBe(100);
+  });
+
+  it('routes patrolling phase without being hijacked by stale bite or retreat_reason payloads', () => {
+    const view = buildIslandLiveActivity(
+      {
+        running: true,
+        category: 'fishing',
+        phase: 'patrolling',
+        mode: 'coastal',
+        fishing: {
+          cast_no: 11,
+          bite: { hit: false, elapsed_s: 12.5, timeout_s: 25, fish_present: false },
+          fish_shadow: { state: 'searching', retreat_reason: '鱼影游走', cooldown_s: 4 },
+          patrol: {
+            ocean_side: 'right',
+            sprinting: true,
+            ocean_ratio: 0.72,
+            stall_ticks: 0,
+          },
+        },
+      },
+      makeEmptyVm(),
+      true,
+      false,
+    );
+
+    expect(view.kind).toBe('patrol');
+    expect(view.badge).toBe('沿岸巡逻');
+    expect(view.detail).toContain('右海疾跑');
+    expect(view.detail).toContain('海面 72%');
+  });
+
   it('shows aiming fish shadow coordinates and gold tag', () => {
     const view = buildIslandLiveActivity(
       {
         running: true,
+        category: 'fishing',
         phase: 'aiming',
         mode: 'inland_lake',
         fishing: {
           cast_no: 7,
+          bite: { hit: false, elapsed_s: 9.0, timeout_s: 25 },
           fish_shadow: {
             state: 'aiming',
             x: 840,
@@ -75,30 +187,22 @@ describe('buildIslandLiveActivity', () => {
     expect(view.detail).toContain('(840,512)');
   });
 
-  it('shows patrol ocean side and sprinting info', () => {
+  it('ignores non-fishing telemetry categories in always-show mode', () => {
     const view = buildIslandLiveActivity(
       {
         running: true,
-        phase: 'patrol',
-        mode: 'coastal',
-        fishing: {
-          patrol: {
-            ocean_side: 'right',
-            sprinting: true,
-            ocean_ratio: 0.72,
-            stall_ticks: 0,
-          },
-        },
+        category: 'daily',
+        phase: 'navigating',
+        phase_label: '日常寻路',
       },
       makeEmptyVm(),
-      true,
+      false,
       false,
     );
 
-    expect(view.kind).toBe('patrol');
-    expect(view.badge).toBe('沿岸巡逻');
-    expect(view.detail).toContain('右海疾跑');
-    expect(view.detail).toContain('海面 72%');
+    expect(view.kind).toBe('idle');
+    expect(view.badge).toBe('待机中');
+    expect(isSameIslandLiveActivity(view, { ...view })).toBe(true);
   });
 
   it('computes hourly failures and estimatedCph in fishing overlay view model', () => {
@@ -211,10 +315,34 @@ describe('buildIslandLiveActivity', () => {
     expect(rows[2].isRadiant).toBe(false);
   });
 
-  it('uses dynamic-island, top-center and non-collapsing pill defaults for dynamic island settings', () => {
+  it('defaults new users to dynamic-island + top-center while preserving classic for legacy configs', () => {
     expect(defaultFishingOverlaySettings.uiMode).toBe('dynamic-island');
     expect(defaultFishingOverlaySettings.position).toBe('top-center');
     expect(defaultFishingOverlaySettings.islandCollapseMode).toBe('never');
     expect(defaultFishingOverlaySettings.islandAutoExpandOnFishing).toBe(false);
+
+    // New user (no persisted fishingOverlay)
+    const fresh = normalizeFishingOverlaySettings(undefined);
+    expect(fresh.uiMode).toBe('dynamic-island');
+    expect(fresh.position).toBe('top-center');
+
+    // Legacy user (persisted object without uiMode) stays on classic with zero breaking change
+    const legacy = normalizeFishingOverlaySettings({
+      enabled: true,
+      position: 'top-right',
+      opacity: 84,
+    });
+    expect(legacy.uiMode).toBe('classic');
+    expect(legacy.position).toBe('top-right');
+
+    // Reset position honors active uiMode
+    const store = useAppStore.getState();
+    store.setFishingOverlay({ uiMode: 'dynamic-island', position: 'custom', customX: 200, customY: 80 });
+    useAppStore.getState().resetFishingOverlayPosition();
+    expect(useAppStore.getState().fishingOverlay.position).toBe('top-center');
+
+    store.setFishingOverlay({ uiMode: 'classic', position: 'custom', customX: 200, customY: 80 });
+    useAppStore.getState().resetFishingOverlayPosition();
+    expect(useAppStore.getState().fishingOverlay.position).toBe('top-right');
   });
 });

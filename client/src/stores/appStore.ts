@@ -155,13 +155,25 @@ const VALID_OVERLAY_POSITIONS: readonly FishingOverlayPosition[] = [
 const VALID_ISLAND_THEMES = ['dark', 'light', 'aurora', 'system'] as const;
 const VALID_ISLAND_COLLAPSE_MODES = ['auto-dot', 'hover-only', 'never'] as const;
 
-function normalizeFishingOverlaySettings(raw?: Partial<FishingOverlaySettings> | null): FishingOverlaySettings {
+export function normalizeFishingOverlaySettings(
+  raw?: Partial<FishingOverlaySettings> | null,
+): FishingOverlaySettings {
   if (!raw || typeof raw !== 'object') {
     return { ...defaultFishingOverlaySettings };
   }
+  const hasLegacyConfig = Object.keys(raw).length > 0;
+  // 方案 A：新用户（无历史配置）默认体验灵动岛 + 顶部居中；存量老用户配置（缺 uiMode）默认保留原版经典样式，零破坏迁移。
+  const uiMode: FishingOverlaySettings['uiMode'] =
+    raw.uiMode === 'classic' || raw.uiMode === 'dynamic-island'
+      ? raw.uiMode
+      : hasLegacyConfig
+        ? 'classic'
+        : defaultFishingOverlaySettings.uiMode;
+  const defaultPosition: FishingOverlayPosition =
+    uiMode === 'classic' ? 'top-right' : defaultFishingOverlaySettings.position;
   const position = VALID_OVERLAY_POSITIONS.includes(raw.position as FishingOverlayPosition)
     ? (raw.position as FishingOverlayPosition)
-    : defaultFishingOverlaySettings.position;
+    : defaultPosition;
   const showMode = raw.showMode === 'always' ? 'always' : 'fishing';
   const rawOpacity = Number(raw.opacity);
   const opacity = Number.isFinite(rawOpacity)
@@ -171,7 +183,6 @@ function normalizeFishingOverlaySettings(raw?: Partial<FishingOverlaySettings> |
     typeof raw.customX === 'number' && Number.isFinite(raw.customX) ? Math.round(raw.customX) : undefined;
   const customY =
     typeof raw.customY === 'number' && Number.isFinite(raw.customY) ? Math.round(raw.customY) : undefined;
-  const uiMode = raw.uiMode === 'classic' ? 'classic' : defaultFishingOverlaySettings.uiMode;
   const islandTheme = (VALID_ISLAND_THEMES as readonly string[]).includes(raw.islandTheme ?? '')
     ? (raw.islandTheme as FishingOverlaySettings['islandTheme'])
     : defaultFishingOverlaySettings.islandTheme;
@@ -2587,7 +2598,7 @@ export const useAppStore = create<AppState>()(
       set((state) => ({
         fishingOverlay: normalizeFishingOverlaySettings({
           ...state.fishingOverlay,
-          position: 'top-right',
+          position: state.fishingOverlay.uiMode === 'dynamic-island' ? 'top-center' : 'top-right',
           customX: undefined,
           customY: undefined,
         }),

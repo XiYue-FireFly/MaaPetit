@@ -365,7 +365,7 @@ export interface FishingOverlaySettings {
   islandCollapseMode: FishingIslandCollapseMode;
   /** 无操作自动收缩为灵动点的时长（秒，5–120，默认 15） */
   islandAutoCollapseSec: number;
-  /** 游戏启动自动化钓鱼时自动展开灵动岛全图（默认开启） */
+  /** 游戏启动自动化钓鱼时自动展开灵动岛全图（默认关闭） */
   islandAutoExpandOnFishing: boolean;
   /** 收缩为点时钓获金/紫/焕彩鱼短暂弹出微通知（默认开启） */
   islandRareCatchToast: boolean;

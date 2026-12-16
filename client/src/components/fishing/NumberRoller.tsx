@@ -32,7 +32,7 @@ export const NumberRoller = memo(function NumberRoller({ value, className }: Num
   return (
     <span
       className={clsx(
-        'inline-flex items-baseline tabular-nums leading-[1.22] transition-opacity duration-300',
+        'inline-flex items-baseline tabular-nums leading-[1.22] transition-[filter] duration-300 motion-reduce:transition-none',
         flash && 'brightness-125',
         className,
       )}

@@ -233,34 +233,26 @@ export function FishingOverlayApp() {
     layoutEvent: 'fishing-overlay-layout',
     fallbackHeaderHeight: isDynamicIsland ? 86 : 36,
     layoutKey: isDynamicIsland
-      ? `island:${islandVisualState}:${config.position}:${config.islandTheme ?? 'dark'}:${vm.speciesCount}:${vm.hourlySlots.length}`
+      ? `island:${islandVisualState}:${vm.speciesCount}:${vm.hourlySlots.length}`
       : `classic:${config.collapsed ? 'c' : 'e'}:${vm.speciesCount}:${vm.hourlySlots.length}`,
   });
 
-  const handleIslandVisualStateChange = useCallback(
-    (next: IslandVisualState) => {
-      setIslandVisualState(next);
-      window.requestAnimationFrame(() => {
-        requestResync({ resetCalibration: false });
-      });
-    },
-    [requestResync],
-  );
+  const handleIslandVisualStateChange = useCallback((next: IslandVisualState) => {
+    setIslandVisualState(next);
+  }, []);
 
-  const handleIslandStartDrag = useCallback(() => {
+  const startOverlayDrag = useCallback(async () => {
     draggingRef.current = true;
-    void (async () => {
-      try {
-        await invoke('fishing_overlay_begin_drag');
-        await getCurrentWindow().startDragging();
-      } catch {
-        // 忽略取消拖动异常
-      } finally {
-        draggingRef.current = false;
-        await invoke('fishing_overlay_finish_drag').catch(() => {});
-        requestResync({ resetCalibration: false });
-      }
-    })();
+    try {
+      await invoke('fishing_overlay_begin_drag');
+      await getCurrentWindow().startDragging();
+    } catch {
+      // 忽略取消拖动异常
+    } finally {
+      draggingRef.current = false;
+      await invoke('fishing_overlay_finish_drag').catch(() => {});
+      requestResync({ resetCalibration: false });
+    }
   }, [requestResync]);
 
   const handleIslandFocusGame = useCallback(() => {
@@ -308,19 +300,7 @@ export function FishingOverlayApp() {
         if (dx * dx + dy * dy >= 16) {
           moved = true;
           cleanup();
-          draggingRef.current = true;
-          void (async () => {
-            try {
-              await invoke('fishing_overlay_begin_drag');
-              await getCurrentWindow().startDragging();
-            } catch {
-              // 忽略取消拖动异常
-            } finally {
-              draggingRef.current = false;
-              await invoke('fishing_overlay_finish_drag').catch(() => {});
-              requestResync({ resetCalibration: false });
-            }
-          })();
+          void startOverlayDrag();
         }
       };
 
@@ -341,7 +321,7 @@ export function FishingOverlayApp() {
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [requestResync, toggleCollapsed],
+    [startOverlayDrag, toggleCollapsed],
   );
 
   const bgAlpha = Math.max(0.45, Math.min(0.95, config.opacity > 1 ? config.opacity / 100 : config.opacity));
@@ -371,6 +351,8 @@ export function FishingOverlayApp() {
         headerRef={headerRef}
         fitTransformStyle={fitTransformStyle}
         vm={vm}
+        visible={config.visible}
+        hasStats={stats !== null}
         position={config.position}
         opacity={config.opacity}
         fishingActive={config.fishingActive}
@@ -383,7 +365,7 @@ export function FishingOverlayApp() {
         autoExpandOnFishing={config.islandAutoExpandOnFishing === true}
         rareCatchToast={config.islandRareCatchToast !== false}
         onToggleLock={toggleClickThroughLock}
-        onStartDrag={handleIslandStartDrag}
+        onStartDrag={startOverlayDrag}
         onFocusGame={handleIslandFocusGame}
         onVisualStateChange={handleIslandVisualStateChange}
       />
