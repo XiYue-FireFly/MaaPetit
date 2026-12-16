@@ -300,7 +300,7 @@ export function useOverlayWindowSync({
     [scheduleSync],
   );
 
-  // 1. 监听面板与抬头自然尺寸变化（不依赖高频业务状态重绑）
+  // 1. 监听面板与抬头自然尺寸变化（当 layoutKey 引发根节点或抬头节点替换时自动重绑观察器，防止切换样式/形态后遗漏尺寸上报）
   useEffect(() => {
     disposedRef.current = false;
     const el = rootRef.current;
@@ -314,7 +314,8 @@ export function useOverlayWindowSync({
     if (headerRef.current) {
       observer.observe(headerRef.current);
     }
-    scheduleSync({ force: true });
+    calibrationAttemptsRef.current = 0;
+    scheduleSync({ force: true, withSettleFollowUp: true });
 
     return () => {
       disposedRef.current = true;
@@ -323,13 +324,7 @@ export function useOverlayWindowSync({
       clearCalibrationTimers();
       observer.disconnect();
     };
-  }, [clearCalibrationTimers, clearFollowUpTimer, headerRef, rootRef, scheduleSync]);
-
-  // 2. 折叠/展开等结构性状态切换时主动重报一次
-  useEffect(() => {
-    calibrationAttemptsRef.current = 0;
-    scheduleSync();
-  }, [layoutKey, scheduleSync]);
+  }, [clearCalibrationTimers, clearFollowUpTimer, headerRef, layoutKey, rootRef, scheduleSync]);
 
   // 3. 监听 devicePixelRatio（系统显示缩放 / 辅助文本放大 / 跨屏 DPI）与视口变化
   useEffect(() => {

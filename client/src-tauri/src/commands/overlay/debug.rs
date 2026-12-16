@@ -186,6 +186,26 @@ impl Default for OverlayState {
 
 static OVERLAY_STATE: OnceLock<Mutex<OverlayState>> = OnceLock::new();
 static TELEMETRY_STATE: OnceLock<Mutex<TelemetryBuffer>> = OnceLock::new();
+static FISHING_ISLAND_TELEMETRY_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+fn any_telemetry_consumer_active() -> bool {
+    state_lock().lock().unwrap().options.enabled
+        || FISHING_ISLAND_TELEMETRY_ACTIVE.load(Ordering::Acquire)
+}
+
+/// 供钓鱼灵动岛共享本地 UDP 遥测流：即使未开启调试信息浮窗，灵动岛仍可实时显示收线/瞄准/巡逻/抛竿状态。
+pub(super) fn set_fishing_island_telemetry_consumer(app: &AppHandle, active: bool) {
+    if !cfg!(target_os = "windows") {
+        FISHING_ISLAND_TELEMETRY_ACTIVE.store(false, Ordering::Release);
+        return;
+    }
+    FISHING_ISLAND_TELEMETRY_ACTIVE.store(active, Ordering::Release);
+    if active {
+        ensure_udp_receiver_running(app);
+    } else if !any_telemetry_consumer_active() {
+        stop_udp_receiver();
+    }
+}
 
 fn state_lock() -> &'static Mutex<OverlayState> {
     OVERLAY_STATE.get_or_init(|| Mutex::new(OverlayState::default()))
@@ -354,7 +374,7 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
     let port = local_addr.port();
     let _ = socket.set_read_timeout(Some(Duration::from_millis(200)));
 
-    if !state_lock().lock().unwrap().options.enabled {
+    if !any_telemetry_consumer_active() {
         return;
     }
 
@@ -383,18 +403,30 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
                             ingest_udp_packet(&mut tb, &recv_buf[..n])
                         };
                         if let Some(payload) = parsed {
-                            if let Some(window) =
-                                app_handle.get_webview_window(OVERLAY_WINDOW_LABEL)
-                            {
-                                match kind {
-                                    PacketKind::State => {
+                            match kind {
+                                PacketKind::State => {
+                                    if let Some(window) =
+                                        app_handle.get_webview_window(OVERLAY_WINDOW_LABEL)
+                                    {
                                         let _ = window.emit("debug-overlay-telemetry", &payload);
                                     }
-                                    PacketKind::Log => {
+                                    if FISHING_ISLAND_TELEMETRY_ACTIVE.load(Ordering::Acquire) {
+                                        if let Some(fishing_win) = app_handle.get_webview_window(
+                                            super::fishing::window::OVERLAY_WINDOW_LABEL,
+                                        ) {
+                                            let _ =
+                                                fishing_win.emit("debug-overlay-telemetry", &payload);
+                                        }
+                                    }
+                                }
+                                PacketKind::Log => {
+                                    if let Some(window) =
+                                        app_handle.get_webview_window(OVERLAY_WINDOW_LABEL)
+                                    {
                                         let _ = window.emit("debug-overlay-log", &payload);
                                     }
-                                    PacketKind::Ignored => {}
                                 }
+                                PacketKind::Ignored => {}
                             }
                         }
                     }
@@ -676,7 +708,9 @@ pub fn destroy_overlay(app: &AppHandle) {
         st.last_anchor = None;
         st.last_placed = None;
     }
-    stop_udp_receiver();
+    if !FISHING_ISLAND_TELEMETRY_ACTIVE.load(Ordering::Acquire) {
+        stop_udp_receiver();
+    }
     if let Some(window) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         let _ = window.destroy();
     }

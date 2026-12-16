@@ -1091,3 +1091,51 @@ fn capture_protection_defaults_on_and_can_change_while_visible() {
         payload["antiCapture"] = (!expected).into();
     }
 }
+
+#[test]
+fn dynamic_island_custom_position_preserves_horizontal_center_when_shrinking_and_expanding() {
+    let mut state = OverlayState::default();
+    let anchor = work_rect();
+    assert!(state.apply_synced_options(FishingOverlayOptions {
+        enabled: true,
+        visible: true,
+        ui_mode: "dynamic-island".to_string(),
+        position: "custom".to_string(),
+        custom_x: Some(718.0),
+        custom_y: Some(24.0),
+        ..Default::default()
+    }));
+
+    // Initial pill measurement: width=484 => center_x = 718 + 242 = 960
+    state.measure(Measurement {
+        scale: 1.0,
+        anchor,
+        width: 484.0,
+        height: 88.0,
+        header: Some(88.0),
+        ratio: Some(1.0),
+    });
+    assert_eq!(state.options.custom_x, Some(718.0));
+
+    // Shrink to dot wrapper: width=160 => custom_x shifts right by (484 - 160) / 2 = 162 => 880, center_x = 880 + 80 = 960
+    state.measure(Measurement {
+        scale: 1.0,
+        anchor,
+        width: 160.0,
+        height: 44.0,
+        header: Some(44.0),
+        ratio: Some(1.0),
+    });
+    assert_eq!(state.options.custom_x, Some(880.0));
+
+    // Expand back to pill: width=484 => custom_x shifts left by 162 => 718, center_x = 960
+    state.measure(Measurement {
+        scale: 1.0,
+        anchor,
+        width: 484.0,
+        height: 88.0,
+        header: Some(88.0),
+        ratio: Some(1.0),
+    });
+    assert_eq!(state.options.custom_x, Some(718.0));
+}

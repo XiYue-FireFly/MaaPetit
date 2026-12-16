@@ -152,6 +152,9 @@ const VALID_OVERLAY_POSITIONS: readonly FishingOverlayPosition[] = [
   'custom',
 ];
 
+const VALID_ISLAND_THEMES = ['dark', 'light', 'aurora', 'system'] as const;
+const VALID_ISLAND_COLLAPSE_MODES = ['auto-dot', 'hover-only', 'never'] as const;
+
 function normalizeFishingOverlaySettings(raw?: Partial<FishingOverlaySettings> | null): FishingOverlaySettings {
   if (!raw || typeof raw !== 'object') {
     return { ...defaultFishingOverlaySettings };
@@ -168,6 +171,19 @@ function normalizeFishingOverlaySettings(raw?: Partial<FishingOverlaySettings> |
     typeof raw.customX === 'number' && Number.isFinite(raw.customX) ? Math.round(raw.customX) : undefined;
   const customY =
     typeof raw.customY === 'number' && Number.isFinite(raw.customY) ? Math.round(raw.customY) : undefined;
+  const uiMode = raw.uiMode === 'classic' ? 'classic' : defaultFishingOverlaySettings.uiMode;
+  const islandTheme = (VALID_ISLAND_THEMES as readonly string[]).includes(raw.islandTheme ?? '')
+    ? (raw.islandTheme as FishingOverlaySettings['islandTheme'])
+    : defaultFishingOverlaySettings.islandTheme;
+  const islandCollapseMode = (VALID_ISLAND_COLLAPSE_MODES as readonly string[]).includes(
+    raw.islandCollapseMode ?? '',
+  )
+    ? (raw.islandCollapseMode as FishingOverlaySettings['islandCollapseMode'])
+    : defaultFishingOverlaySettings.islandCollapseMode;
+  const rawAutoCollapse = Number(raw.islandAutoCollapseSec);
+  const islandAutoCollapseSec = Number.isFinite(rawAutoCollapse)
+    ? Math.max(5, Math.min(120, Math.round(rawAutoCollapse)))
+    : defaultFishingOverlaySettings.islandAutoCollapseSec;
 
   return {
     enabled: Boolean(raw.enabled),
@@ -179,6 +195,12 @@ function normalizeFishingOverlaySettings(raw?: Partial<FishingOverlaySettings> |
     clickThroughLocked: Boolean(raw.clickThroughLocked),
     antiCapture: raw.antiCapture !== false,
     opacity,
+    uiMode,
+    islandTheme,
+    islandCollapseMode,
+    islandAutoCollapseSec,
+    islandAutoExpandOnFishing: raw.islandAutoExpandOnFishing === true,
+    islandRareCatchToast: raw.islandRareCatchToast !== false,
   };
 }
 

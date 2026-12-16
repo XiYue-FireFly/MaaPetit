@@ -4,7 +4,7 @@ use super::super::{
     sanitize_scale,
     win32_overlay::{configure_overlay_window, focus_game_window, hide_window, show_no_activate},
     window_origin_px,
-    HitArea::Header,
+    HitArea::{Header, Island, IslandOrb},
     Measurement, OverlaySizeResult,
 };
 use super::{
@@ -190,6 +190,8 @@ fn ensure_coordinator_running(app: &AppHandle) {
                     can_poll_cursor,
                     dragging,
                     locked,
+                    is_dynamic_island,
+                    island_orb_hit,
                     header_px,
                     cursor_dirty,
                     wait_duration,
@@ -209,7 +211,14 @@ fn ensure_coordinator_running(app: &AppHandle) {
 
                 if can_poll_cursor {
                     if let Some(window) = live_window.as_ref() {
-                        Header.update(window, dragging, locked, header_px, &mut last_ignore);
+                        let area = if let Some((orb_px, align)) = island_orb_hit {
+                            IslandOrb(orb_px, align)
+                        } else if is_dynamic_island {
+                            Island
+                        } else {
+                            Header
+                        };
+                        area.update(window, dragging, locked, header_px, &mut last_ignore);
                     }
                 }
 
@@ -222,6 +231,7 @@ fn ensure_coordinator_running(app: &AppHandle) {
 
 /// 关闭并销毁悬浮窗（应用退出或重启时调用，绝不阻塞主事件循环）
 pub fn destroy_overlay(app: &AppHandle) {
+    super::super::debug::set_fishing_island_telemetry_consumer(app, false);
     shutdown();
     if let Some(window) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         let _ = window.destroy();
@@ -245,9 +255,13 @@ pub async fn sync_fishing_overlay(
         return Ok(());
     }
 
+    let island_telemetry_active =
+        options.enabled && options.visible && options.ui_mode == "dynamic-island";
     let Some(needs_coordinator) = sync(options) else {
         return Ok(());
     };
+
+    super::super::debug::set_fishing_island_telemetry_consumer(&app, island_telemetry_active);
 
     if needs_coordinator || app.get_webview_window(OVERLAY_WINDOW_LABEL).is_some() {
         ensure_coordinator_running(&app);

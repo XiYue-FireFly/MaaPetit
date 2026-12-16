@@ -1,6 +1,6 @@
 //! Only this module owns the state lock. Native calls and event delivery run outside it.
 use super::super::{
-    build_layout_event, compute_anchor_position, OverlayAnchor, OverlayGeometryState,
+    build_layout_event, compute_anchor_position, OrbAlign, OverlayAnchor, OverlayGeometryState,
     OverlayLayoutEvent, OverlaySizeLimits, ScreenRect,
 };
 use super::super::{compute_custom_drag_offset, Measurement, ResolvedOverlayGeometry};
@@ -28,6 +28,15 @@ const FISHING_SIZE_LIMITS: OverlaySizeLimits = OverlaySizeLimits {
     max_css_height: 1600.0,
     min_header_css_height: 20.0,
     max_header_css_height: 120.0,
+};
+
+const ISLAND_SIZE_LIMITS: OverlaySizeLimits = OverlaySizeLimits {
+    min_css_width: 36.0,
+    max_css_width: 1200.0,
+    min_css_height: 36.0,
+    max_css_height: 1600.0,
+    min_header_css_height: 20.0,
+    max_header_css_height: 240.0,
 };
 
 const TRACKER_POLL_MS: u64 = 55;
@@ -370,6 +379,8 @@ pub(super) struct Poll {
     pub can_poll_cursor: bool,
     pub dragging: bool,
     pub locked: bool,
+    pub is_dynamic_island: bool,
+    pub island_orb_hit: Option<(i32, OrbAlign)>,
     pub header_px: i32,
     pub cursor_dirty: bool,
     pub wait_duration: Duration,
@@ -411,6 +422,14 @@ impl OverlayState {
             || tick.is_multiple_of(4)
     }
 
+    fn size_limits(&self) -> OverlaySizeLimits {
+        if self.options.ui_mode == "dynamic-island" {
+            ISLAND_SIZE_LIMITS
+        } else {
+            FISHING_SIZE_LIMITS
+        }
+    }
+
     fn poll(&mut self, window_exists: bool, now: Instant) -> Poll {
         let dirty_cursor = self.cursor_sync_dirty;
         self.cursor_sync_dirty = false;
@@ -431,10 +450,31 @@ impl OverlayState {
             Duration::from_millis(HIDDEN_POLL_MS)
         };
 
+        let is_dynamic_island = self.options.ui_mode == "dynamic-island";
+        let island_orb_hit = if is_dynamic_island
+            && self.geometry.has_measured_size
+            && self.geometry.resolved.css_width <= 170.0
+            && self.geometry.resolved.css_height <= 50.0
+        {
+            let align = match self.options.position.as_str() {
+                "top-left" | "bottom-left" => OrbAlign::Left,
+                "top-right" | "bottom-right" => OrbAlign::Right,
+                _ => OrbAlign::Center,
+            };
+            let orb_px = (48.0 * self.geometry.resolved.fit_scale * self.geometry.resolved.pixel_ratio)
+                .ceil()
+                .max(1.0) as i32;
+            Some((orb_px, align))
+        } else {
+            None
+        };
+
         Poll {
             can_poll_cursor: visible_now,
             dragging: self.drag_session.is_some(),
             locked: self.options.click_through_locked,
+            is_dynamic_island,
+            island_orb_hit,
             header_px: self.geometry.header_height_px(),
             cursor_dirty: dirty_cursor,
             wait_duration: wait,
@@ -479,9 +519,29 @@ impl OverlayState {
     }
     fn measure(&mut self, measurement: Measurement) -> (ResolvedOverlayGeometry, bool) {
         let header = self.options.header_height;
-        let (resolved, changed) =
-            measurement.apply(&mut self.geometry, FISHING_SIZE_LIMITS, header);
+        let had_measured = self.geometry.has_measured_size;
+        let prev_css_width = self.geometry.resolved.css_width;
+        let limits = self.size_limits();
+        let (resolved, changed) = measurement.apply(&mut self.geometry, limits, header);
         self.options.header_height = resolved.header_css_height;
+
+        // 灵动岛自由拖动（custom / 预览拖动）状态下宽度在胶囊与灵动点之间变化时，
+        // 保持水平中心点不变，避免收缩后偏向左侧或展开时错位。
+        if self.options.ui_mode == "dynamic-island"
+            && had_measured
+            && (resolved.css_width - prev_css_width).abs() > 1.0
+        {
+            let dx_center = (prev_css_width - resolved.css_width) / 2.0;
+            if self.options.position == "custom" {
+                if let Some(cx) = self.options.custom_x {
+                    self.options.custom_x = Some((cx + dx_center).round());
+                }
+            }
+            if let Some((px, py)) = self.preview_custom_pos {
+                self.preview_custom_pos = Some(((px + dx_center).round(), py));
+            }
+        }
+
         self.geometry_revision = self.geometry_revision.wrapping_add(1);
         self.reposition_revision = self.reposition_revision.wrapping_add(1);
         self.wakeup_requested = true;
@@ -520,9 +580,8 @@ impl OverlayState {
 
         let session = self.drag_session.take();
         self.cursor_sync_dirty = true;
-        let outcome = self
-            .geometry
-            .recompute_for_anchor(FISHING_SIZE_LIMITS, anchor, scale);
+        let limits = self.size_limits();
+        let outcome = self.geometry.recompute_for_anchor(limits, anchor, scale);
         let width_px = self.geometry.width_px();
         let height_px = self.geometry.height_px();
         let (cx, cy) =
@@ -653,6 +712,14 @@ impl OverlayState {
             self.preview_custom_pos = None;
         }
 
+        let ui_mode_changed = self.options.ui_mode != options.ui_mode;
+        if ui_mode_changed || self.options.click_through_locked != options.click_through_locked {
+            self.cursor_sync_dirty = true;
+        }
+        if ui_mode_changed {
+            self.geometry_revision = self.geometry_revision.wrapping_add(1);
+        }
+
         options.config_seq = self.config_seq;
         self.options = options;
 
@@ -772,9 +839,8 @@ impl OverlayState {
 
         let need_show = currently_hidden || self.hidden_by_game_state;
         let anchor = anchor_state.rect();
-        let outcome = self
-            .geometry
-            .recompute_for_anchor(FISHING_SIZE_LIMITS, anchor, scale);
+        let limits = self.size_limits();
+        let outcome = self.geometry.recompute_for_anchor(limits, anchor, scale);
         if outcome.size_changed {
             self.geometry_revision = self.geometry_revision.wrapping_add(1);
         }
