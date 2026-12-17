@@ -21,7 +21,6 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -523,6 +522,7 @@ def _merge_rare_fish_map(
 
 
 _APP_VERSION_MAX_LEN = 32
+_INTERFACE_VERSION_CACHE: dict[Path, str] = {}
 
 
 def _sanitize_app_version(raw: object) -> str | None:
@@ -535,12 +535,18 @@ def _sanitize_app_version(raw: object) -> str | None:
     return cleaned or None
 
 
-@lru_cache(maxsize=1)
 def _interface_json_version() -> str | None:
-    doc = read_json(ROOT / "interface.json", default=None)
+    root = ROOT
+    cached = _INTERFACE_VERSION_CACHE.get(root)
+    if cached is not None:
+        return cached
+    doc = read_json(root / "interface.json", default=None)
     if not isinstance(doc, dict):
         return None
-    return _sanitize_app_version(doc.get("version"))
+    cleaned = _sanitize_app_version(doc.get("version"))
+    if cleaned is not None:
+        _INTERFACE_VERSION_CACHE[root] = cleaned
+    return cleaned
 
 
 def resolve_session_app_version(explicit: str | None = None) -> str | None:

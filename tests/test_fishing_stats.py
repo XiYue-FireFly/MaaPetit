@@ -2716,14 +2716,16 @@ class FishingSessionAppVersionTests(unittest.TestCase):
             day_doc = next(iter(doc["days"].values()))
             self.assertEqual(day_doc["sessions"][0]["app_version"], "0.2.6-beta.8")
 
-        # Without env var, falls back to interface.json version.
+        # Without env var, falls back to interface.json version even if an earlier call saw a missing ROOT.
         import os
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as missing_root, tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             env_without = {k: v for k, v in os.environ.items() if k != "PI_MAAPETIT_APP_VERSION"}
             env_without["PI_MAAPETIT_FISHING_STATS"] = "1"
             with patch.dict("os.environ", env_without, clear=True):
+                with patch.object(fs_mod, "ROOT", Path(missing_root)):
+                    self.assertIsNone(fs_mod.resolve_session_app_version())
                 tracker2 = fs_mod.FishingSessionTracker("bazaar_bridge", root=root, min_flush_interval_s=0.0)
                 tracker2.record_catch("虹鳟", casts=1)
                 self.assertTrue(tracker2.finish(status="completed", casts=1, catches=1))
