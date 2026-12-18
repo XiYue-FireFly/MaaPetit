@@ -21,6 +21,7 @@ import { isTauri, getDebugDir, getConfigDir, openDirectory } from '@/utils/paths
 import { useExportLogs } from '@/utils/useExportLogs';
 import { SwitchButton } from '@/components/FormControls';
 import { HelpTip } from '@/components/ui/HelpTip';
+import { debugModes, isDebugMode } from '@/types/config';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { ExportLogsModal } from './ExportLogsModal';
 import { TaskVideoSettings } from './TaskVideoSettings';
@@ -544,6 +545,30 @@ export function DebugSection() {
 
             {debugOverlay.enabled && (
               <div className="px-4 py-4 border-t border-border bg-bg-canvas space-y-4 text-xs">
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-semibold text-text-primary">
+                      {t('debug.island')}
+                    </span>
+                  </div>
+                  <SwitchButton value={!!debugOverlay.island} onChange={(island) => setDebugOverlay({ island })} />
+                </div>
+                {debugOverlay.island && <>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{t('debug.islandMode')}</span>
+                    <SelectDropdown
+                      ariaLabel={t('debug.islandMode')}
+                      value={debugOverlay.islandMode ?? 'full'}
+                      options={debugModes.map(value => ({ value, label: t(`debug.${value}`) }))}
+                      triggerClassName="!h-8 text-xs"
+                      minMenuWidth={180}
+                      onChange={value => {
+                        if (isDebugMode(value)) setDebugOverlay({ islandMode: value, islandHover: true });
+                      }}
+                    />
+                  </div>
+                  <p className="text-text-secondary">{t('debug.islandHint')}</p>
+                </>}
                 <div className="flex items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-text-primary">

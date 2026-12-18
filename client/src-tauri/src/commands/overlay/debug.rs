@@ -36,7 +36,7 @@ const TRACKER_POLL_MS: u64 = 55;
 const MAX_BUFFERED_LOGS: usize = 200;
 
 const DEBUG_SIZE_LIMITS: OverlaySizeLimits = OverlaySizeLimits {
-    min_css_width: 240.0,
+    min_css_width: 38.0,
     max_css_width: 1200.0,
     min_css_height: 28.0,
     max_css_height: 1600.0,
@@ -67,6 +67,18 @@ pub struct DebugOverlayOptions {
     pub header_height: f64,
     #[serde(default = "default_show_detail_logs")]
     pub show_detail_logs: bool,
+    #[serde(default)]
+    pub island: bool,
+    #[serde(default)]
+    pub glass_theme: Option<String>,
+    #[serde(default)]
+    pub island_mode: Option<String>,
+    #[serde(default)]
+    pub debug_labels: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    pub island_auto_hide: bool,
+    #[serde(default)]
+    pub island_hover: bool,
     #[serde(default = "default_max_log_lines")]
     pub max_log_lines: usize,
     #[serde(default)]
@@ -109,6 +121,12 @@ impl Default for DebugOverlayOptions {
             opacity: default_opacity(),
             header_height: default_header_height(),
             show_detail_logs: default_show_detail_logs(),
+            island: false,
+            glass_theme: None,
+            island_mode: None,
+            debug_labels: Default::default(),
+            island_auto_hide: false,
+            island_hover: true,
             max_log_lines: default_max_log_lines(),
             task_running: false,
             language: None,
@@ -431,9 +449,10 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
                         let (kind, parsed, send_debug, send_island) = {
                             let mut tb = telemetry_lock().lock().unwrap();
                             let (kind, parsed) = ingest_udp_packet(&mut tb, &recv_buf[..n]);
-                            (kind, parsed, tb.debug_consumer, tb.island_consumer)
+                            (kind, parsed, tb.debug_consumer && !crate::debug_trace::active(), tb.island_consumer)
                         };
                         if let Some(payload) = parsed {
+                            crate::debug_trace::push(&payload);
                             // Tauri v2 中 `WebviewWindow::emit` 默认广播给所有 WebView；
                             // 这里使用 `emit_to` 按窗口标签定向投递，避免双窗同开时重复触发双倍渲染。
                             match kind {
@@ -636,7 +655,7 @@ fn ensure_tracker_running(app: &AppHandle) {
                     break;
                 };
 
-                let (enabled, visible, dragging, locked, header_px, hidden_by_min) = {
+                let (enabled, visible, dragging, locked, header_px, hidden_by_min, island) = {
                     let st = state_lock().lock().unwrap();
                     (
                         st.options.enabled,
@@ -645,6 +664,7 @@ fn ensure_tracker_running(app: &AppHandle) {
                         st.options.click_through_locked,
                         st.geometry.header_height_px(),
                         st.hidden_by_minimize,
+                        st.options.island,
                     )
                 };
 
@@ -665,7 +685,8 @@ fn ensure_tracker_running(app: &AppHandle) {
                 // - 按住 Alt 且光标位于调试窗任意区域时允许交互（方便滚动日志或临时解锁）；
                 // - 未锁定时仅抬头栏允许点击与拖动（直接使用已下发的物理抬头高度），日志主体始终穿透。
                 if !hidden_by_min {
-                    HitArea::Log.update(&window, dragging, locked, header_px, &mut last_ignore);
+                    let area = if island { HitArea::Island } else { HitArea::Log };
+                    area.update(&window, dragging, locked, header_px, &mut last_ignore);
                 }
 
                 tick = tick.wrapping_add(1);
@@ -693,7 +714,7 @@ fn create_overlay_window(
     .shadow(false)
     .resizable(false)
     .focused(false)
-    .focusable(false)
+    .focusable(options.island)
     .visible(false);
 
     #[cfg(not(target_os = "macos"))]
@@ -787,6 +808,7 @@ pub async fn sync_debug_overlay(
         (st.options.clone(), need_affinity_update)
     };
 
+    crate::debug_trace::enable(should_exist && effective_options.island);
     if !should_exist {
         destroy_overlay(&app);
         return Ok(());
@@ -816,6 +838,7 @@ pub async fn sync_debug_overlay(
         create_overlay_window(&app, &effective_options)?
     };
 
+    let _ = window.set_focusable(effective_options.island);
     let _ = window.emit("debug-overlay-options", &effective_options);
 
     let (_, minimized) = resolve_anchor_rect(Some(&window));
@@ -968,6 +991,10 @@ pub fn push_debug_overlay_ui_log(app: AppHandle, entry: serde_json::Value) {
     }
     let enabled = state_lock().lock().unwrap().options.enabled;
     if !enabled {
+        return;
+    }
+    if crate::debug_trace::active() {
+        crate::debug_trace::push(&entry);
         return;
     }
     {

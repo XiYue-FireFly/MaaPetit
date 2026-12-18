@@ -180,7 +180,17 @@ export type DebugOverlayPosition =
 
 export type DebugOverlayShowMode = 'always' | 'whenRunning';
 
+export const debugModes = ['auto', 'hover', 'summary', 'full'] as const;
+export type DebugMode = typeof debugModes[number];
+export function isDebugMode(value: unknown): value is DebugMode {
+  return debugModes.some(mode => mode === value);
+}
+
 export interface DebugOverlaySettings {
+  islandMode?: DebugMode;
+  island?: boolean;
+  islandAutoHide?: boolean;
+  islandHover?: boolean;
   enabled: boolean;
   showMode: DebugOverlayShowMode;
   position: DebugOverlayPosition;
@@ -198,6 +208,10 @@ export interface DebugOverlaySettings {
 }
 
 export const defaultDebugOverlaySettings: DebugOverlaySettings = {
+  island: false,
+  islandMode: 'full',
+  islandAutoHide: false,
+  islandHover: true,
   enabled: false,
   showMode: 'always',
   position: 'top-left',
@@ -248,6 +262,11 @@ export function normalizeDebugOverlaySettings(
   return {
     enabled: Boolean(raw?.enabled),
     showMode,
+    island: raw?.island === true,
+    islandMode: isDebugMode(raw?.islandMode) ? raw.islandMode
+      : raw?.islandAutoHide ? 'auto' : raw?.collapsed ? 'summary' : 'full',
+    islandAutoHide: raw?.islandAutoHide === true,
+    islandHover: raw?.islandHover !== false,
     position: pos,
     customX,
     customY,
