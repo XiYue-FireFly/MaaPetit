@@ -1,0 +1,234 @@
+//! A portable report never contains raw messages, user labels, paths or screenshots.
+use crate::{debug_incidents, debug_trace};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    fs::File,
+    io::{BufRead, BufReader, Read},
+};
+
+#[derive(Default)]
+struct Report {
+    rows: Vec<u8>,
+    aliases: HashMap<String, usize>,
+    count: usize,
+    incomplete: bool,
+}
+
+impl Report {
+    fn push(&mut self, event: &Value, incident: usize) -> bool {
+        if !event["at"].is_u64() || !event["cursor"].is_u64() {
+            self.incomplete = true;
+            return true;
+        }
+        let mut row = json!({"incident": incident});
+        if let Some(id) = event["instance"].as_str() {
+            let next = self.aliases.len() + 1;
+            row["instance"] = json!(*self.aliases.entry(id.to_owned()).or_insert(next));
+        }
+        for key in [
+            "at",
+            "cursor",
+            "task_id",
+            "node_id",
+            "action_id",
+            "reco_id",
+            "recognition_id",
+            "elapsed_ms",
+            "elapsed",
+            "duration",
+            "cost",
+            "score",
+            "threshold",
+            "code",
+            "status",
+            "seq",
+            "truncated",
+        ] {
+            let val = &event[key];
+            if val.is_number() || val.is_boolean() {
+                row[key] = val.clone();
+            }
+        }
+        for (key, allowed) in [
+            ("source", &["Maa", "HUD", "Agent", "Core", "ui"][..]),
+            ("level", &["info", "debug", "warning", "error", "success"]),
+            (
+                "outcome",
+                &[
+                    "failed",
+                    "completed",
+                    "exception",
+                    "timeout",
+                    "network_failed",
+                    "stopped",
+                ],
+            ),
+        ] {
+            if event[key].as_str().is_some_and(|v| allowed.contains(&v)) {
+                row[key] = event[key].clone();
+            }
+        }
+        if event["source"].is_null() {
+            row["source"] = json!("HUD");
+        }
+        if event["source"] == "Maa" {
+            if let Some(msg) = event["message"].as_str() {
+                if let Some((stage, result)) = msg.rsplit_once('.') {
+                    if matches!(
+                        stage,
+                        "Tasker.Task"
+                            | "Node.Recognition"
+                            | "Node.Action"
+                            | "Node.PipelineNode"
+                            | "Node.NextList"
+                    ) && matches!(result, "Starting" | "Succeeded" | "Failed")
+                    {
+                        row["callback"] = json!(msg);
+                    }
+                }
+            }
+        }
+        for key in ["entry", "node", "name", "action"] {
+            if let Some(v) = event[key].as_str() {
+                if v.starts_with("MaaPetit_")
+                    && v.len() <= 160
+                    && v.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_')
+                {
+                    row[key] = json!(v);
+                }
+            }
+        }
+        if event["error"].as_str().is_some_and(|v| !v.is_empty()) {
+            row["has_error"] = json!(true);
+        }
+        let start = self.rows.len();
+        serde_json::to_writer(&mut self.rows, &row).expect("in-memory JSON");
+        self.rows.push(b'\n');
+        if self.rows.len() > 22_000_000 {
+            self.rows.truncate(start);
+            self.incomplete = true;
+            return false;
+        }
+        self.count += 1;
+        true
+    }
+
+    fn incidents(&mut self, dir: &std::path::Path, at: u64) -> Result<(), String> {
+        let files = debug_incidents::inventory(dir, at, false).map_err(|e| e.to_string())?;
+        let mut remaining = 64 * 1024 * 1024;
+        for (i, (_, name)) in files.into_iter().enumerate() {
+            let file = match File::open(dir.join(name)) {
+                Ok(file) => file,
+                Err(_) => {
+                    self.incomplete = true;
+                    continue;
+                }
+            };
+            let mut reader = BufReader::new(file);
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                let n = reader
+                    .by_ref()
+                    .take(65537)
+                    .read_until(b'\n', &mut line)
+                    .map_err(|e| e.to_string())?;
+                if n == 0 {
+                    break;
+                }
+                if n > remaining || n > 65536 {
+                    self.incomplete = true;
+                    return Ok(());
+                }
+                remaining -= n;
+                match serde_json::from_slice(&line) {
+                    Ok(e) => {
+                        if !self.push(&e, i + 1) {
+                            return Ok(());
+                        }
+                    }
+                    Err(_) => self.incomplete = true,
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn export_debug_island(
+    window: tauri::Window,
+    selection: Option<Vec<Value>>,
+    missing: Option<u64>,
+) -> Result<String, String> {
+    let filtered = match (window.label(), selection.is_some()) {
+        ("main", false) => false,
+        ("debug-overlay", true) => true,
+        _ => return Err("Invalid island export scope".into()),
+    };
+    tauri::async_runtime::spawn_blocking(move || build_export(filtered, selection, missing))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn build_export(
+    filtered: bool,
+    selection: Option<Vec<Value>>,
+    missing: Option<u64>,
+) -> Result<String, String> {
+    let (events, gaps) = match selection {
+        Some(events) => (events, missing.unwrap_or_default()),
+        None => debug_trace::snapshot(),
+    };
+    let mut report = Report::default();
+    for e in &events {
+        if !report.push(e, 0) {
+            break;
+        }
+    }
+    if !filtered {
+        let dir = debug_incidents::directory().ok_or("Island archive unavailable")?;
+        report.incidents(dir, debug_incidents::now())?;
+    }
+    let manifest = format!("MaaPetit debug island v1\nclient={}\nfiltered={}\nevents={}\ngaps={}\nincomplete={}\nincident=0: current selection or live buffer; 1+: saved incidents, newest first. Times are Unix milliseconds. Instance numbers are local aliases. Raw text and images excluded.\n",
+            env!("CARGO_PKG_VERSION"),filtered,report.count,gaps,report.incomplete);
+    let path = maapetit_core::export_island_report(&report.rows, &manifest)?;
+    if filtered {
+        let _ = tauri_plugin_opener::reveal_item_in_dir(&path);
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn portable_events_exclude_user_content() {
+        let mut report = Report::default();
+        let e = json!({"cursor":1,"at":50,"instance":"private","source":"Maa","task_id":7,
+            "error":"private","message":"Tasker.Task.Failed","node":"MaaPetit_CoastalFishing",
+            "detail":"private","uid":234,"code":"private"});
+        report.push(&e, 0);
+        let row: Value = serde_json::from_slice(&report.rows).unwrap();
+        assert!(!row.to_string().contains("private"));
+        assert_eq!(row["callback"], "Tasker.Task.Failed");
+        assert_eq!(row["instance"], 1);
+        assert_eq!(row["task_id"], 7);
+        assert!(row.get("uid").is_none());
+    }
+    #[test]
+    fn export_ignores_expired_and_unrelated_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "incident-1-2-3.jsonl",
+            "incident-9999-2-3.jsonl",
+            "other.jsonl",
+        ] {
+            std::fs::write(dir.path().join(name), b"{\"cursor\":1,\"at\":1}\n").unwrap();
+        }
+        let mut report = Report::default();
+        report.incidents(dir.path(), 86_400_001).unwrap();
+        assert_eq!(report.count, 1);
+    }
+}

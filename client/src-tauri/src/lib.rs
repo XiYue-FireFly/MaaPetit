@@ -1,4 +1,5 @@
 mod commands;
+mod debug_export;
 mod debug_trace;
 mod debug_incidents;
 mod tray;

@@ -193,7 +193,8 @@ export function DebugSection() {
     tauriVersion: string;
   } | null>(null);
 
-  const { exportModal, handleExportLogs, closeExportModal, openExportedFile } = useExportLogs();
+  const [islandReport, setIslandReport] = useState(false);
+  const { exportModal, handleExportLogs, handleExportIsland, closeExportModal, openExportedFile } = useExportLogs();
   const version = projectInterface?.version || '0.1.0';
 
   useEffect(() => {
@@ -273,6 +274,11 @@ export function DebugSection() {
   };
 
   const tauriRuntime = isTauri();
+  const desktop = debugOverlay.island && debugOverlay.placementMode === 'desktop';
+  const position = desktop ? debugOverlay.desktopPosition : debugOverlay.position;
+  const choosePosition = (pos: typeof debugOverlay.position) => setDebugOverlay(desktop
+    ? { desktopPosition: pos, desktopCustomX: undefined, desktopCustomY: undefined }
+    : { position: pos, customX: undefined, customY: undefined });
 
   return (
     <section id="section-debug" className="space-y-4">
@@ -399,7 +405,7 @@ export function DebugSection() {
           <div className="mp-set-row-right">
             <button
               type="button"
-              onClick={handleExportLogs}
+              onClick={() => { setIslandReport(false); void handleExportLogs(); }}
               disabled={(exportModal.show && exportModal.status === 'exporting')}
               title={t('debug.exportLogs')}
               className="mp-btn mp-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
@@ -418,6 +424,22 @@ export function DebugSection() {
 
           </div>
         </div>
+
+        {tauriRuntime && backendOS === 'windows' && (
+          <div className="mp-set-row">
+            <div className="mp-set-row-left">
+              <div className="mp-set-row-label">{t('debug.islandReport')}</div>
+              <p className="text-xs text-text-secondary">{t('debug.islandReportHint')}</p>
+            </div>
+            <div className="mp-set-row-right">
+              <button type="button" className="mp-btn mp-btn-sm disabled:opacity-45"
+                disabled={exportModal.status === 'exporting'}
+                onClick={() => { setIslandReport(true); void handleExportIsland(); }}>
+                {t('debug.exportIsland')}
+              </button>
+            </div>
+          </div>
+        )}
 
           <>
             <div className="mp-set-row">
@@ -567,6 +589,20 @@ export function DebugSection() {
                       }}
                     />
                   </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{t('settings.fishingOverlayPlacementMode')}</span>
+                    <SelectDropdown
+                      ariaLabel={t('settings.fishingOverlayPlacementMode')}
+                      value={debugOverlay.placementMode ?? 'game'}
+                      options={[
+                        {value:'game', label:t('settings.fishingOverlayPlacementGame')},
+                        {value:'desktop', label:t('settings.fishingOverlayPlacementDesktop')},
+                      ]}
+                      triggerClassName="!h-8 text-xs"
+                      onChange={value => setDebugOverlay({placementMode: value === 'desktop' ? 'desktop' : 'game'})}
+                    />
+                  </div>
+                  {desktop && <p className="text-text-secondary">{t('settings.fishingOverlayPlacementModeHint')}</p>}
                   <p className="text-text-secondary">{t('debug.islandHint')}</p>
                 </>}
                 <div className="flex items-center justify-between gap-3 text-xs">
@@ -610,17 +646,13 @@ export function DebugSection() {
                 <div className="pt-3 border-t border-border space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-text-primary">
-                      {t('debug.debugOverlayPosition')}
+                      {desktop ? t('settings.fishingOverlayDesktopPosition') : t('debug.debugOverlayPosition')}
                     </span>
-                    {debugOverlay.position === 'custom' && (
+                    {position === 'custom' && (
                       <button
                         type="button"
                         onClick={() =>
-                          setDebugOverlay({
-                            position: 'top-left',
-                            customX: undefined,
-                            customY: undefined,
-                          })
+                          choosePosition(desktop ? 'top-center' : 'top-left')
                         }
                         className="mp-btn mp-btn-sm mp-btn-ghost inline-flex items-center gap-1"
                       >
@@ -635,14 +667,10 @@ export function DebugSection() {
                         key={pos}
                         type="button"
                         onClick={() =>
-                          setDebugOverlay({
-                            position: pos,
-                            customX: undefined,
-                            customY: undefined,
-                          })
+                          choosePosition(pos)
                         }
                         className={`px-2.5 py-1.5 text-xs font-medium rounded-[8px] border text-center transition-colors ${
-                          debugOverlay.position === pos
+                          position === pos
                             ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
                             : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                         }`}
@@ -651,9 +679,12 @@ export function DebugSection() {
                       </button>
                     ))}
                   </div>
-                  {debugOverlay.position === 'custom' && (
+                  {position === 'custom' && (
                     <p className="text-[11px] text-text-muted">
-                      {t('debug.debugOverlayCustomPos', {
+                      {desktop ? t('settings.fishingOverlayPosDesktopCustom', {
+                        x: debugOverlay.desktopCustomX ?? 0,
+                        y: debugOverlay.desktopCustomY ?? 0,
+                      }) : t('debug.debugOverlayCustomPos', {
                         x: debugOverlay.customX ?? 0,
                         y: debugOverlay.customY ?? 0,
                       })}
@@ -800,7 +831,8 @@ export function DebugSection() {
         show={exportModal.show}
         status={exportModal.status === 'idle' ? 'exporting' : exportModal.status}
         zipPath={exportModal.zipPath}
-        error={exportModal.error}
+        hint={islandReport ? t('debug.islandReportHint') : undefined}
+        error={exportModal.error === 'NO_ISLAND_EVENTS' ? t('debug.emptyIsland') : exportModal.error}
         onClose={closeExportModal}
         onOpen={openExportedFile}
       />

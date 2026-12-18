@@ -174,3 +174,5 @@
 }
 .mp-di .di-body:has([role=listbox]) .di-list {min-height:218px}
 .mp-di .di-body:has([role=listbox]) {animation:none}
+.mp-di .di-export {color:var(--mint);overflow-wrap:anywhere;cursor:pointer}
+.mp-di button:disabled {opacity:.5;cursor:default}

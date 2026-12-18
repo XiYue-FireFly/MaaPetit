@@ -26,13 +26,17 @@ function DebugOverlayActiveBridge() {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
 
-    void listen<{ position?: string; customX?: number; customY?: number }>(
+    void listen<{ desktop?: boolean; position?: string; customX?: number; customY?: number }>(
       'debug-overlay-position-changed',
       (event) => {
         if (disposed || !event.payload) return;
         const { customX, customY } = event.payload;
         if (typeof customX === 'number' && typeof customY === 'number') {
-          setDebugOverlay({
+          setDebugOverlay(event.payload.desktop ? {
+            desktopPosition: 'custom',
+            desktopCustomX: Math.round(customX),
+            desktopCustomY: Math.round(customY),
+          } : {
             position: 'custom',
             customX: Math.round(customX),
             customY: Math.round(customY),
@@ -265,6 +269,7 @@ export function DebugOverlaySyncBridge({ ready }: { ready: boolean }) {
     const visible =
       debugOverlay.enabled && (debugOverlay.showMode === 'always' || taskRunning);
 
+    const desktop = !!debugOverlay.island && debugOverlay.placementMode === 'desktop';
     void invoke('sync_debug_overlay', {
       options: {
         enabled: debugOverlay.enabled,
@@ -275,9 +280,10 @@ export function DebugOverlaySyncBridge({ ready }: { ready: boolean }) {
         islandMode: debugOverlay.islandMode,
         islandAutoHide: !!debugOverlay.islandAutoHide,
         islandHover: debugOverlay.islandHover !== false,
-        position: debugOverlay.position,
-        customX: debugOverlay.customX ?? null,
-        customY: debugOverlay.customY ?? null,
+        desktop,
+        position: desktop ? debugOverlay.desktopPosition ?? 'top-center' : debugOverlay.position,
+        customX: (desktop ? debugOverlay.desktopCustomX : debugOverlay.customX) ?? null,
+        customY: (desktop ? debugOverlay.desktopCustomY : debugOverlay.customY) ?? null,
         collapsed: debugOverlay.collapsed,
         antiCapture: debugOverlay.antiCapture,
         clickThroughLocked: debugOverlay.clickThroughLocked,

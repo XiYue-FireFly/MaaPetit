@@ -15,6 +15,16 @@ import {
 } from '@/utils/debugOverlayModel';
 
 describe('debugOverlayModel', () => {
+  it('keeps independent desktop and game coordinates, including negative monitors', () => {
+    const config = normalizeDebugOverlaySettings({
+      placementMode: 'desktop', desktopPosition: 'custom', desktopCustomX: -1250.6,
+      desktopCustomY: 0, position: 'custom', customX: 130, customY: 80,
+    });
+    expect(config).toMatchObject({ desktopPosition: 'custom', desktopCustomX: -1251, desktopCustomY: 0,
+      position: 'custom', customX: 130, customY: 80 });
+    expect(normalizeDebugOverlaySettings({ ...config, desktopCustomY: NaN }).desktopPosition).toBe('top-center');
+  });
+
   it('normalizes independent debugOverlay settings with safe bounds', () => {
     expect(normalizeDebugOverlaySettings({ antiCapture: false }).antiCapture).toBe(false);
     expect(normalizeDebugOverlaySettings(undefined)).toEqual(defaultDebugOverlaySettings);
@@ -32,6 +42,8 @@ describe('debugOverlayModel', () => {
       enabled: true,
       island: false,
       islandMode: 'full',
+      placementMode: 'game',
+      desktopPosition: 'top-center',
       islandAutoHide: false,
       islandHover: true,
       showMode: 'whenRunning',

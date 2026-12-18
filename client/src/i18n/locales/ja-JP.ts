@@ -1658,6 +1658,11 @@ export default {
     hover: 'ホバーで展開',
     summary: '上段を固定',
     full: '全体を固定',
+    islandReport: 'デバッグアイランド',
+    exportIsland: 'ログを出力',
+    exportSelection: '絞り込みを出力',
+    islandReportHint: '現在のイベントと過去24時間のエラーを匿名化したZIP。原文と画像は含みません。',
+    emptyIsland: '出力するイベントがありません',
     islandHint: '通常の記録は上書きし、エラーの記録は24時間だけ保存します。',
     debugOverlayTitle: 'デバッグ情報オーバーレイ',
     debugOverlayHint:
