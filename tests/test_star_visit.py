@@ -168,8 +168,8 @@ def test_visit_from_guest_hud_after_closing_nested_menus(marker, width):
     rt.capture.side_effect = [overlay, phone, guest, loading, blank]
 
     def find(pattern, *, frame, roi, anchor="auto", **kwargs):
-        if frame is guest and anchor == "hud" and pattern == marker == "回家":
-            return OCRHit(marker, (780, 60, 32, 18))
+        if frame is guest and anchor == "hud" and roi == star._RETURN_HOME_ROI and pattern == marker == "回家":
+            return OCRHit(marker, (855, 60, 32, 18))
         return None
 
     def phone_labels(*, frame, **kwargs):

@@ -173,8 +173,8 @@ def _multiplayer_entry(rt: Runtime, frame: Frame, gray: Frame) -> Point | None:
     if icon:
         return icon
     # A host's planet replaces the icon, but the button stays beside the phone.
-    # Isolate the label from the door icon and adjacent shortcuts.
-    home = rt.find_text("回家", roi=(770, 58, 55, 26), anchor="hud", frame=frame, exact=True)
+    # Reuse _RETURN_HOME_ROI so layouts without an F1 event slot or 16:10 scaling still match.
+    home = rt.find_text("回家", roi=_RETURN_HOME_ROI, anchor="hud", frame=frame, exact=True)
     if home and home.score >= .80:
         return hud_point(rt, 130, 40)
     # Esc alone is also present on menus. Require the phone's latency readout.
@@ -189,7 +189,7 @@ def open_panel(rt: Runtime, *, expired: Callable[[], bool] = _no_deadline) -> Fr
     # Glen Shop's multiplayer path, but never select My Star Code or change access.
     stage = 0
     escapes = 0
-    for _ in range(10):
+    for _ in range(13):
         if expired() or rt.stopped:
             return None
         frame = rt.capture()
