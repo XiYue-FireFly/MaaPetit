@@ -972,6 +972,24 @@ impl OverlayState {
         let anchor = anchor_state.rect();
         let limits = self.size_limits();
         let outcome = self.geometry.recompute_for_anchor(limits, anchor, scale);
+        // Keep resize and layout pending even when overlap or creation defers display.
+        if outcome.size_changed {
+            self.geometry_revision = self.geometry_revision.wrapping_add(1);
+        }
+        if self.geometry.has_measured_size
+            && (outcome.size_changed || outcome.fit_scale_changed || outcome.scale_factor_changed)
+        {
+            let prev_resync = self
+                .pending_layout_event
+                .as_ref()
+                .is_some_and(|prev| prev.resync_requested);
+            self.pending_layout_event = Some(build_layout_event(
+                outcome.resolved,
+                scale,
+                outcome.scale_factor_changed || prev_resync,
+            ));
+        }
+
         let width_px = self.geometry.width_px();
         let height_px = self.geometry.height_px();
         let pos = compute_fishing_anchor_position(
@@ -1027,22 +1045,6 @@ impl OverlayState {
         }
 
         let need_show = currently_hidden || self.hidden_by_game_state;
-        if outcome.size_changed {
-            self.geometry_revision = self.geometry_revision.wrapping_add(1);
-        }
-        if self.geometry.has_measured_size
-            && (outcome.size_changed || outcome.fit_scale_changed || outcome.scale_factor_changed)
-        {
-            let prev_resync = self
-                .pending_layout_event
-                .as_ref()
-                .is_some_and(|prev| prev.resync_requested);
-            self.pending_layout_event = Some(build_layout_event(
-                outcome.resolved,
-                scale,
-                outcome.scale_factor_changed || prev_resync,
-            ));
-        }
         let geometry_revision = self.geometry_revision;
         let reposition_revision = self.reposition_revision;
         let pending_resize = self.applied_geometry_revision < geometry_revision;

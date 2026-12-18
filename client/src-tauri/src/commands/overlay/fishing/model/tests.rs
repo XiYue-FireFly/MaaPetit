@@ -1437,3 +1437,59 @@ fn desktop_mode_hides_when_overlapping_foreground_game_and_shows_when_clear() {
     );
     assert!(matches!(action_mon2, ShowAndUpdate { position: Some((2200, 24)), .. }));
 }
+
+#[test]
+fn desktop_restore_keeps_resize_and_layout_after_hidden_work_area_and_dpi_change() {
+    let mut state = OverlayState::default();
+    let monitor1 = work_rect();
+    assert!(state.apply_synced_options(FishingOverlayOptions {
+        enabled: true,
+        visible: true,
+        preview: false,
+        ui_mode: "dynamic-island".to_string(),
+        placement_mode: "desktop".to_string(),
+        position: "custom".to_string(),
+        desktop_custom_x: Some(718.0),
+        desktop_custom_y: Some(12.0),
+        ..Default::default()
+    }));
+    state.measure(Measurement {
+        scale: 1.0,
+        anchor: monitor1,
+        width: 484.0,
+        height: 106.0,
+        header: Some(106.0),
+        ratio: Some(1.0),
+    });
+
+    // A DPI change on the hide path must still reach the window on restore.
+    state.applied_geometry_revision = state.geometry_revision;
+    let smaller = ScreenRect {
+        right: 400,
+        ..monitor1
+    };
+    let blocked = DesktopFree {
+        work_area: smaller,
+        game_foreground_rect: Some(monitor1),
+    };
+    assert!(matches!(
+        state.plan_reconcile_step(true, Some(true), blocked, 1.5, true, Instant::now()),
+        Hide { .. }
+    ));
+    let clear = DesktopFree {
+        work_area: smaller,
+        game_foreground_rect: None,
+    };
+    match state.plan_reconcile_step(true, Some(false), clear, 1.5, true, Instant::now()) {
+        ShowAndUpdate {
+            resize: Some(size),
+            layout_event: Some(event),
+            ..
+        } => {
+            assert_eq!(size, (event.applied_width_px, event.applied_height_px));
+            assert!(size.0 <= 400);
+            assert!(event.resync_requested);
+        }
+        _ => panic!("missing resize or layout after DPI change while hidden"),
+    }
+}
