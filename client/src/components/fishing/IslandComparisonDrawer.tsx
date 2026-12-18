@@ -295,22 +295,12 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
                 )}
               </div>
 
-              <div className="relative h-[86px] pt-3">
-                {/* 均值参考虚线 */}
-                {avgCph > 0 && (
-                  <div
-                    className="pointer-events-none absolute right-0 left-0 border-t border-dashed border-amber-400/70"
-                    style={{
-                      bottom: `${Math.min(92, Math.max(18, (avgCph / maxBarCph) * 62 + 18))}px`,
-                    }}
-                  />
-                )}
-
+              <div className="relative h-[90px] pt-3">
                 <div className="grid h-full items-end gap-1.5" style={{ gridTemplateColumns: `repeat(${recentBars.length}, minmax(0, 1fr))` }}>
                   {recentBars.map((s) => {
                     const isA = s.id === sessionA?.id;
                     const isB = s.id === sessionB?.id;
-                    const pct = s.cph > 0 ? Math.max(12, Math.round((s.cph / maxBarCph) * 100)) : 6;
+                    const pct = (s.cph / maxBarCph) * 100;
                     const aboveAvg = avgCph > 0 && s.cph >= avgCph;
 
                     return (
@@ -328,7 +318,7 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
                       >
                         <span
                           className={clsx(
-                            'text-[8.5px] font-bold leading-none tabular-nums',
+                            'inline-flex items-center gap-0.5 text-[8.5px] font-bold leading-none tabular-nums',
                             isA
                               ? isLight
                                 ? 'text-sky-700'
@@ -342,10 +332,11 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
                                   : 'text-slate-300',
                           )}
                         >
+                          {s.isBestCph && <Crown className="pointer-events-none h-2.5 w-2.5 text-amber-400 drop-shadow" />}
                           {s.cph > 0 ? Math.round(s.cph) : '—'}
                         </span>
 
-                        <div className="relative flex h-[54px] w-full items-end justify-center">
+                        <div className="relative flex h-[54px] shrink-0 w-full items-end justify-center">
                           <div
                             style={{ height: `${pct}%` }}
                             className={clsx(
@@ -361,8 +352,11 @@ export const IslandComparisonDrawer = memo(function IslandComparisonDrawer({
                                       : 'bg-slate-400/45 group-hover:bg-slate-300/65',
                             )}
                           />
-                          {s.isBestCph && (
-                            <Crown className="pointer-events-none absolute -top-2.5 h-2.5 w-2.5 text-amber-400 drop-shadow" />
+                          {avgCph > 0 && (
+                            <div
+                              className="pointer-events-none absolute -inset-x-[3px] border-t border-dashed border-amber-400/70"
+                              style={{ bottom: `${(avgCph / maxBarCph) * 100}%` }}
+                            />
                           )}
                         </div>
 

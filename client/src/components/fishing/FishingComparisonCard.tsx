@@ -257,15 +257,7 @@ export function FishingComparisonCard({
                   )}
                 </div>
 
-                <div className="relative h-[132px] pt-5">
-                  {avgCph > 0 && (
-                    <div
-                      className="pointer-events-none absolute right-0 left-0 border-t border-dashed border-amber-500/75"
-                      style={{
-                        bottom: `${Math.min(110, Math.max(26, (avgCph / maxBarCph) * 84 + 26))}px`,
-                      }}
-                    />
-                  )}
+                <div className="relative h-[142px] pt-5">
                   <div
                     className="grid h-full items-end gap-2"
                     style={{
@@ -275,8 +267,7 @@ export function FishingComparisonCard({
                     {recentBars.map((s) => {
                       const isA = s.id === sessionA?.id;
                       const isB = s.id === sessionB?.id;
-                      const barPct =
-                        s.cph > 0 ? Math.max(10, Math.round((s.cph / maxBarCph) * 100)) : 5;
+                      const barPct = (s.cph / maxBarCph) * 100;
                       const aboveAvg = avgCph > 0 && s.cph >= avgCph;
 
                       return (
@@ -292,7 +283,7 @@ export function FishingComparisonCard({
                         >
                           <span
                             className={clsx(
-                              'text-[10px] font-bold leading-none tabular-nums',
+                              'inline-flex items-center gap-1 text-[10px] font-bold leading-none tabular-nums',
                               isA
                                 ? 'text-sky-600 dark:text-sky-300'
                                 : isB
@@ -300,10 +291,11 @@ export function FishingComparisonCard({
                                   : 'text-text-secondary',
                             )}
                           >
+                            {s.isBestCph && <Crown className="pointer-events-none h-3.5 w-3.5 text-amber-500" />}
                             {s.cph > 0 ? formatOne(s.cph) : '—'}
                           </span>
 
-                          <div className="relative flex h-[78px] w-full items-end justify-center">
+                          <div className="relative flex h-[78px] shrink-0 w-full items-end justify-center">
                             <div
                               style={{ height: `${barPct}%` }}
                               className={clsx(
@@ -317,12 +309,15 @@ export function FishingComparisonCard({
                                       : 'bg-text-muted/35 group-hover:bg-text-muted/60',
                               )}
                             />
-                            {s.isBestCph && (
-                              <Crown className="pointer-events-none absolute -top-3.5 h-3.5 w-3.5 text-amber-500" />
+                            {avgCph > 0 && (
+                              <div
+                                className="pointer-events-none absolute -inset-x-1 border-t border-dashed border-amber-500/75"
+                                style={{ bottom: `${(avgCph / maxBarCph) * 100}%` }}
+                              />
                             )}
                           </div>
 
-                          <div className="flex flex-col items-center leading-tight max-w-full">
+                          <div className="flex h-[26px] shrink-0 flex-col items-center leading-tight max-w-full">
                             <span
                               className={clsx(
                                 'truncate max-w-full text-[10px] font-semibold tabular-nums',

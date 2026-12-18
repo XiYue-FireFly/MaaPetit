@@ -433,7 +433,7 @@ export function FishingDynamicIsland({
       : (vm.prevHour?.cph ?? vm.primaryModeCph);
   const estEfficiency = vm.curHour?.cph ?? vm.primaryModeCph;
   const activeSession = vm.activeSession ?? null;
-  const versionBadgeText = activeSession?.appVersion
+  const versionBadgeText = dataScope === 'session' && activeSession?.appVersion
     ? formatAppVersionTag(activeSession.appVersion)
     : '';
   const deltaVsAvg = dataScope === 'session' ? (activeSession?.deltaVsAvgPct ?? null) : null;
