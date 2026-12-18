@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from maapetit.agent.daily.runtime import Runtime, RESOURCE
-from maapetit.agent.game_view import GameViewport
+from maapetit.agent.game_view import GameViewport, hud_point
 from maapetit.agent.img_types import Frame
 from maapetit.agent.ort_ctypes import create_ort_session
 from maapetit.agent.star_clipboard import ClipboardNotice, TextClipboard
@@ -168,9 +168,27 @@ def _no_deadline() -> bool:
     return False
 
 
+def _multiplayer_entry(rt: Runtime, frame: Frame, gray: Frame) -> Point | None:
+    icon = match(gray, "multiplayer_entry", (0, 0, 300, 155))
+    if icon:
+        return icon
+    # A host's planet replaces the icon, but the button stays beside the phone.
+    # Isolate the label from the door icon and adjacent shortcuts.
+    home = rt.find_text("回家", roi=(770, 58, 55, 26), anchor="hud", frame=frame, exact=True)
+    if home and home.score >= .80:
+        return hud_point(rt, 130, 40)
+    # Esc alone is also present on menus. Require the phone's latency readout.
+    hits = rt.ocr(roi=(0, 0, 300, 155), anchor="hud", frame=frame)
+    labels = {"".join(hit.text.lower().split()) for hit in hits if hit.score >= .80}
+    if "esc" in labels and any(re.fullmatch(r"\d+ms", label) for label in labels):
+        return hud_point(rt, 130, 40)
+    return None
+
+
 def open_panel(rt: Runtime, *, expired: Callable[[], bool] = _no_deadline) -> Frame | None:
     # Glen Shop's multiplayer path, but never select My Star Code or change access.
     stage = 0
+    escapes = 0
     for _ in range(10):
         if expired() or rt.stopped:
             return None
@@ -192,11 +210,17 @@ def open_panel(rt: Runtime, *, expired: Callable[[], bool] = _no_deadline) -> Fr
                 stage = 2
                 continue
             if stage == 0:
-                icon = match(gray, "multiplayer_entry", (0, 0, 300, 155))
+                icon = _multiplayer_entry(rt, frame, gray)
                 if icon:
-                    if expired() or not rt.click(*icon, hold_alt=True):
+                    if expired() or rt.stopped or not rt.click(*icon, hold_alt=True):
                         return None
                     stage = 1
+                    continue
+                # Recheck every layer after Esc. Never back out once navigation starts.
+                if escapes < 3:
+                    if expired() or rt.stopped or not rt.press_key("menu", post_delay=.65):
+                        return None
+                    escapes += 1
                     continue
         rt.sleep(.25)
     return None
