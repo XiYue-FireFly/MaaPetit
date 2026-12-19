@@ -960,6 +960,7 @@ export default {
     hdrBrightnessHint: 'Windows の SDR ホワイトレベルを基準にトーンマッピング輝度を微調整します（50%–150%、既定 100%）',
     fishingOverlay: '釣り統計オーバーレイ',
     fishingOverlayHint: 'ゲーム画面上に半透明のリアルタイム釣りレポートを表示します。',
+    fishingOverlayCaptureFailed: 'キャプチャから除外できませんでした。ゲームの認識を妨げないよう釣りオーバーレイを一時的に非表示にし、30 秒後に再試行します。',
     overlayAntiCapture: 'キャプチャから除外',
     overlayAntiCaptureHint: '既定ではオンです。オフにすると、スクリーンショット、録画、リモートデスクトップにこのパネルが映り、取得方式によってはゲームの画像認識に影響します。',
     fishingOverlayShowMode: '表示タイミング',

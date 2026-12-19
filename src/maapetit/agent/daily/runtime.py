@@ -174,6 +174,7 @@ class PopupCooldowns:
 
 
 class Runtime:
+    retry_empty_capture = False
     display_profile = DisplayProfile.WINDOWED
     frame_viewport: GameViewport | None = None
     _viewport_generation: int | None = None
@@ -269,6 +270,14 @@ class Runtime:
         job = self.controller.post_screencap()
         job.wait()
         frame = self.controller.cached_image if job.succeeded else None
+        # FramePool can briefly return an empty frame. Retry before parse_frame
+        # triggers the session safety stop, never reusing a failed job's cache.
+        if self.retry_empty_capture and (frame is None or frame.size == 0):
+            self.sleep(0.05)
+            self._foreground_guard()
+            job = self.controller.post_screencap()
+            job.wait()
+            frame = self.controller.cached_image if job.succeeded else None
         elapsed_ms = (_wall_time.perf_counter() - t0) * 1000.0
         if session is not None and stop_on_bad_frame:
             viewport, valid_frame = session.parse_frame(frame)

@@ -958,6 +958,7 @@ export default {
     hdrBrightnessHint: '依系統 SDR 參考白微調色調映射亮度（50%–150%，預設 100%）',
     fishingOverlay: '釣魚資料懸浮窗',
     fishingOverlayHint: '在遊戲畫面上疊加半透明即時釣魚日報。',
+    fishingOverlayCaptureFailed: '防截圖失敗。為避免影響遊戲辨識，已暫時隱藏釣魚懸浮窗，30 秒後自動重試。',
     overlayAntiCapture: '防截圖',
     overlayAntiCaptureHint: '預設開啟。關閉後，截圖、錄影和遠端桌面可能顯示此懸浮窗，部分擷取方式可能影響遊戲辨識。',
     fishingOverlayShowMode: '顯示時機',

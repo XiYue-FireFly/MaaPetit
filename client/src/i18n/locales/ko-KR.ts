@@ -960,6 +960,7 @@ export default {
     hdrBrightnessHint: 'Windows SDR 화이트 레벨을 기준으로 톤 매핑 밝기를 미세 조정합니다 (50%–150%, 기본값 100%)',
     fishingOverlay: '낚시 통계 오버레이',
     fishingOverlayHint: '게임 화면 위에 반투명 실시간 낚시 리포트를 표시합니다.',
+    fishingOverlayCaptureFailed: '캡처 방지에 실패했습니다. 게임 인식을 방해하지 않도록 낚시 오버레이를 잠시 숨기고 30초 후에 다시 시도합니다.',
     overlayAntiCapture: '화면 캡처에서 제외',
     overlayAntiCaptureHint: '기본값은 켜짐입니다. 끄면 스크린샷, 녹화 및 원격 데스크톱에 이 창이 표시될 수 있으며 캡처 방식에 따라 게임 인식에 영향을 줄 수 있습니다.',
     fishingOverlayShowMode: '표시 시점',

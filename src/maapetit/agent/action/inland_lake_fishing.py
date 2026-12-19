@@ -5057,6 +5057,7 @@ class InlandLakeFishingAction(CustomAction):
 
     def run(self, context, argv) -> bool:
         runtime = Runtime(context)
+        runtime.retry_empty_capture = True
         adapter = runtime._foreground_input()
         params = parse_custom_param(argv.custom_action_param)
         result = run_inland_lake_fishing(

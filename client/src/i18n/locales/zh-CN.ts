@@ -958,6 +958,7 @@ export default {
     hdrBrightnessHint: '基于系统 SDR 参考白微调色调映射亮度（50%–150%，默认 100%）',
     fishingOverlay: '钓鱼数据悬浮窗',
     fishingOverlayHint: '在游戏画面上叠加半透明实时钓鱼日报。',
+    fishingOverlayCaptureFailed: '防截屏失败。为避免遮挡游戏识别，已暂时隐藏钓鱼悬浮窗，30 秒后自动重试。',
     overlayAntiCapture: '防截屏',
     overlayAntiCaptureHint: '默认开启。关闭后，截图、录屏和远程桌面可能显示此悬浮窗，部分截图方式下可能影响游戏识别。',
     fishingOverlayShowMode: '显示时机',

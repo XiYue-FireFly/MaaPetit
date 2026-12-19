@@ -965,6 +965,7 @@ export default {
     hdrBrightnessHint: 'Fine-tune tone-mapped brightness relative to Windows SDR white level (50%–150%, default 100%)',
     fishingOverlay: 'Fishing Stats Overlay',
     fishingOverlayHint: 'Display a translucent live fishing report above the game window.',
+    fishingOverlayCaptureFailed: 'Capture protection failed. The fishing overlay is hidden to avoid interfering with game recognition. Retrying in 30 seconds.',
     overlayAntiCapture: 'Exclude from capture',
     overlayAntiCaptureHint: 'On by default. Turn off to show this overlay in supported screenshots, recordings and remote desktop sessions. Some capture methods may then affect game recognition.',
     fishingOverlayShowMode: 'Visibility',
