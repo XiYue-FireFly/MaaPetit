@@ -871,7 +871,12 @@ let helper = linux.portal()?;
         // 发起连接
         let conn_id = controller.post_connection().map_err(|e| e.to_string())?;
 
-        update_instance_controller(&state_arc, &instance_id, controller, config,&ticket,true, None)?;
+        let isolated_window = match &config {
+            Win32 { handle, screencap_method, .. }
+                if *screencap_method == Win32ScreencapMethod::FRAME_POOL.bits() => Some(*handle),
+            _ => None,
+        };
+        update_instance_controller(&state_arc, &instance_id, controller, config,&ticket,true, isolated_window)?;
         Ok(conn_id)
     })
     .await
@@ -1399,15 +1404,46 @@ mod linux_controller_tests {
 }
 
 /// Never block automation to obtain a decorative overlay target.
+fn radiant_instance_eligible(
+    stop_requested: bool,
+    has_controller: bool,
+    has_isolated_window: bool,
+    competing_controller: bool,
+) -> bool {
+    !stop_requested && has_controller && has_isolated_window && !competing_controller
+}
+
 pub fn radiant_target(state: &MaaState, id: &str) -> Option<(u64, u64)> {
     let instances = state.instances.try_lock().ok()?;
     let instance = instances.get(id)?;
     let handle = instance.isolated_window?;
-    if instance.stop.requested() || instance.controller.is_none()
-        || !instance.tasker.as_ref()?.running()
-        || instances.iter().any(|(other, run)| other != id && run.controller.is_some() && run.isolated_window.is_none())
-    {
+    // A natural last cast can finish the task before its effect has played.
+    // Explicit stops and controller/generation changes still invalidate it.
+    let competing_controller = instances.iter().any(|(other, run)| {
+        other != id && run.controller.is_some() && run.isolated_window.is_none()
+    });
+    if !radiant_instance_eligible(
+        instance.stop.requested(),
+        instance.controller.is_some(),
+        true,
+        competing_controller,
+    ) {
         return None;
     }
     Some((handle, instance.start_generation))
+}
+
+#[cfg(test)]
+mod radiant_target_tests {
+    use super::radiant_instance_eligible;
+
+    #[test]
+    fn allows_natural_completion_but_rejects_explicit_stop_and_unsafe_targets() {
+        // Tasker completion is intentionally not part of this eligibility check.
+        assert!(radiant_instance_eligible(false, true, true, false));
+        assert!(!radiant_instance_eligible(true, true, true, false));
+        assert!(!radiant_instance_eligible(false, false, true, false));
+        assert!(!radiant_instance_eligible(false, true, false, false));
+        assert!(!radiant_instance_eligible(false, true, true, true));
+    }
 }

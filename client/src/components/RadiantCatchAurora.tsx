@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import { subscribeRadiantCatch } from '@/services/radiantCatchEventService';
@@ -9,22 +10,45 @@ import { isTauri } from '@/utils/paths';
 
 export function RadiantCatchAurora() {
   const { t } = useTranslation();
+  const [pulseKey, setPulseKey] = useState<number | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (!isTauri()) return;
     return subscribeRadiantCatch(({ instance_id, data }) => {
+      if (document.visibilityState !== 'visible') return;
+      const showFallback = () => {
+        setPulseKey(current => (current ?? 0) + 1);
+        if (timerRef.current) clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => {
+          setPulseKey(null);
+          timerRef.current = null;
+        }, 8_400);
+      };
+      if (!isTauri()) {
+        showFallback();
+        return;
+      }
       const { delivery } = useAppStore.getState().externalNotification;
-      if (delivery.sendOnRadiantCatch === false) return;
       const place = t(data.mode === 'inland_lake' ? 'radiantCatch.pond' : 'radiantCatch.coast');
       const cast = data.cast_index == null ? '' : t('radiantCatch.cast', { n: data.cast_index });
       const name = data.fish_name?.trim();
       const title = name ? `${t('stats.fishing.radiant.badge')} · ${name}` : t('radiantCatch.fallbackFish');
-      void invoke('show_radiant_catch', {
+      void invoke<boolean>('show_radiant_catch', {
         instanceId: instance_id,
         whale: delivery.radiantWhale === true,
         fish: name && Array.from(title).length > 40 ? name : title,
         detail: [place, cast].filter(Boolean).join(' · '),
-      }).catch(error => loggers.app.warn('[radiant-catch] Effect skipped', error));
+      }).then(played => {
+        if (!played) showFallback();
+      }).catch(error => {
+        loggers.app.warn('[radiant-catch] Effect skipped', error);
+        showFallback();
+      });
     });
   }, [t]);
-  return null;
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+  if (pulseKey === null) return null;
+  return createPortal(
+    <div key={pulseKey} className="radiant-catch-aurora-layer" data-testid="radiant-catch-aurora" aria-hidden="true" />,
+    document.body,
+  );
 }

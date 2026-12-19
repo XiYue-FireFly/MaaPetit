@@ -16,6 +16,7 @@ pub(super) mod star_order;
 pub(in crate::commands) mod z_order;
 
 pub(crate) fn close(app: &AppHandle) {
+    radiant::close(app);
     star_order::close(app);
     destroy_fishing_overlay(app);
     destroy_debug_overlay(app);

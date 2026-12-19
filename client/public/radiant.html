@@ -111,7 +111,9 @@
     <div id="fx" aria-hidden="true"></div>
     <script>
       const $ = (id) => document.getElementById(id);
+      window.startRadiant = async () => {
       const [fishName, detail, showWhale] = window.radiantCatch;
+      const animations = [];
       const fish =
         '<svg viewBox="0 0 116 76"><path fill="#90f6ef" d="M38 35Q9 6 3 11L12 37 3 65Q19 63 38 43M46 22Q55 -10 78 9L81 24M45 54L60 74 81 55"/><path fill="url(#scales)" d="M22 38Q64 -18 113 35Q74 92 22 38"/><path fill="#fff9" d="M34 43Q70 59 107 39Q75 82 34 43"/><circle cx="91" cy="31" r="5" fill="#19354a"/><circle cx="92" cy="29" r="1.8" fill="white"/><path fill="#fff" d="M59 16L62 27 73 30 62 33 59 44 56 33 45 30 56 27Z"/></svg>';
       function add(cls, html, frames, duration, delay = 0) {
@@ -119,7 +121,7 @@
         node.className = cls;
         node.innerHTML = html;
         $("fx").append(node);
-        node.animate(frames, { duration, delay, fill: "both" });
+        animations.push(node.animate(frames, { duration, delay, fill: "both" }).finished.catch(() => {}));
         return node;
       }
       const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -156,6 +158,8 @@
 
       island.querySelector("b").textContent = fishName;
       island.querySelector("span").textContent = detail;
+      await Promise.all(animations);
+      document.title = "radiant-finished";
       // Draw only the upper half at a bounded resolution and frame rate.
       function playSky() {
         const canvas = document.createElement("canvas");
@@ -195,8 +199,13 @@
         function line(x, y, x1, y1, ...colors) {
           return stops(g.createLinearGradient(x, y, x1, y1), colors);
         }
+        const paths = new Map();
         function path(d, color, stroke, width = 1) {
-          let p = new Path2D(d);
+          let p = paths.get(d);
+          if (!p) {
+            p = new Path2D(d);
+            paths.set(d, p);
+          }
           if (color) {
             g.fillStyle = color;
             g.fill(p);
@@ -587,6 +596,7 @@
         }
         requestAnimationFrame(frame);
       }
+      };
     </script>
   </body>
 </html>
