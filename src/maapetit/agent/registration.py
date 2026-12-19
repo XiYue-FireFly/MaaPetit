@@ -216,9 +216,8 @@ def agent_recognition(name: str) -> Callable[[type[_RecognitionT]], type[_Recogn
         ) -> CustomRecognition.AnalyzeResult | Rect | list[int] | np.ndarray[Any, Any] | tuple[int, int, int, int] | None:
             task_id = getattr(getattr(argv, "task_detail", None), "task_id", 0)
             try:
-                with model_metrics_scope(
-                    action=str(getattr(argv, "node_name", "") or name),
-                ):
+                node_name = str(getattr(argv, "node_name", "") or name)
+                with model_metrics_scope(action=node_name):
                     with task_session(context, task_id) as session:
                         while True:
                             generation = session.generation if session else 0
@@ -241,7 +240,7 @@ def agent_recognition(name: str) -> Callable[[type[_RecognitionT]], type[_Recogn
                                 started_at = time.monotonic()
                                 result = analyze(self, context, argv)
                                 hud_log(
-                                    f"{argv.node_name} · {name} · {'miss' if result is None else 'hit'}"
+                                    f"{node_name} · {name} · {'miss' if result is None else 'hit'}"
                                     f" · {(time.monotonic() - started_at) * 1000:.2f} ms",
                                     action=name, detail=True, task_id=task_id,
                                 )
@@ -250,7 +249,7 @@ def agent_recognition(name: str) -> Callable[[type[_RecognitionT]], type[_Recogn
                             except Exception as error:
                                 if session:
                                     session.evidence.save("recognition_exception", str(error), details={
-                                        "node": argv.node_name, "recognition": name,
+                                        "node": node_name, "recognition": name,
                                         "traceback": traceback.format_exc()[-3000:]},
                                         generation=session.generation)
                                 raise
