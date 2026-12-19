@@ -1,11 +1,17 @@
 import notifications from './notifications/zh-TW';
+import chromeBundle from './chrome/zh-TW';
 
 export default {
+  ...chromeBundle,
   handbook: {
     plusSuffix: "（進階）",
     locateOnIslet: "點亮",
     coinsAmount: "{{price}} 碎錢",
     creatureAlbum: "遊戲圖鑑",
+    albumDetailed: "詳細",
+    albumCompact: "精簡",
+    albumRemaining: "還差 {{remaining}} 種",
+    albumComplete: "已集齊",
     creatureAlbumHint: "依遊戲預設順序分組，篩選後保留原格號。進度以整組計算。",
     otherCreatures: "其他生物",
     creatureSearchPlaceholder: "搜尋生物名稱、套裝或拼音",
@@ -651,7 +657,11 @@ export default {
       "succeeded": "已抵達 {{target}} 的星球，可直接在遊戲中操作。",
       "cancelled": "已取消星空碼拜訪。",
       "timeout": "等待拜訪結果逾時，請檢查遊戲內提示，未重複發起請求。",
-      "failedFallback": "星空碼拜訪未完成，請檢查遊戲內提示後重試。"
+      "failedFallback": "星空碼拜訪未完成，請檢查遊戲內提示後重試。",
+      "copyConfirmTitle": "將覆蓋剪貼簿",
+      "copyConfirmMessage": "「一鍵前往」會把星空碼 {{code}} 複製到剪貼簿，剪貼簿裡原有的內容（包括圖片和檔案）會被取代。",
+      "copyConfirmSkipToday": "今日內不再提示",
+      "copyFailed": "星空碼未能複製到剪貼簿，仍會嘗試拜訪。"
     },
     "mine": "本人發佈",
     "search": "搜尋頻道",
@@ -958,6 +968,7 @@ export default {
     hdrBrightnessHint: '依系統 SDR 參考白微調色調映射亮度（50%–150%，預設 100%）',
     fishingOverlay: '釣魚資料懸浮窗',
     fishingOverlayHint: '在遊戲畫面上疊加半透明即時釣魚日報。',
+    fishingOverlayCaptureFailed: '防截圖失敗。為避免影響遊戲辨識，已暫時隱藏釣魚懸浮窗，30 秒後自動重試。',
     overlayAntiCapture: '防截圖',
     overlayAntiCaptureHint: '預設開啟。關閉後，截圖、錄影和遠端桌面可能顯示此懸浮窗，部分擷取方式可能影響遊戲辨識。',
     fishingOverlayShowMode: '顯示時機',
@@ -1466,7 +1477,7 @@ export default {
     collapse: '摺疊上方面板',
     scrollToLogs: '查看日誌',
     freeOpenSourceNotice:
-      '【免費開源聲明】MaaPetit 完全免費開源，官方從未在閒魚/淘寶等任何平台販售，若您為付費購買請立即申請退款並檢舉賣家！官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401',
+      '【免費開源聲明】MaaPetit 完全免費開源，官方從未在閒魚/淘寶等任何平台販售，若您為付費購買請立即申請退款並檢舉賣家！官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     // 日誌訊息
     messages: {
       // 連接訊息
@@ -1539,7 +1550,7 @@ export default {
     freeNoticeTitle: '免費開源防詐騙聲明',
     freeNoticeBody:
       'MaaPetit 完全免費開源，官方從未在閒魚、淘寶、拼多多等任何平台販售，也不存在付費卡密或啟用碼。如果您是透過付費購買取得的本軟體，請立即申請退款並檢舉賣家！',
-    freeNoticeChannels: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 · 官方儲存庫：',
+    freeNoticeChannels: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135 · 官方儲存庫：',
     freeNoticeMirrorNote:
       '註：Mirror醬 僅為可選第三方高速下載通道，軟體本體 100% 免費，與任何收費商家無關。',
   },
@@ -2445,6 +2456,15 @@ export default {
         shortLabel: '足跡',
         hint: '手動開啟足跡手冊時自動領取常駐卡片與每日繞圈獎勵，領完不強制關閉頁面',
       },
+      AssistStarOrder: {
+        label: '星訂單整點提醒',
+        shortLabel: '星訂單',
+        hint: '整點顯示小鈴鐺，沿用已啟用的外部通知。靜音僅關閉本機鈴聲。',
+        mute: '靜音',
+        unmute: '恢復鈴聲',
+        title: '星訂單已更新',
+        message: '開啟遊戲查看本輪星訂單。',
+      },
       AssistEncyclopedia: {
         label: '萬象收藏自動領取',
         shortLabel: '圖鑑',
@@ -2469,6 +2489,10 @@ export default {
         title: '採集與小遊戲',
         desc: '釣魚、趕海、捕蟲、烹飪與節奏舞台',
       },
+      claimAndRemind: {
+        title: '領獎與提醒',
+        desc: '開啟手冊自動領獎，星訂單於整點提醒',
+      },
       claim: {
         title: '介面自動領獎',
         desc: '手動開啟對應介面時自動清空待領角標，平時零 OCR 開銷',
@@ -2485,7 +2509,7 @@ export default {
     freeNoticeBody:
       'MaaPetit 完全免費開源，官方從未在閒魚、淘寶、拼多多等任何平台販售，也不存在付費卡密或啟用碼。如果您是透過付費購買取得的本軟體，請立即申請退款並檢舉賣家！',
     freeNoticeChannels:
-      '官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401',
+      '官方儲存庫：https://github.com/architect9331/MaaPetit · 官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     freeNoticeMirrorNote:
       '註：Mirror醬 僅為可選第三方高速下載通道，軟體本體 100% 免費，與任何收費商家無關。',
     disclaimerBody: 'MaaPetit 是非官方的開源工具，與遊戲開發商無關。它僅透過截圖和模擬鍵鼠操作《星布谷地》，不修改遊戲檔案，也不讀寫記憶體，但第三方工具仍可能不符合遊戲規範。',
@@ -2509,7 +2533,7 @@ export default {
     welcomeTitle: '歡迎使用 MaaPetit',
     welcomeSubtitle: '《星布谷地》桌面自動化與種植規劃夥伴，完成 {{count}} 步即可開始日常掛機。',
     githubRepo: 'GitHub 官方儲存庫',
-    qqGroup: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401',
+    qqGroup: '官方 QQ 群：1131051992 / 1139251633 / 1129074063 / 1140330401 / 633120135',
     agreeContinue: '同意並繼續',
     createQueueTitle: '建立第一個任務佇列',
     recommended: '推薦',
@@ -2783,10 +2807,10 @@ export default {
     rowsN: '{{n}} 列',
     colsN: '{{n}} 欄',
     clearGarden: '清空花朵',
-    cellBlockedTooltip: '{{name}}：周圍 8 格（九宮格內）無空位，無法參與雜交判定！',
+    cellBlockedTooltip: '{{name}} 上下左右都沒有出苗空位，其他花株仍可與它配對。',
     cellActiveTooltip: '{{name}}：目標判定 {{target}} 次{{byproduct}}',
     cellByproductSuffix: ' · 串色副產物 {{count}} 次',
-    emptyCellTooltip: '空地（可為周圍九宮格花朵提供雜交出苗位）',
+    emptyCellTooltip: '空地可供上下左右相鄰的花株出苗。',
     obstacleCellTooltip: '障礙物（河／崖／建築／道路：不可種花，也不算有效空位；右鍵擦除）',
     blockedBadge: '受阻',
     emptyBadge: '空位',
@@ -2851,7 +2875,7 @@ export default {
     strictNoByproductLabel: '嚴格防串色（禁止親本自交出副產物）',
     byproductRiskNotice: '提示：該配方親本相鄰自交會串出「{{colors}}」，預設在同分時自動避讓；勾選上方可強制零串色。',
     probPanelTitle: '次日目標產出期望與機率分佈（估算參考）',
-    probDisclaimer: '說明：單次雜交的基礎成功率由遊戲伺服器結算且未在用戶端公開，因此無法直接給出絕對準確的期望對比；此處結合官方澆水加成與空位碰撞模型做參考估算，用於直觀觀察不同陣型的撞格損耗與產出分佈趨勢。',
+    probDisclaimer: '計算器在周圍 8 格內配對，只將上下左右的空格計為出苗位。產量依參考成功率、澆水加成和多株爭用同一空位的情況估算，實際結果可能不同。',
     baseRateLabel: '單次基礎成功率（參考）',
     effectiveRateLabel: '加成後參考單次率',
     expectedDailyYield: '預計目標日產期望',
@@ -2866,7 +2890,7 @@ export default {
     optimalTitle: '一鍵產生 {{rows}}×{{cols}} 最佳高判定陣型',
     optimalDesc: '支援在無限草地或自訂不規則地形下，兼顧親本數量、避串色、空位碰撞與緊湊度即時求解最佳擺法。',
     generate: '選用',
-    blockedWarning: '目前有 {{count}} 株花周圍 8 格（3×3 九宮格內）沒有有效空位，它們當天不會參與雜交判定。',
+    blockedWarning: '{{count}} 株花上下左右都沒有出苗空位。計算器將它們自身的判定計為 0 次，其他花株仍可與它們配對。',
     collectionTitle: '全花系圖鑑收集進度',
     collectionDesc: '勾選你已擁有的花色，下方會自動推薦目前可直接雜交出的新花色。',
     resetToBase: '重設為僅基礎色',
@@ -2992,6 +3016,34 @@ export default {
     levelRoadmapTitle: '種植能力 1~12 級升級路線與解鎖清單',
     currentLevelHint: '目前標記為 Lv.{{lv}}（點擊任意等級切換，自動同步配肥上限）',
     reqPrefix: '升級條件',
+    levelRequirements: {
+      1: '露卡樹升至 2 級',
+      2: '累計收穫作物 20 株',
+      3: '累計收穫作物 40 株',
+      4: '累計收穫作物 40 株 + 收穫奇異作物 2 株',
+      5: '累計收穫作物 40 株 + 收穫豐碩作物 2 株',
+      6: '累計收穫作物 60 株',
+      7: '累計收穫作物 180 株',
+      8: '累計收穫作物 180 株 + 收穫奇異作物 5 株',
+      9: '累計收穫作物 250 株 + 累計施肥 80 次',
+      10: '累計收穫作物 300 株 + 累計施肥 100 次',
+      11: '收穫奇異作物 10 株 + 收穫豐碩作物 10 株',
+      12: '累計收穫作物 350 株 + 收穫金色/果王作物 1 株',
+    },
+    levelUnlocks: {
+      1: '解鎖奇異 / 豐碩果苗 · 解鎖水稻、辣椒種子 · 單次堆肥上限 15→20 袋',
+      2: '解鎖肥料桶 & 碩果累累肥 · 解鎖小麥、番茄種子 · 單次堆肥上限 20→25 袋',
+      3: '解鎖精品提質肥 · 解鎖土豆、胡蘿蔔、鳳梨種子 · 單次堆肥上限 25→30 袋',
+      4: '解鎖甜瓜、玉米種子 · 單次堆肥上限 30→35 袋',
+      5: '解鎖速生促根肥 · 解鎖高麗菜、茄子種子 · 單次堆肥上限 35→40 袋',
+      6: '解鎖夢幻果王（2×2 豐碩+奇異） · 解鎖黃瓜、草莓種子 · 單次堆肥上限 40→45 袋',
+      7: '單次堆肥上限 45→50 袋',
+      8: '單次堆肥上限 50→55 袋',
+      9: '單次堆肥上限 55→60 袋',
+      10: '單次堆肥上限 60→65 袋',
+      11: '單次堆肥上限 65→70 袋',
+      12: '解鎖 68 種煥彩果王（含 17 種稀有材質） · 稱號：田下老農 · 單次堆肥上限 70→75 袋',
+    },
     unselectCrop: '取消全選',
     selectAllCrop: '全選本作物',
   },

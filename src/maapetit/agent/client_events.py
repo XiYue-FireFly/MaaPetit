@@ -60,14 +60,14 @@ def emit_client_event(kind: str, data: dict[str, Any]) -> None:
     _write_event_line(CLIENT_EVENT_PREFIX + encoded)
 
 
-def emit_radiant_catch(*, fish_name: str | None, cast_index: int | None, mode: str = "coastal") -> None:
-    """Notify the client of a confirmed radiant fish."""
+def emit_radiant_catch(*, fish_name: str | None, cast_index: int | None) -> None:
+    """Notify the client that coastal fishing caught a confirmed radiant fish."""
     normalized_name = " ".join(str(fish_name or "").split())[:40] or None
     normalized_cast = max(0, int(cast_index)) if cast_index is not None else None
     emit_client_event(
         "fishing.radiant_catch",
         {
-            "mode": mode,
+            "mode": "coastal",
             "fish_name": normalized_name,
             "cast_index": normalized_cast,
         },

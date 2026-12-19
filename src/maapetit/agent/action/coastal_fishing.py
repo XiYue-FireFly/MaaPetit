@@ -96,7 +96,7 @@ from maapetit.agent.coastal_vision import (
 )
 from maapetit.agent.daily.exploration import DialogueDetector
 from maapetit.agent.daily.runtime import Runtime
-from maapetit.agent import debug_hud, video_annotations
+from maapetit.agent import debug_hud
 from maapetit.agent.game_view import DisplayProfile
 from maapetit.agent.network_recovery import (
     NetworkFatal,
@@ -976,7 +976,6 @@ class CoastalFishingAction(CustomAction):
             isinstance(outcome, CastCaught)
             and outcome.is_radiant
             and not outcome.stopped
-            and not runtime.stopped
         ):
             emit_radiant_catch(fish_name=outcome.name, cast_index=cast_idx)
         return outcome
@@ -4172,7 +4171,6 @@ class CoastalFishingAction(CustomAction):
                         if now >= skip_fish_until
                         else []
                     )
-                    video_annotations.publish("boxes", (fish.box for fish in raw_fishes))
                     fishes = select_fish_shadows(raw_fishes, target_quality=target_quality)
                     castable = [
                         f

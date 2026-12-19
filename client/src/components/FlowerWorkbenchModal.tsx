@@ -39,6 +39,7 @@ import { matchesHandbookQuery, matchesProgress } from '@/utils/handbook';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { uiLanguage } from '@/i18n';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
 import { useFlowerSolver } from '@/hooks/useFlowerSolver';
 import { AlbumControls } from './handbook/AlbumControls';
@@ -1851,7 +1852,7 @@ export function FlowerWorkbenchModal({
                         </span>
                         <div className="flex items-center gap-2 font-mono tabular-nums">
                           <span className="text-text-secondary">
-                            {t('flowerWorkbench.capacityReferenceLoad', { load: totalLoad.toLocaleString(), limit: CHUNK_LOAD_LIMIT.toLocaleString() })}
+                            {t('flowerWorkbench.capacityReferenceLoad', { load: totalLoad.toLocaleString(uiLanguage()), limit: CHUNK_LOAD_LIMIT.toLocaleString(uiLanguage()) })}
                           </span>
                           <span
                             className={clsx(
@@ -2228,7 +2229,7 @@ export function FlowerWorkbenchModal({
                     </span>
                   </div>
 
-                  {/* 服务端未公开基础概率的透明说明 */}
+                  {/* 出苗规则与产量估算说明 */}
                   <div className="flex items-start gap-2 rounded-xl border border-border/80 bg-bg-secondary/75 px-3 py-2 text-xs text-text-secondary leading-relaxed">
                     <Info className="h-4 w-4 mt-0.5 shrink-0 text-accent" />
                     <span>{t('flowerWorkbench.probDisclaimer')}</span>

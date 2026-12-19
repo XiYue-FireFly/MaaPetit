@@ -113,7 +113,7 @@ impl Summary {
             for (index, (id, status)) in record.tasks.iter().enumerate() {
                 let (position, task) = lookup(*id).unwrap_or((index + 1, None));
                 match status {
-                    TaskStatus::Succeeded => succeeded.push(ReportJob::new(position, None)),
+                    TaskStatus::Succeeded => succeeded.push(ReportJob::new(position, task)),
                     TaskStatus::Failed => failed.push(ReportJob::new(position, task)),
                     _ => (),
                 }
@@ -332,13 +332,21 @@ pub(super) async fn dispatch(
 #[derive(Default)]
 struct Catches(std::collections::VecDeque<(String, String)>);
 
+/// Resident assist keeps local history but never sends external notifications.
+pub(super) fn external_notifications(id: &str) -> bool {
+    id != maapetit_maa::EXPLORATION_INSTANCE_ID
+}
+
 impl Catches {
     fn message(
         &mut self,
         settings: &Value,
         event: maapetit_maa::AgentEventPayload,
     ) -> Option<(String, String)> {
-        if event.kind != "fishing.radiant_catch" || !matches!(event.data.mode.as_str(), "coastal" | "inland_lake") {
+        if !external_notifications(&event.instance_id)
+            || event.kind != "fishing.radiant_catch"
+            || event.data.mode != "coastal"
+        {
             return None;
         }
         let key = (event.instance_id, event.event_id);
@@ -349,15 +357,13 @@ impl Catches {
             self.0.pop_front();
         }
         self.0.push_back(key);
-        let (title, fallback, coast, pond) = match settings["language"].as_str() {
-            Some("en-US") => ("Radiant Catch", "Radiant fish", "Coastal Patrol", "Pond Auto-Fishing"),
-            Some("zh-TW") => ("煥彩魚獲", "煥彩魚", "海岸巡邏", "魚塘自動釣魚"),
-            Some("ja-JP") => ("輝く魚獲", "輝く魚", "海岸巡回", "釣り堀自動釣り"),
-            Some("ko-KR") => ("빛나는 어획", "빛나는 물고기", "해안 순찰", "연못 자동 낚시"),
-            Some("vi-VN") => ("Cá Rực Rỡ", "Cá Rực Rỡ", "Tuần tra bờ biển", "Câu tự động ở ao"),
-            _ => ("焕彩鱼获", "焕彩鱼", "海岸巡逻", "鱼塘自动钓鱼"),
+        let (title, fallback, place) = match settings["language"].as_str() {
+            Some("en-US") => ("Radiant Catch", "Radiant fish", "Coastal Patrol"),
+            Some("zh-TW") => ("煥彩魚獲", "煥彩魚", "海岸巡邏"),
+            Some("ja-JP") => ("輝く魚獲", "輝く魚", "海岸巡回"),
+            Some("ko-KR") => ("빛나는 어획", "빛나는 물고기", "해안 순찰"),
+            _ => ("焕彩鱼获", "焕彩鱼", "海岸巡逻"),
         };
-        let place = if event.data.mode == "inland_lake" { pond } else { coast };
         // Agent text also enters Markdown and webhook templates.
         let fish = event
             .data
@@ -466,6 +472,9 @@ mod tests {
                 cast_index: Some(3),
             },
         };
+        let mut assist = event.clone();
+        assist.instance_id = maapetit_maa::EXPLORATION_INSTANCE_ID.into();
+        assert!(Catches::default().message(&json!({}), assist).is_none());
         bus.emit(CoreEvent::AgentEvent(event.clone()));
         bus.emit(CoreEvent::FishingStatsChanged);
         let mut catches = Catches::default();
@@ -474,12 +483,7 @@ mod tests {
             catches.message(&settings, events.try_recv().unwrap()),
             Some(("✨ Radiant Catch ✨".into(), "青鱼 · Coastal Patrol".into()))
         );
-        assert!(catches.message(&settings, event.clone()).is_none());
-        let mut pond = event;
-        pond.event_id = "catch-2".into();
-        pond.data.mode = "inland_lake".into();
-        assert_eq!(catches.message(&settings, pond.clone()).unwrap().1, "青鱼 · Pond Auto-Fishing");
-        assert!(catches.message(&settings, pond).is_none());
+        assert!(catches.message(&settings, event).is_none());
     }
 
     #[tokio::test]
@@ -605,6 +609,35 @@ mod tests {
         server.abort();
         drop(config);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn named_successes_preserve_builtin_labels_and_fallback_positions() {
+        use maapetit_maa::BuiltinTask;
+        let mut record = Run::new("private-instance", Trigger::Manual).finish(Err(Outcome::Stopped));
+        record.expected = 3;
+        record.tasks = [
+            (101, TaskStatus::Succeeded),
+            (102, TaskStatus::Succeeded),
+            (103, TaskStatus::Failed),
+        ]
+        .into();
+        let lookup = |id| match id {
+            101 => Some((1, BuiltinTask::named("fishing_coastal"))),
+            102 => Some((2, None)),
+            103 => Some((3, BuiltinTask::named("claim_mail"))),
+            _ => None,
+        };
+        let report = Summary::summarize(&record, lookup).report.unwrap();
+        for detailed in [false, true] {
+            let (_, zh) = report.render(&chrono::Utc, Some("zh-CN"), detailed, false, None);
+            assert!(zh.contains("#1 海岸巡逻自动钓鱼、#2"), "{zh}");
+            assert!(zh.contains("#3 领取飞件箱"), "{zh}");
+            assert!(!zh.contains("private-instance"), "{zh}");
+            let (_, en) = report.render(&chrono::Utc, Some("en-US"), detailed, false, None);
+            assert!(en.contains("#1 Coastal Patrol Auto-Fishing, #2"), "{en}");
+            assert!(en.contains("#3 Claim Mailbox"), "{en}");
+        }
     }
 
     #[test]

@@ -138,7 +138,7 @@ fn parse_agent_event_line(line: &str) -> Result<Option<AgentEventPayload>, Strin
     if raw.kind != "fishing.radiant_catch" {
         return Err(format!("unsupported client event kind: {}", raw.kind));
     }
-    if !matches!(raw.data.mode.as_str(), "coastal" | "inland_lake") {
+    if raw.data.mode != "coastal" {
         return Err(format!("unsupported radiant-catch mode: {}", raw.data.mode));
     }
     if raw.event_id.is_empty()
@@ -1463,9 +1463,6 @@ mod agent_runtime_tests {
         assert_eq!(event.data.mode, "coastal");
         assert_eq!(event.data.fish_name.as_deref(), Some("青鱼"));
         assert_eq!(event.data.cast_index, Some(12));
-        let pond = line.replace("coastal", "inland_lake");
-        assert_eq!(parse_agent_event_line(&pond).unwrap().unwrap().data.mode, "inland_lake");
-        assert!(parse_agent_event_line(&line.replace("coastal", "other")).is_err());
     }
 
     #[test]

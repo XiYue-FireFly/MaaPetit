@@ -1786,19 +1786,16 @@ class InlandLakeFishingLoopTests(unittest.TestCase):
             return AimResult("hit_cast", world.capture(), drop_xy=(int(t.cx), int(t.cy)))
 
         def _fake_reel(*_args, **_kwargs):
-            self.assertTrue(_kwargs["detect_radiant"])
             remaining_school.pop(0)
-            return CastCaught(name="鲫鱼", is_radiant=not remaining_school)
+            return CastCaught(name="鲫鱼")
 
-        with patch.object(ilf, "emit_radiant_catch") as emit:
-            result = self._run_world(
-                world,
-                params={"route_end_mode": "stop", "max_catches": 2, "max_grid_steps": 50, "no_catch_stop_minutes": 0},
-                fish_detector_fn=_detect_school,
-                aim_side_effect=_fake_aim,
-                reel_side_effect=_fake_reel,
-            )
-        emit.assert_called_once_with(mode="inland_lake", fish_name="鲫鱼", cast_index=2)
+        result = self._run_world(
+            world,
+            params={"route_end_mode": "stop", "max_catches": 2, "max_grid_steps": 50, "no_catch_stop_minutes": 0},
+            fish_detector_fn=_detect_school,
+            aim_side_effect=_fake_aim,
+            reel_side_effect=_fake_reel,
+        )
         self.assertTrue(result.succeeded)
         self.assertEqual(result.catches, 2)
         self.assertEqual(len(wy_at_casts), 2)

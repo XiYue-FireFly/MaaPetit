@@ -20,11 +20,6 @@ describe('radiant catch client event', () => {
     expect(parseRadiantCatchEvent(validEvent)).toEqual(validEvent);
   });
 
-  it('preserves pond mode', () => {
-    const pond = { ...validEvent, data: { ...validEvent.data, mode: 'inland_lake' } };
-    expect(parseRadiantCatchEvent(pond)).toEqual(pond);
-  });
-
   it('rejects unsupported modes, invalid ids, and oversized fish names', () => {
     expect(parseRadiantCatchEvent({ ...validEvent, v: 2 })).toBeNull();
     expect(parseRadiantCatchEvent({
