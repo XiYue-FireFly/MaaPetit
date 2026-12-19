@@ -32,7 +32,7 @@ import './FishingDynamicIsland.css';
 
 import type { FishingStatsResponse } from '@/components/FishingReportPanel';
 import { IslandComparisonDrawer } from '@/components/fishing/IslandComparisonDrawer';
-import { IslandStrategyDrawer } from '@/components/fishing/IslandStrategyDrawer';
+import { IslandStrategyDrawer, type StrategySelection } from '@/components/fishing/IslandStrategyDrawer';
 import {
   IslandDotOrb,
   IslandLiveActivityBar,
@@ -148,6 +148,10 @@ export function FishingDynamicIsland({
     collapseMode === 'hover-only' ? 'dot' : 'pill',
   );
   const [drawerTab, setDrawerTab] = useState<IslandDrawerTab>('realtime');
+  // 收起时卸载分析面板，保留筛选条件，避免在后台计算策略排名。
+  const [strategySelection, setStrategySelection] = useState<StrategySelection>({
+    selected: '', goal: 'speed', view: 'summary',
+  });
   const [toastInfo, setToastInfo] = useState<IslandRareToastInfo | null>(null);
 
   const vmRef = useRef(vm);
@@ -848,7 +852,7 @@ export function FishingDynamicIsland({
                 isLight ? 'border-slate-900/10' : 'border-white/10',
               )}
             >
-              {/* 抽屉视图切换：实时趋势 | 场次对比 | 版本对比 */}
+              {/* 抽屉视图切换：实时趋势 | 场次对比 | 版本对比 | 策略分析 */}
               <div
                 className={clsx(
                   'grid grid-cols-4 gap-1 rounded-[12px] border p-0.5',
@@ -871,6 +875,7 @@ export function FishingDynamicIsland({
                   return (
                     <button
                       key={tab.key}
+                      aria-pressed={active}
                       type="button"
                       data-no-drag="true"
                       onClick={(e) => {
@@ -913,7 +918,13 @@ export function FishingDynamicIsland({
                   />
                 </>
               ) : drawerTab === 'strategy' ? (
-                <IslandStrategyDrawer stats={stats} isLight={isLight} onInteract={markActivity} />
+                <IslandStrategyDrawer
+                  stats={stats}
+                  isLight={isLight}
+                  onInteract={markActivity}
+                  selection={strategySelection}
+                  onSelect={setStrategySelection}
+                />
               ) : (
                 <IslandComparisonDrawer
                   stats={stats}
