@@ -1044,8 +1044,10 @@ fn write_island_report(root: &Path, events: &[u8], manifest: &str) -> Result<Str
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let mut attempt = 0u32;
     let (dir, path, file) = loop {
-        let suffix = if attempt == 0 { String::new() } else { format!("-{attempt}") };
-        let name = format!("MaaPetit-island-logs-{stamp}{suffix}");
+        // Keep the timestamp at the end so prune_old_exports still parses the
+        // directory name; a numeric prefix disambiguates same-second exports.
+        let prefix = if attempt == 0 { String::new() } else { format!("{attempt}-") };
+        let name = format!("MaaPetit-island-logs-{prefix}{stamp}");
         let dir = root.join(&name);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join(format!("{name}.zip"));

@@ -72,10 +72,25 @@ impl Report {
         if event["source"].is_null() {
             row["source"] = json!("HUD");
         }
+        if event["source"] == "Core" {
+            // Core state transitions carry no free text, only the structured kind.
+            if let Some(kind) = event["message"].as_str() {
+                if kind.len() <= 160
+                    && !kind.is_empty()
+                    && kind.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+                {
+                    row["callback"] = json!(kind);
+                }
+            }
+        }
         if event["source"] == "Maa" {
             if let Some(msg) = event["message"].as_str() {
                 if msg.starts_with("Controller.") || msg.starts_with("Resource.") {
-                    row["callback"] = json!(msg);
+                    let structured = msg.len() <= 160
+                        && msg.bytes().all(|b| b.is_ascii_alphabetic() || b == b'.');
+                    if structured {
+                        row["callback"] = json!(msg);
+                    }
                 }
                 if let Some((stage, result)) = msg.rsplit_once('.') {
                     if matches!(
@@ -94,9 +109,12 @@ impl Report {
         }
         for key in ["entry", "node", "name", "action"] {
             if let Some(v) = event[key].as_str() {
-                // Keep real Maa and custom action names (including digits/dots);
-                // bound length and reject control characters to stay structured.
-                if !v.is_empty() && v.len() <= 160 && !v.chars().any(char::is_control) {
+                // Identifier-shaped names only: real Maa and custom action names
+                // (digits, dots and dashes allowed) without spaces, paths or free text.
+                if !v.is_empty()
+                    && v.len() <= 160
+                    && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+                {
                     row[key] = json!(v);
                 }
             }
@@ -118,7 +136,7 @@ impl Report {
 
     fn incidents(&mut self, dir: &std::path::Path, at: u64) -> Result<(), String> {
         let files = debug_incidents::inventory(dir, at, false).map_err(|e| e.to_string())?;
-        let mut remaining = 64 * 1024 * 1024;
+        let mut remaining: usize = 64 * 1024 * 1024;
         for (i, (_, name)) in files.into_iter().enumerate() {
             let file = match File::open(dir.join(name)) {
                 Ok(file) => file,
@@ -142,22 +160,29 @@ impl Report {
                 if n > remaining || n > 65536 {
                     self.incomplete = true;
                     if n > 65536 {
-                        // Drain the oversized line without buffering it, then
-                        // continue with later incidents instead of truncating all.
-                        let mut discard = [0u8; 8192];
+                        // Skip exactly to the end of this oversized line so the
+                        // next valid event is still read, and charge its bytes.
                         loop {
-                            match reader.read(&mut discard) {
-                                Ok(0) => break,
-                                Ok(read) => {
-                                    remaining = remaining.saturating_sub(read);
-                                    if remaining == 0 {
-                                        return Ok(());
-                                    }
-                                    if discard[..read].contains(&b'\n') {
-                                        break;
-                                    }
-                                }
-                                Err(e) => return Err(e.to_string()),
+                            let consumed = if reader.buffer().contains(&b'\n') {
+                                let buffer = reader.fill_buf().map_err(|e| e.to_string())?;
+                                buffer
+                                    .iter()
+                                    .position(|b| *b == b'\n')
+                                    .map(|i| i + 1)
+                                    .unwrap_or(buffer.len())
+                            } else {
+                                reader.fill_buf().map_err(|e| e.to_string())?.len()
+                            };
+                            if consumed == 0 {
+                                break;
+                            }
+                            reader.consume(consumed);
+                            remaining = remaining.saturating_sub(consumed);
+                            if remaining == 0 {
+                                return Ok(());
+                            }
+                            if reader.buffer().contains(&b'\n') {
+                                break;
                             }
                         }
                         continue;

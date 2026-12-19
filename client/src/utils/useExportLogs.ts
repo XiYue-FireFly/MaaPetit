@@ -40,7 +40,7 @@ export function useExportLogs() {
     status: 'idle',
   });
 
-  const handleExportLogs = useCallback(async () => {
+  const runExport = useCallback(async (island: boolean) => {
     if (!isTauri()) {
       const { instanceLogs } = useAppStore.getState();
       const link = document.createElement('a');
@@ -54,14 +54,16 @@ export function useExportLogs() {
 
     setExportModal({ show: true, status: 'exporting' });
     try {
-      const zipPath = await exportDiagnosticLogs();
+      const zipPath = island
+        ? await (await import('@tauri-apps/api/core')).invoke<string>('export_debug_island', { selection: null, missing: null })
+        : await exportDiagnosticLogs();
       loggers.ui.info('日志已导出');
 
       setExportModal({ show: true, status: 'success', zipPath });
 
       // 打开所在目录并选中文件
       const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
-      await revealItemInDir(zipPath);
+      await revealItemInDir(zipPath).catch(() => loggers.ui.warn('无法打开导出目录'));
     } catch (err) {
       loggers.ui.error('导出日志失败');
       setExportModal({
@@ -71,6 +73,9 @@ export function useExportLogs() {
       });
     }
   }, []);
+
+  const handleExportLogs = useCallback(() => runExport(false), [runExport]);
+  const handleExportIsland = useCallback(() => runExport(true), [runExport]);
 
   const closeExportModal = useCallback(() => {
     setExportModal({ show: false, status: 'idle' });
@@ -89,6 +94,7 @@ export function useExportLogs() {
   return {
     exportModal,
     handleExportLogs,
+    handleExportIsland,
     closeExportModal,
     openExportedFile,
   };

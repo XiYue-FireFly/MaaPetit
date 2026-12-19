@@ -1682,6 +1682,11 @@ export default {
     hover: 'Mở khi di chuột',
     summary: 'Ghim tóm tắt',
     full: 'Ghim toàn bộ',
+    islandReport: 'Đảo gỡ lỗi',
+    exportIsland: 'Xuất nhật ký đảo',
+    exportSelection: 'Xuất bộ lọc',
+    islandReportHint: 'ZIP ẩn danh gồm sự kiện hiện tại và lỗi trong 24 giờ qua, không có văn bản gốc và ảnh.',
+    emptyIsland: 'Không có sự kiện để xuất',
     islandHint: 'Sự kiện thường ghi đè trong bộ nhớ. Lỗi được lưu trên máy trong 24 giờ.',
     debugOverlayTitle: 'Lớp phủ HUD gỡ lỗi',
     debugOverlayHint:

@@ -274,6 +274,10 @@ pub(crate) fn inventory(dir: &Path, at: u64, clean: bool) -> io::Result<Vec<(u64
     Ok(list)
 }
 
+pub(crate) fn directory() -> Option<&'static Path> {
+    DIR.get().map(PathBuf::as_path)
+}
+
 pub(super) fn start(dir: PathBuf) {
     if DIR.set(dir.clone()).is_err() {
         return;

@@ -280,6 +280,7 @@ export function DebugOverlaySyncBridge({ ready }: { ready: boolean }) {
         glassTheme,
         debugLabels: labels,
         islandMode: debugOverlay.islandMode,
+        desktop,
         position: desktop ? debugOverlay.desktopPosition ?? 'top-center' : debugOverlay.position,
         customX: (desktop ? debugOverlay.desktopCustomX : debugOverlay.customX) ?? null,
         customY: (desktop ? debugOverlay.desktopCustomY : debugOverlay.customY) ?? null,
