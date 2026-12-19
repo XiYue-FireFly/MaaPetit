@@ -96,6 +96,7 @@ export function ConfirmDialog({
         <div
           ref={panelRef}
           role="dialog"
+          data-mp-expand=""
           aria-modal="true"
           aria-label={title}
           style={{ '--mp-dialog-width': '400px' } as React.CSSProperties}

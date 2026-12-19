@@ -366,6 +366,7 @@ export function AggregatorTabRail({
                 ref={menuRef}
                 id={menuId}
                 role="menu"
+                data-mp-select-menu="true"
                 aria-label={moreLabel}
                 onKeyDown={handleMenuKeyDown}
                 style={{
@@ -375,6 +376,7 @@ export function AggregatorTabRail({
                   left: position.left,
                   minWidth: position.width,
                   maxHeight: position.maxHeight,
+                  transformOrigin: position.bottom != null ? 'bottom' : 'top',
                 }}
                 className={clsx(
                   'mxu-overlay-surface overflow-y-auto rounded-[10px] border border-border-strong bg-bg-elevated p-1 shadow-[var(--mp-shadow-popover)]',
