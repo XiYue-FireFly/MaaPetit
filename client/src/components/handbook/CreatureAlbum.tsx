@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useTranslation } from 'react-i18next';
 import { albumKindLabel, filterCreatureAlbum } from '@/utils/creatureAlbum';
 import { handbookName } from '@/utils/handbook';
@@ -23,10 +23,9 @@ export function CreatureAlbum({ detailed, visible, owned, onOpen, onToggle }: Pr
         <details
           key={`${kind}:${id}`}
           open
-          className="group rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)]"
+          className="mp-surface"
         >
-          <summary className="flex flex-wrap cursor-pointer list-none items-center gap-2 px-3 py-3 text-sm [&::-webkit-details-marker]:hidden">
-            <ChevronDown size={16} className="shrink-0 -rotate-90 group-open:rotate-0 text-text-secondary" />
+          <DisclosureSummary className="px-3 py-3 text-sm">
             <span className="shrink-0 rounded bg-[var(--mp-accent-soft)] px-1.5 py-0.5 text-xs font-semibold text-accent">
               {t(albumKindLabel[kind])}
             </span>
@@ -45,8 +44,8 @@ export function CreatureAlbum({ detailed, visible, owned, onOpen, onToggle }: Pr
               </span>
               {collected} / {total}
             </span>
-          </summary>
-          <div className="grid grid-cols-2 @[420px]:grid-cols-3 @[780px]:grid-cols-6 gap-3 @[1200px]:gap-4 px-3 pt-2 pb-3">
+          </DisclosureSummary>
+          <div className="grid grid-cols-2 @[420px]:grid-cols-3 @[780px]:grid-cols-6 gap-2 px-2 pb-2 @[520px]:px-3 @[520px]:pb-3">
             {slots.map(({ item, number }) => (
               <CreatureCard
                 key={item.id}

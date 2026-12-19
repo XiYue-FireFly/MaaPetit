@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useAppStore } from '@/stores/appStore';
 import { isWindowsOS } from '@/utils/paths';
 import { getInterfaceLangKey } from '@/i18n';
@@ -55,20 +55,15 @@ export function TaskSettingsSection({ sectionNames, includeOption, embedded }: T
           <TaskOptionCard key={key} optionKey={key} instanceId={instanceId ?? undefined} />
         ));
         if (embedded) {
-          return (
-            <div key={section.name} className="border-b border-border last:border-b-0">
-              {rows}
-            </div>
-          );
+          return <div key={section.name} className="border-b border-border last:border-b-0">{rows}</div>;
         }
         const description = resolveSettingsText(section.description, undefined, translations);
         return (
-          <details key={section.name} open={section.default_expand ?? true} className="mp-card group">
-            <summary className="flex cursor-pointer list-none items-center gap-1 px-4 py-3 text-sm font-semibold text-text-primary [&::-webkit-details-marker]:hidden">
-              <ChevronRight className="size-4 group-open:rotate-90" aria-hidden="true" />
+          <details key={section.name} open={section.default_expand ?? true} className="mp-card">
+            <DisclosureSummary className="px-4 py-3 text-sm font-semibold text-text-primary">
               {resolveSettingsText(section.label, section.name, translations)}{' '}
               {description && <HelpTip alwaysVisible content={description} />}
-            </summary>
+            </DisclosureSummary>
             <div className="border-t border-border">{rows}</div>
           </details>
         );

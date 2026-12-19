@@ -53,7 +53,7 @@ export interface WebPairingModalProps {
 
 export function renderInlineAddressNode(label: string, description?: string) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-2 font-mono text-[13px] tabular-nums">
+    <span className="inline-flex min-w-0 items-center gap-2 font-mono text-reading tabular-nums">
       <span className="truncate">{label}</span>
       {description && (
         <span className="shrink-0 border-l border-border pl-2 font-sans text-xs font-normal text-text-secondary">
@@ -154,7 +154,7 @@ export function WebPairingModal({
     ) : undefined;
 
   const actionButtonClass =
-    'min-w-0 w-full !h-auto min-h-9 px-3 py-1.5 !whitespace-normal text-center leading-snug text-[13px]';
+    'mp-btn-wrap min-w-0 w-full text-center';
 
   return (
     <DialogFrame
@@ -223,7 +223,7 @@ export function WebPairingModal({
           </div>
           <div className="space-y-1 max-w-full">
             <p className="text-base font-semibold text-text-primary">{t('webserver.pairSuccessTitle')}</p>
-            <p className="text-[13px] text-text-secondary break-words [overflow-wrap:anywhere]">
+            <p className="text-reading text-text-secondary break-words [overflow-wrap:anywhere]">
               {t('webserver.pairSuccessDesc', { device: formatDeviceName(modalState.device.device) })}
             </p>
           </div>
@@ -267,7 +267,7 @@ export function WebPairingModal({
           {addressMode.kind === 'pollError' && (
             <div
               role="alert"
-              className="rounded-lg bg-error/10 p-3 text-xs leading-5 text-red-700 dark:text-error"
+              className="rounded-lg bg-error/10 p-3 text-xs leading-5 text-error"
             >
               {t('webserver.pairStatusError')}
             </div>
@@ -276,7 +276,7 @@ export function WebPairingModal({
           {/* Row 1: Connection address (synced with outer footer) */}
           {addressMode.kind !== 'pollError' && (
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <span className="shrink-0 text-[13px] font-medium text-text-secondary">
+              <span className="shrink-0 text-reading font-medium text-text-secondary">
                 {t('webserver.connectionAddress')}
               </span>
               {addressMode.kind === 'localOnly' || addressMode.kind === 'lanNoNic' ? (
@@ -289,7 +289,7 @@ export function WebPairingModal({
                   value={selectedOption.value}
                   options={dropdownOptions}
                   className="max-w-full"
-                  triggerClassName="!h-8 rounded-lg border border-border bg-bg-elevated px-3 text-[13px]"
+                  triggerClassName="mp-control-sm"
                   minMenuWidth={280}
                   onChange={onSelectIp}
                 />
@@ -303,7 +303,7 @@ export function WebPairingModal({
 
           {/* Row 2: One-time pairing code (inline left label + right 12px mono chip) */}
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:flex-nowrap">
-            <span className="shrink-0 text-[13px] font-medium text-text-secondary">
+            <span className="shrink-0 text-reading font-medium text-text-secondary">
               {t('webserver.code')}
             </span>
             <code className="min-w-0 select-all break-all rounded-lg bg-bg-tertiary px-3 py-2 font-mono text-xs leading-snug text-text-primary">
@@ -320,7 +320,7 @@ export function WebPairingModal({
                 aria-expanded={qrPanel.open}
                 className={
                   qrPanel.open
-                    ? `mp-btn ${actionButtonClass} !border-[var(--mp-selected-border)] !bg-[var(--mp-selected-bg)] !text-accent-hover dark:!text-text-primary font-semibold`
+                    ? `mp-btn ${actionButtonClass} mp-btn-selected`
                     : `mp-btn mp-btn-primary ${actionButtonClass}`
                 }
               >
@@ -384,11 +384,11 @@ export function WebPairingModal({
                     className="h-full w-full object-contain"
                   />
                 ) : qrPanel.status === 'error' && qrPanel.url === pairingUrl ? (
-                  <span className="text-center text-xs text-red-700" role="alert">
+                  <span className="text-center text-xs text-error" role="alert">
                     {t('webserver.qrError')}
                   </span>
                 ) : (
-                  <LoaderCircle size={20} className="animate-spin text-slate-500" aria-hidden />
+                  <LoaderCircle size={20} className="animate-spin text-text-muted" aria-hidden />
                 )}
               </div>
               <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">

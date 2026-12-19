@@ -96,7 +96,7 @@ export function UiScaleControl() {
               aria-pressed={value === preset}
               onClick={() => void apply(preset)}
               className={clsx(
-                'h-9 rounded-[8px] border text-[13px] tabular-nums transition-colors',
+                'h-9 rounded-md border text-body tabular-nums transition-colors',
                 value === preset
                   ? 'border-accent bg-[var(--mp-selected-bg)] text-accent font-semibold'
                   : 'border-border bg-bg-canvas text-text-secondary hover:border-border-strong hover:text-text-primary font-medium',

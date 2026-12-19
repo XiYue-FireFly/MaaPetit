@@ -83,12 +83,12 @@ describe('CookingWorkbenchModal Artideck UI sizing & specs', () => {
 
     expect(html).toContain('data-cooking-grid="true"');
     expect(html).toContain('grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-4 pt-2 pr-2');
-    expect(html).toContain('w-[72px] h-[72px] rounded-[10px] p-1');
+    expect(html).toContain('w-[72px] h-[72px] rounded-panel p-1');
     expect(html).toContain('mp-cook-thumb-gold');
     expect(html).toContain('mp-cook-thumb-purple');
     expect(html).toContain('mp-cook-thumb-normal');
     expect(html).toContain('data-size="64"');
-    expect(html).toContain('mp-cook-check off absolute -top-[7px] -right-[7px] z-10');
+    expect(html).toContain('absolute -top-[7px] -right-[7px] z-10 w-[26px] h-[26px] rounded-full');
     expect(html).toContain('px-[clamp(14px,5cqi,18px)]');
     expect(html).toContain(i18n.t('cookingWorkbench.costFollowsBase'));
     expect(html).toContain(i18n.t('cookingWorkbench.applianceAnyCard'));

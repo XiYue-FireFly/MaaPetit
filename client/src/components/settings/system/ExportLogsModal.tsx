@@ -84,15 +84,15 @@ export function ExportLogsModal({
           <IntegritySupportNotice />
           <p className="text-xs leading-5 text-text-secondary">{hint ?? t('debug.exportLogsHint')}</p>
           {zipPath && (
-            <div className="flex items-center justify-between gap-2 rounded-[8px] border border-border bg-bg-panel px-3 py-2">
+            <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-bg-panel px-3 py-2">
               <p className="flex-1 min-w-0 font-mono text-xs text-text-primary break-all">
                 {zipPath}
               </p>
               <button
                 type="button"
                 onClick={handleCopy}
-                className="mp-btn mp-btn-sm !h-7 !px-2.5 !text-xs shrink-0"
-                title={t('logs.copyAll')}
+                className="mp-btn mp-btn-xs shrink-0"
+                data-mp-tooltip={t('logs.copyAll')}
               >
                 {copied ? (
                   <Check className="w-3.5 h-3.5 text-success" />
@@ -110,7 +110,7 @@ export function ExportLogsModal({
         <div className="space-y-2">
           <p className="text-sm text-error">{t('debug.exportLogsFailed')}</p>
           {error && (
-            <p className="rounded-[8px] border border-error/25 bg-error/8 px-3 py-2 font-mono text-xs text-text-secondary break-all">
+            <p className="rounded-md border border-error/25 bg-error/8 px-3 py-2 font-mono text-xs text-text-secondary break-all">
               {error}
             </p>
           )}

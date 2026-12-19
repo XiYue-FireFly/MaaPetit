@@ -1,5 +1,8 @@
+import { FloatingScroll } from '@/components/ui/FloatingScroll';
+import { PageFrame, PageHeader, PageHeaderTabs } from '@/components/ui/PageFrame';
+import { Button } from '@/components/ui/Button';
 import { settingsPages, resolveSettingsTarget } from './settings/navigation';
-import { Fragment, useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { Fragment, type UIEvent, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft } from 'lucide-react';
 import clsx from 'clsx';
@@ -29,6 +32,10 @@ import {
   AboutSection,
   CustomAccentModal,
 } from './settings';
+
+function trackPaneScroll({ currentTarget }: UIEvent<HTMLElement>) {
+  currentTarget.toggleAttribute('data-scrolled', currentTarget.scrollTop > 0);
+}
 
 interface SettingsPageProps {
   onClose?: () => void;
@@ -181,20 +188,26 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
 
   const [destination, setDestination] = useState<ReturnType<typeof resolveSettingsTarget>>();
   useEffect(() => {
-    if (!destination?.anchor || destination.section !== effectiveSection) return;
+    if (!destination || destination.section !== effectiveSection) return;
     const { anchor } = destination;
+    if (!anchor) return;
     let card: HTMLElement | null = null;
     let timer: number | undefined;
-    const clear = () => card?.classList.remove('ring-2', 'ring-accent');
+    const highlight = ['ring-2', 'ring-accent'];
+    const clear = () => card?.classList.remove(...highlight);
     const frame = requestAnimationFrame(() => {
+      const pane = scrollContainerRef.current;
+      if (!pane) return;
       card = document.getElementById(anchor);
-      if (!card || !scrollContainerRef.current?.contains(card)) return;
-      if (card instanceof HTMLDetailsElement) card.open = true;
+      if (!card || !pane.contains(card)) return;
+      for (let el: HTMLElement | null = card; el && el !== pane; el = el.parentElement) {
+        if (el instanceof HTMLDetailsElement) el.open = true;
+      }
       card.scrollIntoView({
         behavior: interfaceMotionEnabled ? 'smooth' : 'instant',
         block: 'center',
       });
-      card.classList.add('ring-2', 'ring-accent');
+      card.classList.add(...highlight);
       timer = window.setTimeout(clear, 1500);
     });
     return () => {
@@ -228,23 +241,35 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
     setSettingsTargetSection(null);
   }, [projectInterface, settingsTargetSection, setSettingsTargetSection, tocItems]);
 
+  const mobileToolbar = isMobile && (
+    <PageHeaderTabs
+      overflowLabel={t('common.more')}
+      ariaLabel={t('settings.title')}
+      activeId={effectiveSection}
+      items={tocItems.map((item) => ({ id: item.id, content: t(item.labelKey), ariaLabel: t(item.labelKey) }))}
+      layoutKey={tocItems.map((item) => t(item.labelKey)).join('|')}
+      onSelect={selectSection}
+    />
+  );
+
   return (
-    <div className="mp-motion-scope flex-1 min-h-0 flex flex-col bg-bg-canvas">
-      {/* 顶部导航 */}
-      <header className="mp-page-header">
-        <div className="mp-page-header-left">
-          {!isDesktopShell && (
-            <button
+    <PageFrame split className="mp-motion-scope">
+      <PageHeader
+        title={t('settings.title')}
+        leading={
+          !isDesktopShell ? (
+            <Button
+              variant="quiet"
+              iconOnly
+              icon={<ArrowLeft className="size-4" />}
+              ariaLabel={t('common.backToTasks')}
+              tooltip={t('common.backToTasks')}
               onClick={onClose ?? (() => setCurrentPage('main'))}
-              className="p-2 rounded-lg hover:bg-bg-hover transition-colors"
-            >
-              <ArrowLeft className="w-5 h-5 text-text-secondary" />
-            </button>
-          )}
-          <h1 className="mp-page-title">{t('settings.title')}</h1>
-        </div>
-        <div className="mp-page-header-right">
-          <span className="text-xs text-text-muted whitespace-nowrap">
+            />
+          ) : undefined
+        }
+        context={
+          <span className="max-sm:hidden text-xs text-text-muted whitespace-nowrap">
             {effectiveSection === 'about'
               ? null
               : effectiveSection === 'feedback'
@@ -253,41 +278,20 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
                   ? t('redesign.mobile.autoSaveShort', '自动保存')
                   : t('settings.autoSaveHint', '所有修改自动保存')}
           </span>
-        </div>
-      </header>
-
-      {/* 移动端：顶部横向可滚动分组条 */}
-      {isMobile && (
-        <nav
-          aria-label={t('settings.title')}
-          className="shrink-0 border-b border-border bg-bg-canvas px-3"
-        >
-          <div className="mp-tabs">
-            {tocItems.map((item) => {
-              const isActive = effectiveSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectSection(item.id)}
-                  className={clsx('mp-tab', isActive && 'active')}
-                >
-                  <span>{t(item.labelKey)}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-      )}
-
+        }
+        navigation={mobileToolbar || undefined}
+      />
       {/* 主体区域：左侧纯文本目录 + 右侧单分组全宽内容 */}
-      <div className="flex-1 min-h-0 flex overflow-hidden relative">
+      <div className="mp-page-panes mp-panes-under-header flex-1 min-h-0 flex overflow-hidden relative">
         {/* 桌面端：左侧固定目录索引 */}
         {!isMobile && (
-          <nav
+          <FloatingScroll
+            as="nav"
+            frameClassName="w-[184px] shrink-0"
             ref={settingsNavRef}
+            onScroll={trackPaneScroll}
             aria-label={t('settings.title')}
-            className="relative flex w-[184px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border bg-bg-canvas p-3"
+            className="mp-pane-scroll relative flex flex-col gap-0.5 p-3"
           >
             <SelectionIndicator
               containerRef={settingsNavRef}
@@ -303,7 +307,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
                   {tocItems[index - 1]?.group !== item.group && (
                     <div
                       className={clsx(
-                        'px-3 pb-1 text-[11px] font-semibold text-text-muted',
+                        'px-3 pb-1 text-caption font-semibold text-text-muted',
                         index ? 'pt-3' : 'pt-1',
                         item.group === 'support' && 'mt-auto',
                       )}
@@ -312,12 +316,12 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
                     </div>
                   )}
                   <button
-                    title={t(item.labelKey)}
+                    data-mp-tooltip={t(item.labelKey)}
                     type="button"
                     onClick={() => selectSection(item.id)}
                     data-selection-key={item.id}
                     className={clsx(
-                      'relative z-[1] w-full h-8 shrink-0 flex items-center px-3 rounded-[8px] text-[13px] transition-colors text-left',
+                      'relative z-[1] w-full h-8 shrink-0 flex items-center px-3 rounded-md text-reading transition-colors text-left',
                       isActive
                         ? 'text-accent font-semibold'
                         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary',
@@ -328,12 +332,12 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
                 </Fragment>
               );
             })}
-          </nav>
+          </FloatingScroll>
         )}
 
         {/* 右侧单分组全宽内容 */}
-        <div className="flex-1 min-w-0 overflow-y-auto" ref={scrollContainerRef}>
-          <div className="w-full min-h-full flex flex-col px-3 py-4 md:px-6 md:py-5">
+        <FloatingScroll className="mp-pane-scroll" ref={scrollContainerRef} onScroll={trackPaneScroll}>
+          <div className="w-full min-h-[calc(100%-var(--mp-pane-inset))] flex flex-col px-3 py-4 md:px-6 md:py-5">
             {effectiveSection === 'appearance' && (
               <AppearanceSection
                 onOpenCreateAccentModal={openCreateAccentModal}
@@ -357,7 +361,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
 
             {effectiveSection === 'about' && <AboutSection />}
           </div>
-        </div>
+        </FloatingScroll>
       </div>
 
       {/* 自定义强调色编辑模态框 */}
@@ -400,6 +404,6 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
           </div>
         </div>
       )}
-    </div>
+    </PageFrame>
   );
 }

@@ -264,7 +264,7 @@ describe('AggregatorPage one-click star visit button and status', () => {
     );
     expect(waitingHtml).toContain('data-aggregator-visit-btn="AB12CD34"');
     expect(waitingHtml).toContain(i18n.t('aggregator.starVisit.waitingShort'));
-    expect(waitingHtml).toContain(`title="${i18n.t('aggregator.starVisit.cancelAction')}"`);
+    expect(waitingHtml).toContain(`data-mp-tooltip="${i18n.t('aggregator.starVisit.cancelAction')}"`);
     expect(waitingHtml).not.toContain('disabled=""');
 
     const stoppingHtml = renderToStaticMarkup(
@@ -283,7 +283,7 @@ describe('AggregatorPage one-click star visit button and status', () => {
       }),
     );
     expect(stoppingHtml).toContain(i18n.t('aggregator.starVisit.stoppingShort'));
-    expect(stoppingHtml).toContain(`title="${i18n.t('aggregator.starVisit.statusStopping')}"`);
+    expect(stoppingHtml).toContain(`data-mp-tooltip="${i18n.t('aggregator.starVisit.statusStopping')}"`);
     expect(stoppingHtml).toContain('disabled=""');
   });
 });

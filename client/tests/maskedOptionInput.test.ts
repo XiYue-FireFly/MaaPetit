@@ -44,7 +44,7 @@ describe('MaskedOptionInput & sensitive TextInput', () => {
     expect(markup).toContain('aria-pressed="false"');
     const showLabel = i18n.t('taskRuntime.showInput', { label: '目标星空码' });
     expect(markup).toContain(`aria-label="${showLabel}"`);
-    expect(markup).toContain(`title="${showLabel}"`);
+    expect(markup).toContain(`data-mp-tooltip="${showLabel}"`);
     expect(markup).not.toContain('disabled=""');
   });
 

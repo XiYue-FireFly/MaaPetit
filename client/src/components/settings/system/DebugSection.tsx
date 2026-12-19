@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/Slider';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
@@ -12,6 +13,7 @@ import { TaskVideoSettings } from '../TaskVideoSettings';
 import { debugModes, isDebugMode, type DebugOverlayPosition } from '@/types/config';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { DirectoryButton } from './DirectoryButton';
+import { Segmented } from '../../ui/Segmented';
 const DEBUG_OVERLAY_POSITIONS: readonly DebugOverlayPosition[] = [
   'top-left',
   'top-center',
@@ -230,22 +232,18 @@ export function DebugSection() {
                 <span className="font-semibold text-text-primary">
                   {t('debug.debugOverlayShowMode')}
                 </span>
-                <div className="mp-segmented">
-                  {(['always', 'whenRunning'] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setDebugOverlay({ showMode: mode })}
-                      className={`mp-segmented-item ${
-                        debugOverlay.showMode === mode ? 'is-active' : ''
-                      }`}
-                    >
-                      {mode === 'always'
-                        ? t('debug.debugOverlayShowAlways')
-                        : t('debug.debugOverlayShowWhenRunning')}
-                    </button>
-                  ))}
-                </div>
+                <Segmented
+                  semantic="toggle"
+                  ariaLabel={t('debug.debugOverlayShowMode')}
+                  value={debugOverlay.showMode}
+                  onChange={(value) => setDebugOverlay({ showMode: value })}
+                  options={(['always', 'whenRunning'] as const).map((value) => ({
+                    value,
+                    label: value === 'always'
+                      ? t('debug.debugOverlayShowAlways')
+                      : t('debug.debugOverlayShowWhenRunning'),
+                  }))}
+                />
               </div>
 
               {/* 停靠位置 */}
@@ -271,9 +269,10 @@ export function DebugSection() {
                       key={pos}
                       type="button"
                       onClick={() => choosePosition(pos)}
-                      className={`px-2.5 py-1.5 text-xs font-medium rounded-[8px] border text-center transition-colors ${
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded-md border text-center transition-colors ${
                         position === pos
-                          ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
+                          ? 'mp-btn-selected'
+                          : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                           : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                       }`}
                     >
@@ -282,7 +281,7 @@ export function DebugSection() {
                   ))}
                 </div>
                 {position === 'custom' && (
-                  <p className="text-[11px] text-text-muted">
+                  <p className="text-caption text-text-muted">
                     {desktop ? t('settings.fishingOverlayPosDesktopCustom', {
                       x: debugOverlay.desktopCustomX ?? 0,
                       y: debugOverlay.desktopCustomY ?? 0,
@@ -300,14 +299,15 @@ export function DebugSection() {
                   {t('debug.debugOverlayOpacity')}
                 </span>
                 <div className="flex items-center gap-2 w-44">
-                  <input
-                    type="range"
+                  <Slider
+                    label={t('debug.debugOverlayOpacity')}
                     min={35}
                     max={100}
                     step={1}
+                    percent
                     value={debugOverlay.opacity}
-                    onChange={(e) => setDebugOverlay({ opacity: Number(e.target.value) })}
-                    className="flex-1 accent-accent"
+                    onChange={next => setDebugOverlay({ opacity: next })}
+                    className="flex-1"
                   />
                   <span className="font-mono text-text-primary w-9 text-right">
                     {debugOverlay.opacity}%
@@ -397,13 +397,13 @@ export function DebugSection() {
             <>
               <div className="px-4 py-2 border-b sm:border-r border-border flex items-center justify-between gap-3 min-w-0">
                 <span className="text-text-muted shrink-0">{t('debug.cwdLabel')}</span>
-                <span className="font-mono text-text-primary truncate" title={cwd || ''}>
+                <span className="font-mono text-text-primary truncate" data-mp-tooltip={cwd || ''}>
                   {cwd || '—'}
                 </span>
               </div>
               <div className="px-4 py-2 border-b border-border flex items-center justify-between gap-3 min-w-0">
                 <span className="text-text-muted shrink-0">{t('debug.exeDirLabel')}</span>
-                <span className="font-mono text-text-primary truncate" title={exeDir || ''}>
+                <span className="font-mono text-text-primary truncate" data-mp-tooltip={exeDir || ''}>
                   {exeDir || '—'}
                 </span>
               </div>

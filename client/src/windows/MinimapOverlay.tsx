@@ -637,7 +637,7 @@ export const MinimapOverlay: React.FC = () => {
             <button
               onClick={() => void invoke('set_minimap_edit_mode', { editing: false })}
               className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-semibold hover:bg-amber-400"
-              title={t('minimap.lockDone')}
+              data-mp-tooltip={t('minimap.lockDone')}
             >
               <Lock className="w-3 h-3" />
               <span>{t('minimap.lockDone')}</span>
@@ -646,49 +646,49 @@ export const MinimapOverlay: React.FC = () => {
           <button
             onClick={toggleViewMode}
             className="p-1 rounded bg-slate-800 hover:bg-slate-700"
-            title={viewMode === 'follow' ? t('minimap.viewOverview') : t('minimap.viewFollow')}
+            data-mp-tooltip="" aria-label={viewMode === 'follow' ? t('minimap.viewOverview') : t('minimap.viewFollow')}
           >
             {viewMode === 'follow' ? <Maximize2 className="w-3 h-3" /> : <Compass className="w-3 h-3" />}
           </button>
           <button
             onClick={() => setTool('navigate')}
             className={`p-1 rounded ${tool === 'navigate' ? 'bg-cyan-400 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
-            title={t('minimap.toolNavigate')}
+            data-mp-tooltip="" aria-label={t('minimap.toolNavigate')}
           >
             <Navigation className="w-3 h-3" />
           </button>
           <button
             onClick={() => setTool('toggle')}
             className={`p-1 rounded ${tool === 'toggle' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
-            title={t('minimap.toolToggle')}
+            data-mp-tooltip="" aria-label={t('minimap.toolToggle')}
           >
             <MousePointerClick className="w-3 h-3" />
           </button>
           <button
             onClick={() => setTool('include_rect')}
             className={`p-1 rounded ${tool === 'include_rect' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
-            title={t('minimap.toolIncludeRect')}
+            data-mp-tooltip="" aria-label={t('minimap.toolIncludeRect')}
           >
             <SquareDashed className="w-3 h-3" />
           </button>
           <button
             onClick={() => setTool('exclude_rect')}
             className={`p-1 rounded ${tool === 'exclude_rect' ? 'bg-rose-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700'}`}
-            title={t('minimap.toolExcludeRect')}
+            data-mp-tooltip="" aria-label={t('minimap.toolExcludeRect')}
           >
             <SquareX className="w-3 h-3" />
           </button>
           <button
             onClick={() => void applyOverridesPatch({ include_rects: [], exclude_rects: [] })}
             className="p-1 rounded bg-slate-800 hover:bg-rose-600"
-            title={t('minimap.clearRects')}
+            data-mp-tooltip="" aria-label={t('minimap.clearRects')}
           >
             <Trash2 className="w-3 h-3" />
           </button>
           <button
             onClick={() => void handleToggleWindowMode()}
             className={`p-1 rounded ${isWindowed ? 'bg-indigo-500 text-white hover:bg-indigo-400' : 'bg-slate-800 hover:bg-slate-700'}`}
-            title={isWindowed ? t('minimap.switchToOverlay') : t('minimap.switchToWindowed')}
+            data-mp-tooltip="" aria-label={isWindowed ? t('minimap.switchToOverlay') : t('minimap.switchToWindowed')}
           >
             {isWindowed ? <Layers className="w-3 h-3" /> : <AppWindow className="w-3 h-3" />}
           </button>
@@ -700,7 +700,7 @@ export const MinimapOverlay: React.FC = () => {
                 ? 'bg-emerald-600/90 text-white hover:bg-emerald-500'
                 : 'bg-amber-600/90 text-white hover:bg-amber-500'
             } ${isWindowed ? 'opacity-90 cursor-default' : ''}`}
-            title={
+            data-mp-tooltip="" aria-label={
               isWindowed
                 ? t('minimap.captureAlwaysAllowedWindowed')
                 : allowCapture
@@ -713,7 +713,7 @@ export const MinimapOverlay: React.FC = () => {
           <button
             onClick={() => void handleSaveScreenshot()}
             className="p-1 rounded bg-slate-800 hover:bg-sky-600"
-            title={t('minimap.saveScreenshot')}
+            data-mp-tooltip="" aria-label={t('minimap.saveScreenshot')}
           >
             <Camera className="w-3 h-3" />
           </button>
@@ -729,7 +729,7 @@ export const MinimapOverlay: React.FC = () => {
                 syncPrefsToMain({ opacity: next });
               }}
               className="w-12 accent-amber-400 cursor-pointer"
-              title={`${t('minimap.opacity')} ${Math.round(opacity * 100)}%`}
+              data-mp-tooltip={`${t('minimap.opacity')} ${Math.round(opacity * 100)}%`}
             />
           )}
           {!snapshot?.active && islands.length > 0 && (
@@ -741,7 +741,7 @@ export const MinimapOverlay: React.FC = () => {
           <button
             onClick={() => void invoke('close_minimap_window')}
             className="ml-auto p-1 rounded bg-slate-800 hover:bg-rose-600"
-            title={t('minimap.close')}
+            data-mp-tooltip="" aria-label={t('minimap.close')}
           >
             <X className="w-3 h-3" />
           </button>
@@ -766,7 +766,7 @@ export const MinimapOverlay: React.FC = () => {
 
       {poseDisplay && (
         <div
-          title={poseDisplay.tooltip}
+          data-mp-tooltip={poseDisplay.tooltip}
           className="flex items-center justify-between gap-2 px-2 py-0.5 bg-slate-950/85 border-t border-slate-800/70 text-[10px] leading-tight shrink-0"
         >
           <span className="font-mono tabular-nums tracking-tight text-sky-200 truncate">

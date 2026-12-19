@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -5,8 +6,6 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   Bug,
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
   Eraser,
   FileText,
@@ -394,7 +393,7 @@ export function DebugOverlayApp() {
         onMouseDown={handleHeaderMouseDown}
         style={{ height: HEADER_HEIGHT }}
         className="flex items-center justify-between gap-1.5 px-2.5 border-b border-white/10 cursor-move bg-white/[0.04]"
-        title={t('debugOverlay.headerTooltip')}
+        data-mp-tooltip={t('debugOverlay.headerTooltip')}
       >
         <div className="flex items-center gap-1.5 min-w-0">
           <Bug className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
@@ -428,7 +427,7 @@ export function DebugOverlayApp() {
               <button
                 type="button"
                 onClick={toggleDetailLogs}
-                title={
+                data-mp-tooltip="" aria-label={
                   options.showDetailLogs
                     ? t('debugOverlay.hideDetailLogs')
                     : t('debugOverlay.showDetailLogs')
@@ -447,7 +446,7 @@ export function DebugOverlayApp() {
                   e.stopPropagation();
                   setScrollPaused((v) => !v);
                 }}
-                title={
+                data-mp-tooltip="" aria-label={
                   scrollPaused
                     ? t('debugOverlay.resumeScroll')
                     : t('debugOverlay.pauseScroll')
@@ -463,7 +462,7 @@ export function DebugOverlayApp() {
               <button
                 type="button"
                 onClick={handleCopySnapshot}
-                title={t('debugOverlay.copySnapshot')}
+                data-mp-tooltip="" aria-label={t('debugOverlay.copySnapshot')}
                 className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-white/10 transition-colors"
               >
                 {copied ? (
@@ -475,7 +474,7 @@ export function DebugOverlayApp() {
               <button
                 type="button"
                 onClick={handleClearLogs}
-                title={t('debugOverlay.clearLogs')}
+                data-mp-tooltip="" aria-label={t('debugOverlay.clearLogs')}
                 className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-white/10 transition-colors"
               >
                 <Eraser className="w-3 h-3" />
@@ -485,7 +484,7 @@ export function DebugOverlayApp() {
           <button
             type="button"
             onClick={toggleLock}
-            title={
+            data-mp-tooltip="" aria-label={
               options.clickThroughLocked
                 ? t('debugOverlay.unlockClickThrough')
                 : t('debugOverlay.lockClickThrough')
@@ -508,14 +507,11 @@ export function DebugOverlayApp() {
               e.stopPropagation();
               toggleLayer();
             }}
-            title={options.collapsed ? t('debugOverlay.expand') : t('debugOverlay.collapse')}
+            aria-expanded={!options.collapsed}
+            data-mp-tooltip="" aria-label={options.collapsed ? t('debugOverlay.expand') : t('debugOverlay.collapse')}
             className="p-1 rounded text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
           >
-            {options.collapsed ? (
-              <ChevronDown className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronUp className="w-3.5 h-3.5" />
-            )}
+            <DisclosureChevron expanded={!options.collapsed} />
           </button>
         </div>
       </div>

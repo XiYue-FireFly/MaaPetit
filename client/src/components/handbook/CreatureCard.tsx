@@ -1,10 +1,10 @@
 import clsx from 'clsx';
-import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { handbookName } from '@/utils/handbook';
 import type { Creature } from '@/utils/handbookCreatures';
 import { creatureCardInfo, creatureRankTagClass, creatureThumbClass } from './creatureCardInfo';
 import { HandbookItemIcon } from './HandbookItemIcon';
+import { Check } from 'lucide-react';
 
 interface Props {
   item: Creature;
@@ -24,7 +24,7 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
   const album = slot !== undefined;
   const markLabel = `${t('handbook.markOwned')} · ${name}`;
   const number = album && (
-    <span className="absolute -top-2 left-2 rounded border border-border bg-bg-elevated px-1.5 text-xs font-semibold tabular-nums text-text-secondary">
+    <span className="absolute -top-2 left-2 rounded-xs border border-border bg-bg-elevated px-1.5 text-xs font-semibold tabular-nums text-text-secondary">
       {String(slot).padStart(2, '0')}
     </span>
   );
@@ -35,7 +35,7 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
     <article
       data-creature-card={item.id}
       className={clsx(
-        'relative @container min-w-0 rounded-[10px] border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3',
+        'relative @container min-w-0 rounded-panel border border-border bg-bg-elevated shadow-[var(--mp-card-shadow)] hover:border-border-strong transition-colors flex flex-col gap-3',
         album ? 'pt-4 pb-2.5 px-2.5 @[1400px]:px-3.5' : 'py-3.5 px-[clamp(14px,5cqi,18px)]',
       )}
     >
@@ -43,7 +43,7 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
         type="button"
         aria-pressed={checked}
         aria-label={markLabel}
-        title={markLabel}
+        data-mp-tooltip={markLabel}
         onClick={() => onToggle(item.id)}
         className={clsx(
           'absolute -top-[7px] -right-[7px] z-10 w-[26px] h-[26px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer',
@@ -53,7 +53,7 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
         )}
       >
         {album && !checked ? (
-          <span className="absolute right-full mr-0.5 max-w-[calc(100cqi-38px)] truncate rounded bg-bg-elevated px-1 text-[11px] font-semibold text-accent">
+          <span className="absolute right-full mr-0.5 max-w-[calc(100cqi-38px)] truncate rounded bg-bg-elevated px-1 text-caption font-semibold text-accent">
             {label('missing')}
           </span>
         ) : <Check size={14} strokeWidth={2.6} />}
@@ -69,7 +69,7 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
         <>
           <div className="flex flex-col items-center gap-1.5 min-w-0 @[145px]:flex-row @[145px]:items-start @[145px]:gap-2 @[190px]:gap-2.5 @[250px]:gap-[clamp(16px,5.5cqi,20px)]">
             <div className={clsx(
-              'w-[72px] h-[72px] rounded-[10px] p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
+              'w-[72px] h-[72px] rounded-panel p-1 border shrink-0 inline-flex items-center justify-center overflow-hidden',
               '@[145px]:@max-[190px]:size-[52px]',
               creatureThumbClass(item.rank),
             )}>
@@ -80,31 +80,31 @@ export function CreatureCard({ item, checked, onOpen, onToggle, slot, compact = 
                 type="button"
                 onClick={() => onOpen(item.id)}
                 className={clsx(
-                  'text-[16px] font-bold leading-[22px] text-text-primary max-w-full @[145px]:text-left after:absolute after:inset-0 after:rounded-[10px]',
+                  'text-heading font-bold leading-[22px] text-text-primary max-w-full @[145px]:text-left after:absolute after:inset-0 after:rounded-panel',
                   album ? '@[145px]:@max-[190px]:text-sm' : 'pr-3.5 truncate',
                 )}
               >
                 {number}{name}
               </button>
               <div className="flex flex-wrap justify-center @[145px]:justify-start gap-1">
-                <span className={clsx('px-[5px] py-[1.5px] rounded-[4px] text-[11px] leading-[15px]', creatureRankTagClass(item.rank))}>
+                <span className={clsx('px-[5px] py-[1.5px] rounded-xs text-caption leading-[15px]', creatureRankTagClass(item.rank))}>
                   {rankText}
                 </span>
-                <span className="px-[5px] py-[1.5px] rounded-[4px] bg-bg-panel text-[11px] leading-[15px] font-medium text-text-secondary">
+                <span className="px-[5px] py-[1.5px] rounded-xs bg-bg-panel text-caption leading-[15px] font-medium text-text-secondary">
                   {label(item.kind)}
                 </span>
               </div>
-              <span className="min-h-[18px] text-[11.5px] text-text-secondary text-center @[145px]:text-left">{locText}</span>
+              <span className="min-h-[18px] text-caption text-text-secondary text-center @[145px]:text-left">{locText}</span>
             </div>
           </div>
-          <div className="mt-auto pt-[9px] border-t border-border/60 flex flex-wrap items-center justify-center @[145px]:justify-between gap-2 text-[11.5px] leading-4 text-text-muted tabular-nums [overflow-wrap:anywhere]">
-            <span className="text-[12.5px] font-semibold text-text-primary">
+          <div className="mt-auto pt-[9px] border-t border-border/60 flex flex-wrap items-center justify-center @[145px]:justify-between gap-2 text-caption leading-4 text-text-muted tabular-nums [overflow-wrap:anywhere]">
+            <span className="text-body font-semibold text-text-primary">
               {item.price !== null ? t('handbook.coinsAmount', { price: item.price }) : '—'}
             </span>
             <span className={clsx(
-              'inline-flex items-center min-h-6 px-2 py-1 rounded-[4px] text-center',
+              'inline-flex items-center min-h-6 px-2 py-1 rounded-xs text-center',
               isSeasonRestricted || isTimeRestricted
-                ? 'bg-[#fef3c7] text-[#92400e] dark:bg-[rgba(251,191,36,0.14)] dark:text-[#fcd34d] font-semibold'
+                ? 'mp-chip-gold font-semibold'
                 : 'bg-bg-panel text-text-secondary font-medium',
             )}>
               {seasonPart} · {timePart}

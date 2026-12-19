@@ -92,6 +92,7 @@ import {
   showWindow,
 } from '@/utils/windowUtils';
 import { resolveRestoredWindowBounds } from '@/utils/windowBounds';
+import { isWindowsOS } from '@/utils/paths';
 import { loadLastPage } from '@/utils/pageMemory';
 import { LoadingScreen } from './components/app';
 import { useStarOrderReminder } from '@/utils/useStarOrderReminder';
@@ -370,7 +371,6 @@ function App() {
     onboardingCompleted,
     setupVersion,
     backgroundImage,
-    backgroundOpacity,
   } = useAppStore(
     useShallow((state) => ({
       setProjectInterface: state.setProjectInterface,
@@ -410,7 +410,6 @@ function App() {
       onboardingCompleted: state.onboardingCompleted,
       setupVersion: state.setupVersion,
       backgroundImage: state.backgroundImage,
-      backgroundOpacity: state.backgroundOpacity,
     })),
   );
 
@@ -1195,6 +1194,7 @@ function App() {
           language: localAppearance.language,
           backgroundImage: localAppearance.backgroundImage,
           backgroundOpacity: localAppearance.backgroundOpacity,
+          backgroundBlur: localAppearance.backgroundBlur,
           customAccents: localAppearance.customAccents || [],
         });
       }
@@ -1409,12 +1409,25 @@ function App() {
 
   // 主题变化时更新 DOM
   useEffect(() => {
+    const syncBackground = () => {
+      if (!isTauri() || !isWindowsOS()) return;
+      const color = document.documentElement.style.getPropertyValue('--color-bg-canvas');
+      if (color) {
+        const dark = document.documentElement.classList.contains('dark');
+        void invoke<boolean>('set_main_canvas', { color, dark }).then((enabled) => {
+          if (enabled) document.documentElement.dataset.systemBackdrop = 'mica';
+          else delete document.documentElement.dataset.systemBackdrop;
+        }).catch(err => log.warn('同步窗口背景色失败:', err));
+      }
+    };
+    syncBackground();
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleSystemThemeChange = (e: MediaQueryListEvent) => {
       if (theme === 'system') {
         const mode = e.matches ? 'dark' : 'light';
         const { accentColor } = useAppStore.getState();
         applyTheme(mode, accentColor);
+        syncBackground();
       }
     };
     mediaQuery.addEventListener('change', handleSystemThemeChange);
@@ -2028,7 +2041,6 @@ function App() {
     >
       <DesktopAppShell
         backgroundImageDataUrl={backgroundImageDataUrl}
-        backgroundOpacity={backgroundOpacity}
         topBanner={desktopTopBanner}
         globalModals={globalModals}
         mainWorkspace={<DesktopMainWorkspace />}

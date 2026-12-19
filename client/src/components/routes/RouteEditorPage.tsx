@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/Slider';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, ArrowDown, ArrowLeft, ArrowUp, Check, CirclePlay, Copy, FileInput, FileOutput, FolderOpen, Footprints, Gift, ListPlus, Loader2, Maximize, Minus, MousePointer2, Plus, Redo2, Route, Square, Trash2, Undo2, X } from 'lucide-react';
@@ -9,7 +10,8 @@ import i18n from '@/i18n';
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { primaryButton, secondaryButton, Segmented } from '@/components/ui/FeaturePage';
+import { primaryButton, secondaryButton } from '@/components/ui/FeaturePage';
+import { Segmented } from '@/components/ui/Segmented';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { SwitchTrack } from '@/components/ui/SwitchTrack';
 import { SKETCH_CHESTS } from '@/services/scoring/wardrobeBrowserData';
@@ -23,7 +25,7 @@ import {
 } from '@/services/routeStudioService';
 import { RouteMapCanvas, type MapCanvasHandle, type MapInfo } from './RouteMapCanvas';
 
-const field = 'w-full rounded-lg border border-border bg-bg-primary px-2.5 py-1.5 text-xs outline-none focus:border-accent';
+const field = 'w-full rounded-lg border border-border bg-bg-primary px-2.5 py-1.5 text-xs mp-field';
 const HISTORY_LIMIT = 100;
 
 /** Key points name their key, so a recorded run of attacks or bell presses reads at a glance. */
@@ -127,15 +129,15 @@ function PointInspector({ point, index, known, map, readOnly, onChange, onRemove
   return <fieldset disabled={readOnly} className="space-y-3 p-3">
     <div className="flex items-center gap-2">
       <h3 className="mr-auto text-sm font-semibold">{t('routeEditor.pointTitle', { index: index + 1 })}</h3>
-      <button type="button" onClick={onRun} title={t('routeEditor.trialFromHere')} className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover"><CirclePlay className="h-4 w-4" /></button>
-      <button type="button" onClick={onRemove} title={t('routeEditor.deletePoint')} className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover hover:text-error"><Trash2 className="h-4 w-4" /></button>
+      <button type="button" onClick={onRun} data-mp-tooltip="" aria-label={t('routeEditor.trialFromHere')} className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover"><CirclePlay className="h-4 w-4" /></button>
+      <button type="button" onClick={onRemove} data-mp-tooltip="" aria-label={t('routeEditor.deletePoint')} className="rounded-lg p-1.5 text-text-secondary hover:bg-bg-hover hover:text-error"><Trash2 className="h-4 w-4" /></button>
     </div>
     <div>
       <span className="mb-1.5 block text-xs text-text-secondary">{t('routeEditor.afterArrival')}</span>
       <div className="flex flex-wrap gap-1.5">
-        {ACTIONS.map((item) => <button key={item.id || 'pass'} type="button" title={actionHint(item.id)} onClick={() => action !== item.id && onChange(withAction(point, item.id))}
+        {ACTIONS.map((item) => <button key={item.id || 'pass'} type="button" aria-pressed={action === item.id} data-mp-tooltip={actionHint(item.id)} onClick={() => action !== item.id && onChange(withAction(point, item.id))}
           className={clsx('inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors',
-            action === item.id ? 'border-accent bg-accent/10 font-medium text-accent' : 'border-border text-text-secondary hover:bg-bg-hover')}>
+            action === item.id ? 'mp-btn-selected' : 'border-border text-text-secondary hover:bg-bg-hover')}>
           {item.color && <span className="h-2 w-2 rounded-full" style={{ background: item.color }} />}{actionLabel(item.id)}
         </button>)}
       </div>
@@ -439,7 +441,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
 
   return <div className="flex min-h-0 flex-1 flex-col bg-bg-primary text-text-primary">
     <header className="flex items-center gap-2 border-b border-border bg-bg-secondary px-4 py-2">
-      <button onClick={onClose} title={t('chrome.shell.backToTasks')} aria-label={t('chrome.shell.backToTasks')} className="rounded-lg p-2 hover:bg-bg-hover"><ArrowLeft className="h-4 w-4" /></button>
+      <button onClick={onClose} data-mp-tooltip={t('chrome.shell.backToTasks')} aria-label={t('chrome.shell.backToTasks')} className="rounded-lg p-2 hover:bg-bg-hover"><ArrowLeft className="h-4 w-4" /></button>
       <Route className="h-5 w-5 text-accent-secondary" />
       {route ? <input aria-label={t('routeEditor.nameAria')} value={route.title ?? ''} disabled={readOnly} onChange={(event) => commit({ ...route, title: event.target.value })}
         className="min-w-0 max-w-sm flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-base font-semibold outline-none hover:border-border focus:border-accent disabled:hover:border-transparent" />
@@ -447,11 +449,11 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
       {route && !readOnly && <span className="flex items-center gap-1 text-xs text-text-muted">{saved ? <><Check className="h-3 w-3" />{t('routeEditor.saved')}</> : <><Loader2 className="h-3 w-3 animate-spin" />{t('routeEditor.saving')}</>}</span>}
       <span className="ml-auto flex items-center gap-1.5">
         {route && <>
-          <button onClick={undo} disabled={!history.past.length} title={t('routeEditor.undo')} className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
-          <button onClick={redo} disabled={!history.future.length} title={t('routeEditor.redo')} className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
-          <button onClick={() => void copyRoute()} title={t('routeEditor.copyShare')} className="rounded-lg p-2 hover:bg-bg-hover"><Copy className="h-4 w-4" /></button>
+          <button onClick={undo} disabled={!history.past.length} data-mp-tooltip="" aria-label={t('routeEditor.undo')} className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Undo2 className="h-4 w-4" /></button>
+          <button onClick={redo} disabled={!history.future.length} data-mp-tooltip="" aria-label={t('routeEditor.redo')} className="rounded-lg p-2 hover:bg-bg-hover disabled:opacity-30"><Redo2 className="h-4 w-4" /></button>
+          <button onClick={() => void copyRoute()} data-mp-tooltip="" aria-label={t('routeEditor.copyShare')} className="rounded-lg p-2 hover:bg-bg-hover"><Copy className="h-4 w-4" /></button>
           {readOnly ? <button onClick={saveAsCopy} className={primaryButton}><Plus className="h-3.5 w-3.5" />{t('routeEditor.saveAsMine')}</button> : <button onClick={() => void addToTasks()} disabled={Boolean(errors.length)} className={secondaryButton}><ListPlus className="h-3.5 w-3.5" />{t('routeEditor.addToTasks')}</button>}
-          <button onClick={() => void trial('movement')} disabled={busy} title={t('routeEditor.trialWalkTitle')} className={secondaryButton}><Footprints className="h-3.5 w-3.5" />{t('routeEditor.trialWalk')}</button>
+          <button onClick={() => void trial('movement')} disabled={busy} data-mp-tooltip={t('routeEditor.trialWalkTitle')} className={secondaryButton}><Footprints className="h-3.5 w-3.5" />{t('routeEditor.trialWalk')}</button>
           <button onClick={() => void trial('full')} disabled={busy} className={primaryButton}><CirclePlay className="h-3.5 w-3.5" />{t('routeEditor.trialRun')}</button>
         </>}
       </span>
@@ -461,8 +463,8 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
       <aside className="flex w-56 shrink-0 flex-col border-r border-border bg-bg-secondary">
         <div className="grid grid-cols-2 gap-1.5 p-2.5">
           <button onClick={() => createRoute()} className={clsx(primaryButton, 'col-span-2 justify-center')}><Plus className="h-3.5 w-3.5" />{t('routeEditor.newRoute')}</button>
-          <button onClick={() => fileInput.current?.click()} title={t('routeEditor.importTitle')} className={clsx(secondaryButton, 'justify-center')}><FileInput className="h-3.5 w-3.5" />{t('routeEditor.import')}</button>
-          <button onClick={() => void exportRoute()} disabled={!route} title={route ? t('routeEditor.exportTitle') : t('routeEditor.exportNeedRoute')} className={clsx(secondaryButton, 'justify-center')}><FileOutput className="h-3.5 w-3.5" />{t('routeEditor.export')}</button>
+          <button onClick={() => fileInput.current?.click()} data-mp-tooltip={t('routeEditor.importTitle')} className={clsx(secondaryButton, 'justify-center')}><FileInput className="h-3.5 w-3.5" />{t('routeEditor.import')}</button>
+          <button onClick={() => void exportRoute()} disabled={!route} data-mp-tooltip={route ? t('routeEditor.exportTitle') : t('routeEditor.exportNeedRoute')} className={clsx(secondaryButton, 'justify-center')}><FileOutput className="h-3.5 w-3.5" />{t('routeEditor.export')}</button>
           <input ref={fileInput} type="file" accept=".json" className="hidden" onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ''; }} />
         </div>
         <div className="min-h-0 flex-1 overflow-auto px-2 pb-2">
@@ -470,16 +472,16 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
           {routes.user.map((item) => <div key={item.id} className={clsx('group mb-1 flex items-center rounded-lg', route?.id === item.id ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}>
             <button onClick={() => void open(item)} className="min-w-0 flex-1 px-2.5 py-2 text-left">
               <span className="block truncate text-xs font-medium">{item.title || item.id}</span>
-              <span className="block text-[11px] text-text-muted">{maps.find((value) => value.id === item.map)?.title} · {t('routeEditor.pointCountShort', { count: item.points })}</span>
+              <span className="block text-caption text-text-muted">{maps.find((value) => value.id === item.map)?.title} · {t('routeEditor.pointCountShort', { count: item.points })}</span>
             </button>
-            <button onClick={() => void revealItemInDir(item.path)} title={t('routeEditor.openFolder')} className="hidden p-1.5 text-text-muted hover:text-text-primary group-hover:block [@media(any-hover:none)]:block"><FolderOpen className="h-3.5 w-3.5" /></button>
-            <button onClick={() => setPendingDelete(item)} title={t('routeEditor.delete')} className="hidden p-1.5 pr-2 text-text-muted hover:text-error group-hover:block [@media(any-hover:none)]:block"><Trash2 className="h-3.5 w-3.5" /></button>
+            <button onClick={() => void revealItemInDir(item.path)} data-mp-tooltip="" aria-label={t('routeEditor.openFolder')} className="hidden p-1.5 text-text-muted hover:text-text-primary group-hover:block [@media(any-hover:none)]:block"><FolderOpen className="h-3.5 w-3.5" /></button>
+            <button onClick={() => setPendingDelete(item)} data-mp-tooltip="" aria-label={t('routeEditor.delete')} className="hidden p-1.5 pr-2 text-text-muted hover:text-error group-hover:block [@media(any-hover:none)]:block"><Trash2 className="h-3.5 w-3.5" /></button>
           </div>)}
           <button onClick={() => setShowBuiltin(!showBuiltin)} className="mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs text-text-secondary hover:bg-bg-hover">
             {t('routeEditor.builtinHeader')}<span className="tabular-nums text-text-muted">{routes.builtin.length}</span>
           </button>
           {showBuiltin && routes.builtin.map((item) => <button key={item.id} onClick={() => void open(item)}
-            className={clsx('mb-0.5 block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs', route?.id === item.id ? 'bg-accent/10 text-accent' : 'text-text-secondary hover:bg-bg-hover')}>{item.title || item.id}</button>)}
+            className={clsx('mb-0.5 block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs', route?.id === item.id ? 'mp-btn-selected' : 'text-text-secondary hover:bg-bg-hover')}>{item.title || item.id}</button>)}
         </div>
       </aside>
 
@@ -508,15 +510,15 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
           }} />
 
         <div className="absolute left-3 top-3 flex flex-col gap-1 rounded-xl border border-border bg-bg-secondary/95 p-1 shadow-sm">
-          <button onClick={() => setTool('select')} title={t('routeEditor.selectDrag')} aria-pressed={tool === 'select'} className={clsx('rounded-lg p-2', tool === 'select' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><MousePointer2 className="h-4 w-4" /></button>
-          <button onClick={() => setTool('add')} disabled={!route || readOnly} title={t('routeEditor.addPointTitle')} aria-pressed={tool === 'add'} className={clsx('rounded-lg p-2 disabled:opacity-30', tool === 'add' ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><Plus className="h-4 w-4" /></button>
+          <button onClick={() => setTool('select')} data-mp-tooltip="" aria-label={t('routeEditor.selectDrag')} aria-pressed={tool === 'select'} className={clsx('rounded-lg p-2', tool === 'select' ? 'mp-btn-selected' : 'hover:bg-bg-hover')}><MousePointer2 className="h-4 w-4" /></button>
+          <button onClick={() => setTool('add')} disabled={!route || readOnly} data-mp-tooltip="" aria-label={t('routeEditor.addPointTitle')} aria-pressed={tool === 'add'} className={clsx('rounded-lg p-2 disabled:opacity-30', tool === 'add' ? 'mp-btn-selected' : 'hover:bg-bg-hover')}><Plus className="h-4 w-4" /></button>
           <span className="mx-1.5 my-0.5 h-px bg-border" />
-          <button onClick={() => canvas.current?.zoom(1.4)} title={t('routeEditor.zoomIn')} className="rounded-lg p-2 hover:bg-bg-hover"><Plus className="h-4 w-4" /></button>
-          <button onClick={() => canvas.current?.zoom(1/1.4)} title={t('routeEditor.zoomOut')} className="rounded-lg p-2 hover:bg-bg-hover"><Minus className="h-4 w-4" /></button>
-          <button onClick={() => canvas.current?.fit()} title={t('routeEditor.fitRoute')} className="rounded-lg p-2 hover:bg-bg-hover"><Maximize className="h-4 w-4" /></button>
+          <button onClick={() => canvas.current?.zoom(1.4)} data-mp-tooltip="" aria-label={t('routeEditor.zoomIn')} className="rounded-lg p-2 hover:bg-bg-hover"><Plus className="h-4 w-4" /></button>
+          <button onClick={() => canvas.current?.zoom(1/1.4)} data-mp-tooltip="" aria-label={t('routeEditor.zoomOut')} className="rounded-lg p-2 hover:bg-bg-hover"><Minus className="h-4 w-4" /></button>
+          <button onClick={() => canvas.current?.fit()} data-mp-tooltip="" aria-label={t('routeEditor.fitRoute')} className="rounded-lg p-2 hover:bg-bg-hover"><Maximize className="h-4 w-4" /></button>
           <span className="mx-1.5 my-0.5 h-px bg-border" />
-          <button onClick={() => setShowChests((prev) => !prev)} title={t('routeEditor.showChests')} aria-pressed={showChests}
-            className={clsx('rounded-lg p-2', showChests ? 'bg-accent/10 text-accent' : 'hover:bg-bg-hover')}><Gift className="h-4 w-4" /></button>
+          <button onClick={() => setShowChests((prev) => !prev)} data-mp-tooltip="" aria-label={t('routeEditor.showChests')} aria-pressed={showChests}
+            className={clsx('rounded-lg p-2', showChests ? 'mp-btn-selected' : 'hover:bg-bg-hover')}><Gift className="h-4 w-4" /></button>
         </div>
 
         {readOnly && <p className="absolute left-1/2 top-3 -translate-x-1/2 rounded-full border border-border bg-bg-secondary/95 px-3 py-1 text-xs text-text-secondary shadow-sm">{t('routeEditor.builtinReadonly')}</p>}
@@ -533,7 +535,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
             </div>
             <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-2 text-xs text-text-secondary">
               <span className="text-text-muted">{t('routeEditor.autoRecordHint')}</span>
-              {HOTKEY_LEGEND.map(([key, label]) => <span key={key}><kbd className="rounded border border-border bg-bg-primary px-1 text-[11px]">{key}</kbd> {t(`routeEditor.${label}`)}</span>)}
+              {HOTKEY_LEGEND.map(([key, label]) => <span key={key}><kbd className="rounded border border-border bg-bg-primary px-1 text-caption">{key}</kbd> {t(`routeEditor.${label}`)}</span>)}
             </p>
           </div> : status === 'running' || status === 'starting' || status === 'stopping' ? <div className="flex items-center gap-3 rounded-2xl border border-border bg-bg-secondary/95 px-4 py-2.5 shadow-lg">
             <Loader2 className="h-4 w-4 animate-spin text-accent" />
@@ -545,7 +547,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
               {finished.message && <p className="text-xs text-warning">{finished.message}</p>}
             </div>
             <label className="flex items-center gap-2 text-xs text-text-secondary">{t('routeEditor.denser')}
-              <input type="range" min={0.2} max={4} step={0.1} value={tolerance} onChange={(event) => setTolerance(Number(event.target.value))} className="w-28 accent-[var(--color-accent)]" aria-label={t('routeEditor.simplifyAria')} />{t('routeEditor.simpler')}</label>
+              <Slider min={0.2} max={4} step={0.1} value={tolerance} onChange={setTolerance} className="w-28" label={t('routeEditor.simplifyAria')} />{t('routeEditor.simpler')}</label>
             <button onClick={discardRecording} className={secondaryButton}><X className="h-3.5 w-3.5" />{t('routeEditor.discard')}</button>
             <button onClick={keepRecording} className={primaryButton}><Check className="h-3.5 w-3.5" />{route && !readOnly && route.map === finished.map && route.points.length ? t('routeEditor.appendRoute') : t('routeEditor.saveAsRoute')}</button>
           </div> : <div className="flex items-center gap-2 rounded-2xl border border-border bg-bg-secondary/95 px-3 py-2 shadow-lg">
@@ -563,7 +565,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
               minMenuWidth={160}
               options={maps.map((item) => ({ value: item.id, label: item.title }))}
             />
-            <button onClick={() => void startRecording(route?.map ?? recordMap)} className="inline-flex items-center gap-2 rounded-lg bg-error px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90">
+            <button onClick={() => void startRecording(route?.map ?? recordMap)} className="inline-flex items-center gap-2 rounded-lg bg-error px-3.5 py-1.5 text-xs font-medium text-on-error hover:opacity-90">
               <span className="h-2 w-2 rounded-full bg-current" />{t('routeEditor.startRecording')}
             </button>
           </div>}
@@ -595,7 +597,7 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
                   setSelected(issue.index);
                   const target = route.points[issue.index];
                   canvas.current?.focus(target.x, target.y);
-                }} className={clsx('flex w-full items-start gap-1.5 rounded-lg px-2 py-1 text-left text-xs leading-5', issue.level === 'error' ? 'bg-error/10 text-error' : 'bg-warning/10 text-warning')}>
+                }} className={clsx('mp-hover-overlay flex w-full items-start gap-1.5 rounded-lg px-2 py-1 text-left text-xs leading-5', issue.level === 'error' ? 'bg-error/10 text-error' : 'bg-warning/10 text-warning')}>
                   <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{issue.text}
                 </button>
               </li>)}
@@ -608,10 +610,19 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
           </div>}
           <div className="flex items-center justify-between px-3 pb-1 pt-2.5">
             <h3 className="text-xs font-semibold text-text-secondary">{t('routeEditor.points')}</h3>
-            <Segmented label={t('routeEditor.points')} value={filter} onChange={setFilter} options={[['all', t('routeEditor.filterAll')], ['actions', t('routeEditor.filterActions')]]} />
+            <Segmented
+              semantic="toggle"
+              ariaLabel={t('routeEditor.points')}
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: t('routeEditor.filterAll') },
+                { value: 'actions', label: t('routeEditor.filterActions') },
+              ]}
+            />
           </div>
           <ol className="min-h-0 flex-1 overflow-auto px-2 pb-2">
-            {rows.map(({ item, index }) => <li key={index} className={clsx('group flex items-center rounded-lg text-xs', selected === index ? 'bg-accent/10' : 'hover:bg-bg-hover')}>
+            {rows.map(({ item, index }) => <li key={index} className={clsx('group flex items-center rounded-lg text-xs', selected === index ? 'mp-btn-selected' : 'hover:bg-bg-hover')}>
               <button onClick={() => {
                 setSelected(index);
                 canvas.current?.focus(item.x, item.y);
@@ -621,8 +632,8 @@ export function RouteEditorPage({ onClose }: { onClose: () => void }) {
                 <span className={clsx('truncate', !item.action && 'text-text-secondary')}>{pointLabel(item)}{item.jump && <span className="ml-1 text-warning">{t('routeEditor.jumpMark')}</span>}</span>
               </button>
               {!readOnly && <span className="hidden pr-1 group-hover:flex [@media(any-hover:none)]:flex">
-                <button onClick={() => movePoint(index, -1)} title={t('routeEditor.moveUp')} className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowUp className="h-3 w-3" /></button>
-                <button onClick={() => movePoint(index, 1)} title={t('routeEditor.moveDown')} className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowDown className="h-3 w-3" /></button>
+                <button onClick={() => movePoint(index, -1)} data-mp-tooltip="" aria-label={t('routeEditor.moveUp')} className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowUp className="h-3 w-3" /></button>
+                <button onClick={() => movePoint(index, 1)} data-mp-tooltip="" aria-label={t('routeEditor.moveDown')} className="rounded p-1 text-text-muted hover:text-text-primary"><ArrowDown className="h-3 w-3" /></button>
               </span>}
             </li>)}
           </ol>

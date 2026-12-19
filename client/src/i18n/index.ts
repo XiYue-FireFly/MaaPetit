@@ -116,6 +116,11 @@ const getInitialLanguage = (): SupportedLanguage => {
   return detectSystemLanguage();
 };
 
+// Also covers language changes sent directly to the overlay windows.
+i18n.on('languageChanged', (language) => {
+  if (typeof document !== 'undefined' && document.documentElement) document.documentElement.lang = language;
+});
+
 // Bundled resources: init synchronously so t() is ready on the first import,
 // including the Node test runtime (initImmediate defaults to a later tick).
 i18n.use(initReactI18next).init({

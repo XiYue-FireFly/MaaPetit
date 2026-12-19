@@ -20,6 +20,6 @@ describe('statistics page wide-screen content limit', () => {
   it('attaches the cap to the scroll area only, not the page header', () => {
     // 只统计滚动区一处使用该标记：顶栏与报告类型切换条不在限宽范围内。
     expect(stats.match(/mp-stats-scroll/g)).toHaveLength(1);
-    expect(stats).toMatch(/className="[^"]*mp-stats-scroll[^"]*overflow-y-auto[^"]*"/);
+    expect(stats).toMatch(/className="[^"]*mp-stats-scroll[^"]*grow[^"]*"/);
   });
 });

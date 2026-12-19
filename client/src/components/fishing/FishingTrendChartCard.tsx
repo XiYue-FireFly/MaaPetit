@@ -243,7 +243,7 @@ export function FishingTrendChart({
             type="button"
             aria-pressed={chartStyle === 'bar'}
             onClick={() => setChartStyle('bar')}
-            title={TDash('styleBar')}
+            data-mp-tooltip={TDash('styleBar')}
             className={clsx('mp-seg-item inline-flex items-center gap-1', chartStyle === 'bar' && 'active')}
           >
             <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -253,7 +253,7 @@ export function FishingTrendChart({
             type="button"
             aria-pressed={chartStyle === 'line'}
             onClick={() => setChartStyle('line')}
-            title={TDash('styleLine')}
+            data-mp-tooltip={TDash('styleLine')}
             className={clsx('mp-seg-item inline-flex items-center gap-1', chartStyle === 'line' && 'active')}
           >
             <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
@@ -335,7 +335,7 @@ export function FishingTrendChart({
                   x={PAD_L - 6}
                   y={y + 3.5}
                   textAnchor="end"
-                  className="fill-text-muted text-[10px] tabular-nums"
+                  className="fill-text-muted text-micro tabular-nums"
                 >
                   {tickLabel}
                 </text>
@@ -450,7 +450,7 @@ export function FishingTrendChart({
                 y={CHART_H - 6}
                 textAnchor="middle"
                 className={clsx(
-                  'text-[10px] tabular-nums',
+                  'text-micro tabular-nums',
                   mode === 'trend' && pt.key === selectedDay
                     ? 'fill-accent font-semibold'
                     : 'fill-text-muted',
@@ -477,9 +477,8 @@ export function FishingTrendChart({
                 onClick={() => {
                   if (mode === 'trend' && onSelectDay) onSelectDay(pt.key);
                 }}
-              >
-                <title>{TPanel('trend.barTitle', { day: pt.label, value: num(pt.value) })}</title>
-              </rect>
+                aria-label={TPanel('trend.barTitle', { day: pt.label, value: num(pt.value) })}
+              />
             );
           })}
         </svg>

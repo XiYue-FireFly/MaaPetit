@@ -39,8 +39,8 @@ export function SwitchButton({ value, onChange, disabled, tabIndex, ariaLabel }:
       disabled={disabled}
       tabIndex={tabIndex}
       className={clsx(
-        'relative w-11 h-6 rounded-full transition-colors flex-shrink-0',
-        value ? 'bg-accent' : 'bg-bg-active',
+        'mp-hover-overlay relative w-11 h-6 rounded-full transition-colors flex-shrink-0',
+        value ? 'bg-cta-bg' : 'bg-switch-off',
         disabled && 'cursor-not-allowed opacity-60',
       )}
     >
@@ -130,6 +130,7 @@ export function TextInput({
   return (
     <input
       type={type}
+      aria-invalid={hasError || undefined}
       autoComplete={sensitive ? 'off' : undefined}
       spellCheck={sensitive ? false : undefined}
       value={value}
@@ -155,11 +156,9 @@ export function TextInput({
       className={clsx(
         'px-3 py-1.5 text-sm rounded-lg border',
         'bg-bg-secondary text-text-primary',
-        'focus:outline-none focus:ring-1',
+        'mp-field',
         disabled && 'opacity-60 cursor-not-allowed',
-        hasError
-          ? 'border-error focus:border-error focus:ring-error/20'
-          : 'border-border focus:border-accent focus:ring-accent/20',
+        hasError ? 'border-error' : 'border-border',
         className,
       )}
     />
@@ -228,7 +227,7 @@ export function NumberInput({
       className={clsx(
         'w-24 px-3 py-1.5 text-sm rounded-lg border',
         'bg-bg-secondary text-text-primary border-border',
-        'focus:outline-none focus:ring-1 focus:ring-accent/20 focus:border-accent',
+        'mp-field',
         disabled && 'opacity-60 cursor-not-allowed',
         className,
       )}
@@ -353,7 +352,7 @@ export function HotkeyInput({
       className={clsx(
         'px-3 py-1.5 text-sm rounded-lg border cursor-pointer',
         'bg-bg-secondary text-text-primary',
-        'focus:outline-none focus:ring-1 focus:border-accent focus:ring-accent/20 border-border',
+        'mp-field border-border',
         disabled && 'opacity-60 cursor-not-allowed',
         className,
       )}
@@ -448,7 +447,7 @@ export function FileInput({
             'transition-colors',
             disabled && 'opacity-60 cursor-not-allowed',
           )}
-          title={browseTitle || t('action.browse')}
+          data-mp-tooltip={browseTitle || t('action.browse')}
           aria-label={browseTitle || t('action.browse')}
         >
           <FolderOpen className="w-4 h-4" />
@@ -459,7 +458,7 @@ export function FileInput({
           type="button"
           onClick={handleOpen}
           disabled={opening}
-          title={t('silentUpdate.openDirectory')}
+          data-mp-tooltip={t('silentUpdate.openDirectory')}
           aria-label={t('silentUpdate.openDirectory')}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-bg-secondary px-2.5 py-1.5 text-sm text-text-secondary transition-colors hover:bg-bg-hover disabled:cursor-not-allowed disabled:opacity-60"
         >

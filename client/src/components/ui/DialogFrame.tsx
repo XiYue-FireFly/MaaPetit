@@ -1,3 +1,4 @@
+import { FloatingScroll } from './FloatingScroll';
 import { useId, useRef, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { motionAllowed } from '../../utils/controlMotion';
 import clsx from 'clsx';
@@ -24,8 +25,6 @@ export interface DialogFrameProps {
   onBackdropBlocked?: () => void;
   /** Target desktop dialog width in pixels (clamped automatically to calc(100vw - 32px)). */
   width?: number;
-  /** Optional portal scope class such as `aggregator-surface`. */
-  surfaceClassName?: string;
   className?: string;
   bodyClassName?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
@@ -47,7 +46,6 @@ export function DialogFrame({
   closeOnBackdrop = true,
   onBackdropBlocked,
   width = 480,
-  surfaceClassName,
   className,
   bodyClassName,
   initialFocusRef,
@@ -142,10 +140,7 @@ export function DialogFrame({
       <div
         data-mp-blocking-modal="true"
         data-testid={testId}
-        className={clsx(
-          'fixed inset-x-0 bottom-0 top-[var(--mp-titlebar-height,0px)] z-[150] flex items-center justify-center p-4',
-          surfaceClassName,
-        )}
+        className="fixed inset-x-0 bottom-0 top-[var(--mp-titlebar-height,0px)] z-[150] flex items-center justify-center p-4"
         style={{ backgroundColor: 'var(--color-backdrop, rgba(15, 23, 42, 0.36))' }}
         onMouseDown={handleBackdropMouseDown}
         onClick={handleBackdropClick}
@@ -166,7 +161,7 @@ export function DialogFrame({
           )}
         >
           <div
-            className={clsx('flex items-start justify-between gap-4 px-5 pt-4 pb-3 border-b border-border shrink-0', draggable && 'mp-drag-header')}
+            className={clsx('flex items-start justify-between gap-4 px-5 pt-5 pb-2 shrink-0', draggable && 'mp-drag-header')}
             onPointerDown={beginDrag}
             onPointerMove={moveDrag}
             onPointerUp={endDrag}
@@ -177,7 +172,7 @@ export function DialogFrame({
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
                 <h2
                   id={titleId}
-                  className="text-[16px] font-semibold leading-6 text-text-primary truncate min-w-0"
+                  className="text-title font-semibold leading-6 text-text-primary truncate min-w-0"
                 >
                   {title}
                 </h2>
@@ -190,7 +185,7 @@ export function DialogFrame({
               )}
             </div>
             {(headerActions || !hideCloseButton) && (
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="-mt-1 -mr-1 flex items-center gap-1 shrink-0">
                 {headerActions}
                 {!hideCloseButton && (
                   <button
@@ -207,12 +202,12 @@ export function DialogFrame({
             )}
           </div>
 
-          <div className={clsx('flex-1 min-h-0 overflow-y-auto px-5 py-4', bodyClassName)}>
+          <FloatingScroll frameClassName="flex-auto" className={clsx('px-5 py-2', bodyClassName)}>
             {children}
-          </div>
+          </FloatingScroll>
 
           {footer && (
-            <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border bg-bg-panel/60 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2 px-5 pt-2 pb-4 shrink-0">
               {footer}
             </div>
           )}

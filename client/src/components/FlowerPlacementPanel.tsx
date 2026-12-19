@@ -95,7 +95,7 @@ export function FlowerScanButton() {
   );
   return (
     <button type="button" disabled={!available} onClick={scan}
-      title={t(available ? 'flowerWorkbench.placement.scanHint' : 'flowerWorkbench.placement.desktop')}
+      data-mp-tooltip={t(available ? 'flowerWorkbench.placement.scanHint' : 'flowerWorkbench.placement.desktop')}
       className={`${button} border-border bg-bg-primary text-text-primary hover:border-accent`}>
       <ScanSearch className="size-3.5" />{t('flowerWorkbench.placement.check')}
     </button>
@@ -169,7 +169,7 @@ export function FlowerPlacementPanel({ rows, cols, cells, obstacles, computing }
           {!active && (
             <button type="button" disabled={!available || computing || oversized || !cells.some((c, i) => c && !obstacles[i])}
               aria-describedby={oversized ? warningId : undefined}
-              onClick={place} className={`${button} border-accent bg-accent text-white hover:opacity-90`}>
+              onClick={place} className="mp-btn mp-btn-primary mp-btn-sm">
               <Play className="size-3.5" />{t('flowerWorkbench.placement.start')}
             </button>
           )}

@@ -28,7 +28,7 @@ export function IslandStrategyDrawer({ stats, isLight, onInteract, selection, on
   const scope = key && scopes.get(key);
   const result = useMemo(() => scope && compareStrategies(scope, goal), [scope, goal]);
   if (!scope || !result) return (
-    <div className="py-5 text-center text-[11px] leading-5">
+    <div className="py-5 text-center text-caption leading-5">
       <strong>还没有可分析的策略记录</strong>
       <p className="opacity-75">在鱼塘或海岸完成一次至少 30 秒的抛竿钓鱼后查看。<br />
         缺少目标鱼影或策略的旧场次仍可在「场次对比」查看。</p>
@@ -54,7 +54,7 @@ export function IslandStrategyDrawer({ stats, isLight, onInteract, selection, on
   const peak = rows[0]?.[goal] || 1;
   return (
     <div data-no-drag="true" onWheel={onInteract} onClick={onInteract}
-      className="space-y-1.5 text-[10px] tabular-nums">
+      className="space-y-1.5 text-micro tabular-nums">
       <div className="flex flex-wrap items-center justify-between gap-1">
         <div className="flex flex-wrap">
           {Array.from(scopes.keys(), name => (
@@ -71,7 +71,7 @@ export function IslandStrategyDrawer({ stats, isLight, onInteract, selection, on
           ))}
         </div>
       </div>
-      <div className={clsx('rounded-[14px] border px-3 py-2',
+      <div className={clsx('rounded-xl border px-3 py-2',
         isLight ? 'border-teal-500/25 bg-teal-400/10 text-teal-900'
           : 'border-teal-300/20 bg-teal-300/10 text-teal-100')}>
         <div className="flex items-center justify-between gap-1 font-semibold">
@@ -134,7 +134,7 @@ export function IslandStrategyDrawer({ stats, isLight, onInteract, selection, on
           ))}
         </div>
       )}
-      <p className="text-[9.5px] leading-4 opacity-75">
+      <p className="text-micro leading-4 opacity-75">
         推荐门槛为每组至少 {minimum.sessions} 场、{minimum.casts} 竿、{minimum.seconds / 60} 分钟。跨版本统计已结束、满 30 秒且有抛竿的场次。
       </p>
     </div>

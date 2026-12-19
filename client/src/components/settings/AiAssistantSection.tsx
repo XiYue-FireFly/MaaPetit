@@ -1,6 +1,7 @@
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BookOpen, ChevronRight, Check, Copy, ExternalLink } from 'lucide-react';
+import { BookOpen, Check, Copy, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore } from '@/stores/appStore';
 import { SwitchButton } from '@/components/FormControls';
@@ -53,7 +54,7 @@ function CopyBlock({
           type="button"
           onClick={copy}
           aria-label={t('aiAssistantSection.copyAria', { title })}
-          className="h-6 px-2 rounded-[4px] border border-border bg-bg-elevated hover:bg-bg-hover inline-flex items-center gap-1 text-xs font-medium text-text-secondary transition-colors"
+          className="h-6 px-2 rounded-xs border border-border bg-bg-elevated hover:bg-bg-hover inline-flex items-center gap-1 text-xs font-medium text-text-secondary transition-colors"
         >
           {copied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
           <span>{copied ? t('aiAssistantSection.copied') : t('aiAssistantSection.copy')}</span>
@@ -62,8 +63,8 @@ function CopyBlock({
       <pre
         className={
           prose
-            ? 'whitespace-pre-wrap break-words rounded-[8px] border border-border bg-bg-canvas p-3 font-sans text-[13px] leading-5 text-text-primary'
-            : 'overflow-x-auto whitespace-pre-wrap break-all rounded-[8px] border border-border bg-bg-canvas p-3 font-mono text-xs leading-5 text-text-primary'
+            ? 'whitespace-pre-wrap break-words rounded-md border border-border bg-bg-canvas p-3 font-sans text-reading leading-5 text-text-primary'
+            : 'overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-border bg-bg-canvas p-3 font-mono text-xs leading-5 text-text-primary'
         }
       >
         {text}
@@ -91,9 +92,8 @@ export function AiAssistantSection({ embedded = false }: { embedded?: boolean } 
 
   const Heading = embedded ? 'h3' : 'h2';
   const header = (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
       <div className="inline-flex items-center gap-1">
-        {embedded && <ChevronRight className="size-4 group-open:rotate-90" aria-hidden="true" />}
         <Heading className="text-base font-bold text-text-primary">
           {t('aiAssistantSection.title')}
         </Heading>
@@ -107,7 +107,7 @@ export function AiAssistantSection({ embedded = false }: { embedded?: boolean } 
           event.stopPropagation();
           void openDocsPage('manual/ai-assistant/', language);
         }}
-        title={t('docs.openTutorialHint', '在文档中心查看对应教程')}
+        data-mp-tooltip={t('docs.openTutorialHint', '在文档中心查看对应教程')}
         className="mp-btn mp-btn-sm shrink-0"
       >
         <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
@@ -130,7 +130,7 @@ export function AiAssistantSection({ embedded = false }: { embedded?: boolean } 
         </div>
       </div>
 
-      <div className="p-4 space-y-4">
+      <div className="p-4 border-t border-border space-y-4">
         <CopyBlock
           title="Claude Code"
           text={`claude mcp add maapetit -- "${python}" -m maapetit.mcp${flag}`}
@@ -147,9 +147,9 @@ export function AiAssistantSection({ embedded = false }: { embedded?: boolean } 
   );
   if (embedded)
     return (
-      <details id="card-ai-assistant" className="mp-card group">
-        <summary className="list-none cursor-pointer px-4 py-3 [&::-webkit-details-marker]:hidden">{header}</summary>
-        <div className="border-t border-border">{content}</div>
+      <details id="card-ai-assistant" className="mp-card">
+        <DisclosureSummary className="px-4 py-3">{header}</DisclosureSummary>
+        {content}
       </details>
     );
   return (

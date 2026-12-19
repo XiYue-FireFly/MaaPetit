@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { Sparkles, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
+import { Segmented } from '../ui/Segmented';
 import {
   buildDonutArcs,
   buildQualityDonutSegments,
@@ -94,30 +95,20 @@ export function FishingQualityDonutCard({
             </span>
           )}
         </div>
-        <div role="group" aria-label={T('modeLabel')} className="mp-segmented shrink-0">
-          <button
-            type="button"
-            aria-pressed={mode === 'quality'}
-            onClick={() => {
-              setMode('quality');
-              setHoveredId(null);
-            }}
-            className={clsx('mp-seg-item', mode === 'quality' && 'active')}
-          >
-            {T('modeQuality')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={mode === 'star'}
-            onClick={() => {
-              setMode('star');
-              setHoveredId(null);
-            }}
-            className={clsx('mp-seg-item', mode === 'star' && 'active')}
-          >
-            {T('modeStar')}
-          </button>
-        </div>
+        <Segmented
+          semantic="toggle"
+          ariaLabel={T('modeLabel')}
+          value={mode}
+          onChange={(value) => {
+            setMode(value);
+            setHoveredId(null);
+          }}
+          className="shrink-0"
+          options={[
+            { value: 'quality', label: T('modeQuality') },
+            { value: 'star', label: T('modeStar') },
+          ]}
+        />
       </div>
 
       <div className="p-4 flex-1 flex flex-col justify-between gap-4">
@@ -156,11 +147,8 @@ export function FishingQualityDonutCard({
                     opacity={isDimmed ? 0.38 : 1}
                     className="cursor-pointer transition-[stroke-width,opacity] duration-150 ease-out"
                     onMouseEnter={() => setHoveredId(seg.id)}
-                  >
-                    <title>
-                      {`${labelForSegment(seg.id)}: ${num(seg.count)} (${seg.pct}%)`}
-                    </title>
-                  </circle>
+                    aria-label={`${labelForSegment(seg.id)}: ${num(seg.count)} (${seg.pct}%)`}
+                  />
                 );
               })}
             </svg>
@@ -169,25 +157,25 @@ export function FishingQualityDonutCard({
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center">
               {hoveredSeg ? (
                 <>
-                  <span className="text-[11px] font-semibold text-text-secondary truncate max-w-[92px]">
+                  <span className="text-caption font-semibold text-text-secondary truncate max-w-[92px]">
                     {labelForSegment(hoveredSeg.id)}
                   </span>
                   <span className="text-xl font-bold leading-6 tabular-nums text-text-primary">
                     {hoveredSeg.pct}%
                   </span>
-                  <span className="text-[11px] tabular-nums text-text-muted">
+                  <span className="text-caption tabular-nums text-text-muted">
                     {t('stats.fishing.panel.units.fishCount', { n: num(hoveredSeg.count) })}
                   </span>
                 </>
               ) : (
                 <>
-                  <span className="text-[11px] font-medium text-text-muted">
+                  <span className="text-caption font-medium text-text-muted">
                     {mode === 'quality' ? T('centerQuality') : T('centerStar')}
                   </span>
                   <span className="text-2xl font-bold leading-7 tabular-nums text-text-primary">
                     {num(segmentTotal)}
                   </span>
-                  <span className="text-[11px] text-text-muted">
+                  <span className="text-caption text-text-muted">
                     {t('stats.fishing.panel.units.fish')}
                   </span>
                 </>
@@ -251,7 +239,7 @@ export function FishingQualityDonutCard({
         </div>
 
         {/* Footer note explaining star-weight estimation or rare share */}
-        <div className="pt-2.5 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-muted tabular-nums">
+        <div className="pt-2.5 border-t border-border flex flex-wrap items-center justify-between gap-2 text-caption text-text-muted tabular-nums">
           {mode === 'star' ? (
             <span>{T('starFootnote', { p1: w1, p2: w2, p3: w3 })}</span>
           ) : (

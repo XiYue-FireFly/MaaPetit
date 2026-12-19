@@ -99,19 +99,25 @@ describe('workbench detail navigation', () => {
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
   });
 
-  it('uses readable foregrounds for the cooking tab, sort, filters and no-buff label', async () => {
+  it('uses the choice foreground for active cooking controls and neutral labels elsewhere', async () => {
     await render(React.createElement(CookingWorkbenchModal, { open: true, onClose }));
+    const buttons = dom.document.body.elements('button');
+    const tab = buttons.find((entry) => text(entry) === i18n.t('cookingWorkbench.tabCatalog'));
+    const sort = buttons.find((entry) => text(entry) === i18n.t('cookingWorkbench.sortDefault'));
+    expect(tab?.className).toContain('text-choice');
+    expect(sort?.className).toContain('mp-seg-item');
+    expect(sort?.className).toContain('is-active');
+    expect(sort?.className).toContain('text-text-primary');
     for (const label of [
-      i18n.t('cookingWorkbench.tabCatalog'), i18n.t('cookingWorkbench.sortDefault'),
-      i18n.t('cookingWorkbench.category'), i18n.t('cookingWorkbench.pureStamina'),
+      i18n.t('cookingWorkbench.category'),
     ]) {
-      const element = dom.document.body.elements().find((entry) => text(entry) === label);
+      const element = dom.document.body.elements('span').find((entry) => text(entry) === label);
       expect(element, label).toBeDefined();
       let current: WorkbenchElement | null = element!;
-      while (current && !/(^| )text-(accent|on-accent|text-\w+)( |$)/.test(current.className)) {
+      while (current && !/(^| )(mp-pill-neutral|text-(accent|on-accent|text-\w+))( |$)/.test(current.className)) {
         current = current.parentNode as WorkbenchElement | null;
       }
-      expect(current?.className, label).toMatch(/(^| )text-text-(primary|secondary)( |$)/);
+      expect(current?.className, label).toMatch(/(^| )(mp-pill-neutral|text-text-(primary|secondary))( |$)/);
     }
   });
 
@@ -305,7 +311,7 @@ describe('creature planner workbench navigation', () => {
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
   });
 
-  it('supports top-level page variant rail switching, dialog detail, and planner jump', async () => {
+  it('keeps planner and browse areas independent after jumping from the detail dialog', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     await render(React.createElement(CreatureWorkbenchModal, {
       open: true, onClose, variant: 'page', initialCreatureId: '41009', jumpSeq: 1,
@@ -315,15 +321,24 @@ describe('creature planner workbench navigation', () => {
     await click(button(new RegExp(i18n.t('handbook.planForCreature').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))));
     expect(dom.document.body.elements('article').length).toBeGreaterThan(0);
 
-    // Header rail switches area scope cleanly in planner mode
-    const hexiaTab = buttons().find((entry) => entry.getAttribute('role') === 'tab' && text(entry).includes(i18n.t('handbook.labels.hexia')));
-    expect(hexiaTab).toBeDefined();
-    await click(hexiaTab!);
-    expect(hexiaTab!.getAttribute('aria-selected')).toBe('true');
+    // Area choices stay local to the planner and mark the active one.
+    const hexiaChoice = buttons().find(
+      (entry) => entry.getAttribute('aria-pressed') !== null && text(entry).includes(i18n.t('handbook.labels.hexia')),
+    )!;
+    await click(hexiaChoice);
+    expect(hexiaChoice.getAttribute('aria-pressed')).toBe('true');
 
     // Mode toggle switches back to condition search with mp-dex-card grid
     await click(button(i18n.t('handbook.creatureBrowseTab')));
     expect(dom.document.body.elements('article').length).toBeGreaterThan(0);
+    expect(button(new RegExp(`^${i18n.t('handbook.labels.hexia')}`))).toBeDefined();
+    await click(button(i18n.t('handbook.resetFilters')));
+    expect(button(new RegExp(`^${i18n.t('handbook.labels.allAreas')}`))).toBeDefined();
+    await click(button(new RegExp(`^${i18n.t('handbook.creaturePlannerTab')}`)));
+    const preservedArea = buttons().find(
+      (entry) => entry.getAttribute('aria-pressed') !== null && text(entry).includes(i18n.t('handbook.labels.hexia')),
+    );
+    expect(preservedArea?.getAttribute('aria-pressed')).toBe('true');
 
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
   });

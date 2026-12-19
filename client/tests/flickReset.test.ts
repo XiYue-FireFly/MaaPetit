@@ -44,7 +44,7 @@ describe('flick calibration reset', () => {
     data.running = true;
     try {
       const busy = i18n.t('optionEditor.flickResetBusy').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      expect(render('InlandLakeFishing_CastStrategy', 'flick_cast')).toMatch(new RegExp(`title="${busy}"[^>]*disabled`));
+      expect(render('InlandLakeFishing_CastStrategy', 'flick_cast')).toMatch(new RegExp(`data-mp-tooltip="${busy}"[^>]*disabled`));
     } finally {
       data.running = false;
     }

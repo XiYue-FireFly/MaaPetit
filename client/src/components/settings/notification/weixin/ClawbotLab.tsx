@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '@/components/ui/Disclosure';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -126,7 +127,7 @@ export function ClawbotLab({ preview, onClose }: {
         </>}
         {stage === 'ready' && <>
           <details className="text-xs text-text-secondary">
-            <summary className="cursor-pointer">{t('chrome.clawbot.sample')}</summary>
+            <DisclosureSummary>{t('chrome.clawbot.sample')}</DisclosureSummary>
             <div className="mt-2 whitespace-pre-wrap break-words">{preview.title}{'\n'}{preview.content}</div>
           </details>
           <div className="flex flex-wrap items-center gap-2">

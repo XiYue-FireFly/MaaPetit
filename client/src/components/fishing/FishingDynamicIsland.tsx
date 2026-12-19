@@ -1,3 +1,4 @@
+import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { islandGlass } from '@/utils/islandGlass';
 import {
   useCallback,
@@ -14,8 +15,6 @@ import { listen } from '@tauri-apps/api/event';
 import {
   ArrowDownRight,
   ArrowUpRight,
-  ChevronDown,
-  ChevronUp,
   CircleDot,
   Fish,
   GitCompareArrows,
@@ -546,7 +545,7 @@ export function FishingDynamicIsland({
           <div
             ref={headerRef}
             onPointerDown={handlePointerDown}
-            title={t('fishingIsland.islandTapTitle')}
+            data-mp-tooltip={t('fishingIsland.islandTapTitle')}
             className="cursor-grab active:cursor-grabbing px-3.5 pt-2 pb-2.5 space-y-1.5"
           >
             {/* 顶部微条：本次 / 今日 维度切换 + 场次耗时 + App 版本 + 较均效对比徽章 */}
@@ -635,7 +634,7 @@ export function FishingDynamicIsland({
 
                 {deltaVsAvg !== null && (
                   <span
-                    title="本次效率较历史均值涨跌幅"
+                    data-mp-tooltip="本次效率较历史均值涨跌幅"
                     className={clsx(
                       'inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-[0.5px] text-[8.5px] font-bold',
                       deltaVsAvg >= 0
@@ -663,7 +662,7 @@ export function FishingDynamicIsland({
             <div className="grid grid-cols-[auto_repeat(4,minmax(0,1fr))_auto] items-center gap-2">
               <div
                 className={clsx(
-                  'relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[11px] border',
+                  'relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border',
                   isLight
                     ? 'border-sky-400/40 bg-sky-500/12 text-sky-600'
                     : 'border-sky-300/30 bg-sky-400/15 text-sky-300',
@@ -774,7 +773,7 @@ export function FishingDynamicIsland({
                     markActivity();
                     onToggleLock();
                   }}
-                  title={
+                  data-mp-tooltip="" aria-label={
                     clickThroughLocked
                       ? t('fishingIsland.lockTitleIslandOn')
                       : t('fishingIsland.lockTitleIslandOff')
@@ -804,7 +803,7 @@ export function FishingDynamicIsland({
                       setVisualState('dot');
                       onFocusGame();
                     }}
-                    title={t('fishingIsland.collapseNow')}
+                    data-mp-tooltip="" aria-label={t('fishingIsland.collapseNow')}
                     className={clsx(
                       'flex h-6 w-6 items-center justify-center rounded-lg transition-colors',
                       isLight
@@ -825,7 +824,7 @@ export function FishingDynamicIsland({
                     setVisualState(isExpanded ? 'pill' : 'expanded');
                     onFocusGame();
                   }}
-                  title={isExpanded ? t('fishingIsland.collapseCapsule') : t('fishingIsland.expandChart')}
+                  data-mp-tooltip="" aria-label={isExpanded ? t('fishingIsland.collapseCapsule') : t('fishingIsland.expandChart')}
                   className={clsx(
                     'flex h-6 w-6 items-center justify-center rounded-lg transition-colors',
                     isLight
@@ -833,11 +832,7 @@ export function FishingDynamicIsland({
                       : 'text-slate-300 hover:bg-white/10 hover:text-white',
                   )}
                 >
-                  {isExpanded ? (
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  )}
+                  <DisclosureChevron expanded={isExpanded} />
                 </button>
               </div>
             </div>
@@ -855,7 +850,7 @@ export function FishingDynamicIsland({
               {/* 抽屉视图切换：实时趋势 | 场次对比 | 版本对比 | 策略分析 */}
               <div
                 className={clsx(
-                  'grid grid-cols-4 gap-1 rounded-[12px] border p-0.5',
+                  'grid grid-cols-4 gap-1 rounded-lg border p-0.5',
                   isLight
                     ? 'border-slate-300/75 bg-slate-900/[0.04]'
                     : 'border-white/12 bg-white/[0.04]',
@@ -885,7 +880,7 @@ export function FishingDynamicIsland({
                         onFocusGame();
                       }}
                       className={clsx(
-                        'inline-flex items-center justify-center gap-1 rounded-[9px] py-1 text-[10px] font-bold transition-colors',
+                        'inline-flex items-center justify-center gap-1 rounded-md py-1 text-[10px] font-bold transition-colors',
                         active
                           ? isLight
                             ? 'bg-white text-sky-700 shadow-xs'

@@ -1,3 +1,4 @@
+import { Slider } from '@/components/ui/Slider';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { useAppStore } from '@/stores/appStore';
@@ -6,6 +7,7 @@ import { isWindowsOS } from '@/utils/paths';
 import { SwitchButton } from '@/components/FormControls';
 import { HelpTip } from '@/components/ui/HelpTip';
 import { TaskSettingsSection } from './TaskSettingsSection';
+import { Segmented } from '../../ui/Segmented';
 
 export function GameEngineSection() {
   const { t } = useTranslation();
@@ -59,28 +61,17 @@ export function GameEngineSection() {
                 </div>
               </div>
               <div className="mp-set-row-right">
-                <div className="mp-segmented" role="group" aria-label={t('settings.hdrCapture')}>
-                  {(
-                    [
-                      { value: 'auto', label: t('settings.hdrModeAuto') },
-                      { value: 'force', label: t('settings.hdrModeForce') },
-                      { value: 'off', label: t('settings.hdrModeOff') },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      aria-pressed={hdrCaptureMode === opt.value}
-                      onClick={() => setHdrCaptureMode(opt.value)}
-                      className={clsx(
-                        'mp-segmented-item',
-                        hdrCaptureMode === opt.value && 'is-active',
-                      )}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <Segmented
+                  semantic="toggle"
+                  ariaLabel={t('settings.hdrCapture')}
+                  value={hdrCaptureMode}
+                  onChange={setHdrCaptureMode}
+                  options={[
+                    { value: 'auto', label: t('settings.hdrModeAuto') },
+                    { value: 'force', label: t('settings.hdrModeForce') },
+                    { value: 'off', label: t('settings.hdrModeOff') },
+                  ]}
+                />
               </div>
             </div>
 
@@ -92,16 +83,16 @@ export function GameEngineSection() {
                 </label>
               </div>
               <div className="mp-set-row-right">
-                <input
+                <Slider
                   id="hdr-brightness-slider"
-                  type="range"
                   min={50}
                   max={150}
                   step={5}
+                  percent
                   value={hdrBrightness}
                   disabled={hdrCaptureMode === 'off'}
-                  onChange={(e) => setHdrBrightness(Number(e.target.value))}
-                  className="w-[150px] accent-accent cursor-pointer disabled:cursor-not-allowed"
+                  onChange={setHdrBrightness}
+                  className="w-[150px]"
                 />
                 <span className="w-10 text-right text-xs font-mono font-semibold text-text-secondary tabular-nums">
                   {hdrBrightness}%

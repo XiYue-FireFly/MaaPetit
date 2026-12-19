@@ -88,7 +88,7 @@ function fishingToggle(markup: string): string | undefined {
   return markup.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`))?.[0];
 }
 
-it('keeps a paused channel testable above the results and report without exposing its URL', () => {
+it('keeps paused channel tests beside their results after report options without exposing the URL', () => {
   settings.webhook = true;
   try {
     const markup = renderToStaticMarkup(createElement(NotificationSection));
@@ -101,12 +101,12 @@ it('keeps a paused channel testable above the results and report without exposin
     expect(markup).toContain(`>${i18n.t('notification.channelCustomWebhook')} #1</span>`);
     expect(markup).toContain(`>${i18n.t('notification.channelCustomWebhook')} #2</span>`);
     const ordered = [
+      'notificationReport.includeFishingStats',
+      'notificationReport.detailLevel',
+      'notificationReport.previewTitle',
       'notification.channelAutomatic',
       'notification.sendTest',
       'notification.lastSend',
-      'notificationReport.detailLevel',
-      'notificationReport.includeFishingStats',
-      'notificationReport.previewTitle',
     ].map((key) => i18n.t(key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     expect(markup).toMatch(new RegExp(ordered.join('.*'), 's'));
   } finally {
@@ -117,7 +117,7 @@ it('keeps a paused channel testable above the results and report without exposin
 function activeDetailLabel(markup: string): string | undefined {
   for (const key of ['notificationReport.detailCompact', 'notificationReport.detailDetailed'] as const) {
     const label = i18n.t(key);
-    if (new RegExp(`aria-pressed="true"[^>]*>${label}</button>`).test(markup)) return label;
+    if (new RegExp(`aria-pressed="true"[^>]*>(?:<span>)?${label}(?:</span>)?</button>`).test(markup)) return label;
   }
   return undefined;
 }

@@ -65,6 +65,23 @@ afterEach(() => {
 });
 
 describe('resident assist master switch layout', () => {
+  it('includes Star Orders in the group name and its selection count when reminders are supported', () => {
+    useAppStore.setState({
+      explorationSettings: {
+        ...initialAppState.explorationSettings,
+        AssistFootprints: false,
+        AssistEncyclopedia: false,
+        AssistStarOrder: true,
+      },
+    });
+    const html = renderToStaticMarkup(createElement(ResidentAssistModule.ResidentAssistModal, {
+      open: true, onClose: vi.fn(), hotkeyLabel: 'F9', variant: 'page',
+    }));
+    const title = i18n.t('residentAssist.groups.claimAndRemind.title');
+    expect(html).toContain(`aria-label="${title} · 1/3"`);
+    expect(html).toContain(`>${title}</h2>`);
+  });
+
   it.each([true, false])('names the Star Orders sound action consistently (muted=%s)', (muted) => {
     useAppStore.setState({
       explorationSettings: { ...initialAppState.explorationSettings, AssistStarOrder: true, starOrderMuted: muted },
@@ -77,7 +94,8 @@ describe('resident assist master switch layout', () => {
     const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const button = html.match(new RegExp(`<button[^>]+aria-label="${escaped}"[^>]*>`))?.[0];
     expect(button).toContain(`aria-label="${label}"`);
-    expect(button).toContain(`title="${label}"`);
+    expect(button).toContain(`data-mp-tooltip="${label}"`);
+    expect(button).not.toContain(' title=');
   });
 
   it('keeps the master switch in the page header without an off-state overlay', () => {
