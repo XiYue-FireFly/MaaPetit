@@ -10,6 +10,7 @@
 
 pub(super) mod debug;
 pub(super) mod fishing;
+pub(super) mod radiant;
 #[cfg(windows)]
 pub(in crate::commands) mod z_order;
 

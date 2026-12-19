@@ -338,7 +338,7 @@ impl Catches {
         settings: &Value,
         event: maapetit_maa::AgentEventPayload,
     ) -> Option<(String, String)> {
-        if event.kind != "fishing.radiant_catch" || event.data.mode != "coastal" {
+        if event.kind != "fishing.radiant_catch" || !matches!(event.data.mode.as_str(), "coastal" | "inland_lake") {
             return None;
         }
         let key = (event.instance_id, event.event_id);
@@ -349,13 +349,15 @@ impl Catches {
             self.0.pop_front();
         }
         self.0.push_back(key);
-        let (title, fallback, place) = match settings["language"].as_str() {
-            Some("en-US") => ("Radiant Catch", "Radiant fish", "Coastal Patrol"),
-            Some("zh-TW") => ("煥彩魚獲", "煥彩魚", "海岸巡邏"),
-            Some("ja-JP") => ("輝く魚獲", "輝く魚", "海岸巡回"),
-            Some("ko-KR") => ("빛나는 어획", "빛나는 물고기", "해안 순찰"),
-            _ => ("焕彩鱼获", "焕彩鱼", "海岸巡逻"),
+        let (title, fallback, coast, pond) = match settings["language"].as_str() {
+            Some("en-US") => ("Radiant Catch", "Radiant fish", "Coastal Patrol", "Pond Auto-Fishing"),
+            Some("zh-TW") => ("煥彩魚獲", "煥彩魚", "海岸巡邏", "魚塘自動釣魚"),
+            Some("ja-JP") => ("輝く魚獲", "輝く魚", "海岸巡回", "釣り堀自動釣り"),
+            Some("ko-KR") => ("빛나는 어획", "빛나는 물고기", "해안 순찰", "연못 자동 낚시"),
+            Some("vi-VN") => ("Cá Rực Rỡ", "Cá Rực Rỡ", "Tuần tra bờ biển", "Câu tự động ở ao"),
+            _ => ("焕彩鱼获", "焕彩鱼", "海岸巡逻", "鱼塘自动钓鱼"),
         };
+        let place = if event.data.mode == "inland_lake" { pond } else { coast };
         // Agent text also enters Markdown and webhook templates.
         let fish = event
             .data
@@ -472,7 +474,12 @@ mod tests {
             catches.message(&settings, events.try_recv().unwrap()),
             Some(("✨ Radiant Catch ✨".into(), "青鱼 · Coastal Patrol".into()))
         );
-        assert!(catches.message(&settings, event).is_none());
+        assert!(catches.message(&settings, event.clone()).is_none());
+        let mut pond = event;
+        pond.event_id = "catch-2".into();
+        pond.data.mode = "inland_lake".into();
+        assert_eq!(catches.message(&settings, pond.clone()).unwrap().1, "青鱼 · Pond Auto-Fishing");
+        assert!(catches.message(&settings, pond).is_none());
     }
 
     #[tokio::test]

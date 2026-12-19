@@ -5,7 +5,7 @@ export interface RadiantCatchAgentEvent {
   occurred_at: string;
   instance_id: string;
   data: {
-    mode: 'coastal';
+    mode: 'coastal' | 'inland_lake';
     fish_name: string | null;
     cast_index: number | null;
   };

@@ -323,6 +323,7 @@ export interface ExternalNotificationDeliverySettings {
   qqCommands?: boolean;
   /** Include coastal radiant catches in external notifications. Missing legacy values default to true. */
   sendOnRadiantCatch?: boolean;
+  radiantWhale?: boolean;
   detailLevel: 'compact' | 'detailed';
   includeFishingStats: boolean;
 }
@@ -340,6 +341,7 @@ export const defaultExternalNotificationSettings: ExternalNotificationSettings =
     sendWhenStopped: false,
     sendWhenError: true,
     sendOnRadiantCatch: true,
+    radiantWhale: false,
     botCommands: false,
     botControl: false,
     detailLevel: 'detailed',

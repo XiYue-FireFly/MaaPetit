@@ -1,7 +1,15 @@
 export default {
   radiantCatch: {
+    style: 'Hiệu ứng Rực Rỡ',
+    glow: 'Ánh sáng',
+    whale: 'Cá voi sao',
+    island: 'Cả hai kiểu đều hiện tên cá, địa điểm và lần thả ở đầu màn hình trò chơi.',
     notificationTitle: '✨ Cá Rực Rỡ ✨',
     notificationFish: '{{name}} · Tuần tra bờ biển',
+    pond: 'Câu tự động ở ao',
+    coast: 'Tuần tra bờ biển',
+    fallbackFish: 'Cá Rực Rỡ',
+    cast: 'Lần thả {{n}}',
     notificationFallback: 'Cá Rực Rỡ · Tuần tra bờ biển',
   },
   notificationReport: {
@@ -109,7 +117,7 @@ export default {
     every: 'Mỗi {{minutes}} phút',
     inland_lake: 'Tự động câu cá ở ao',
     coastal: 'Tuần tra bờ biển',
-    specialHint: 'Cảnh báo tức thì khi câu được cá Rực Rỡ (chỉ áp dụng cho Tuần tra bờ biển). Độc lập với chu kỳ báo tiến độ và thống kê báo cáo; không làm thay đổi ảnh chụp hay hiệu ứng cửa sổ.',
+    specialHint: "Hiệu ứng khi bắt cá Rực Rỡ ở ao hoặc bờ biển. Bật thông báo ngoài để nhận tin ngay. Bỏ qua hiệu ứng nếu không thể loại khỏi ảnh chụp. Độc lập với ảnh và thống kê.",
     special: 'Cảnh báo cá đặc biệt',
     fishing: 'Câu cá',
     edit: 'Chỉnh sửa',

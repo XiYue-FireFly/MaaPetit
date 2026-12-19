@@ -55,11 +55,7 @@ In **Coastal Patrol Fishing** and **Pond Auto-Fishing**, enable **Auto-save Radi
 
 **Galactic Bazaar Bridge fishing progress**. Enable interval notifications in each task’s advanced options. They are off by default, with a 30-minute interval adjustable from 1 to 9999 minutes. Enable external notifications and configure a channel under Settings → Notifications. The Fishing summary links to each task. The timer continues across fishing spots and bridges, starts over on each run, and skips missed intervals. Progress, special catch alerts, and final reports have separate settings.
 
-**Special catch alerts**. A confirmed Radiant catch on Coastal Patrol briefly lights up the window. Under **Settings → Notifications → Fishing**, special catch alerts default to on and respect previous opt-outs. With external notifications enabled, active WeChat, QQ Bot and Webhook channels can receive a short alert immediately. It neither waits for nor resets the progress interval and works independently of final reports and statistics. Turning off delivery leaves window effects and local screenshots unchanged. Pond screenshots do not trigger this alert.
-
-| Light theme | Dark theme |
-| --- | --- |
-| ![Radiant catch aurora in the light theme](../../../images/radiant-catch-aurora-light.png) | ![Radiant catch aurora in the dark theme](../../../images/radiant-catch-aurora-dark.png) |
+**Special catch alerts**. Pond Auto-Fishing and Coastal Patrol share **Settings → Notifications → Fishing → Special catch alerts**. Existing preferences are preserved and the default is on. On Windows choose Glow (default, about four seconds) or Star whale (about seven seconds). Both show a pill with the fish, location and cast number at the top of the foreground game. Effects require FramePool and successful capture isolation checks. Enabled WeChat, QQ Bot and Webhook channels can deliver the fish and location immediately even when the effect is skipped. Turning off special alerts disables both the effect and these messages. Screenshots, statistics and progress intervals remain independent.
 
 Click **Statistics & Fishing Report** (bar-chart icon in the top-right title bar) to inspect:
 

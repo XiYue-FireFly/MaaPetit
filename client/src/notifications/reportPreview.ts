@@ -19,7 +19,7 @@ export function reportPreview(
 
 // The catch event has a different language table from scheduled reports.
 export function catchPreviewLanguage(language: string) {
-  return ['en-US', 'zh-TW', 'ja-JP', 'ko-KR'].includes(language) ? language : 'zh-CN';
+  return ['en-US', 'zh-TW', 'ja-JP', 'ko-KR', 'vi-VN'].includes(language) ? language : 'zh-CN';
 }
 
 // Mirrors maapetit_notification::markdown_escape: inline markers are always escaped,

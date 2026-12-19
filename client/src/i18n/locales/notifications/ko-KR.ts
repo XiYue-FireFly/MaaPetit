@@ -1,7 +1,15 @@
 export default {
   radiantCatch: {
+    style: '어획 효과',
+    glow: '빛 번짐',
+    whale: '별바다 고래',
+    island: '두 효과 모두 게임 상단에 물고기 이름, 위치 및 투척 횟수를 표시합니다.',
     notificationTitle: '✨ 빛나는 어획 ✨',
     notificationFish: '{{name}} · 해안 순찰',
+    pond: '연못 자동 낚시',
+    coast: '해안 순찰',
+    fallbackFish: '빛나는 물고기',
+    cast: '{{n}}번째 투척',
     notificationFallback: '빛나는 물고기 · 해안 순찰',
   },
   notificationReport: {
@@ -112,7 +120,7 @@ export default {
     inland_lake: "연못 자동 낚시",
     bazaar_bridge: "은하 바자르 다리 순찰 자동 낚시",
     coastal: "해안 순찰",
-    specialHint: "해안 순찰에서 빛나는 물고기를 잡으면 즉시 알립니다. 진행 간격 및 결과 통계와 독립적이며 스크린샷과 창 효과에는 영향이 없습니다.",
+    specialHint: "연못과 해안에서 빛나는 물고기를 잡으면 효과를 표시합니다. 외부 알림을 켜면 즉시 전송합니다. 화면 캡처에서 제외할 수 없으면 효과를 생략합니다. 스크린샷 및 통계와 무관합니다.",
     special: "특별 어획 알림",
     fishing: "낚시",
     edit: "편집",

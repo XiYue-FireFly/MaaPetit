@@ -36,6 +36,7 @@ from maa.custom_action import CustomAction
 
 from maapetit.agent import debug_hud
 from maapetit.agent.adaptive_flick import bank_offset, raw_size, scene_sample
+from maapetit.agent.client_events import emit_radiant_catch
 from maapetit.agent.claim_assist import (
     CollectionAssistVision,
     HudFootprintsClaimState,
@@ -2762,6 +2763,7 @@ def _fish_confirmed_target(
                 reel_timeout=reel_timeout,
                 record_harvest=record_harvest,
                 cast_idx=counters.casts + 1,
+                detect_radiant=True,
                 screenshot_dir=screenshot_dir,
                 mask_screenshot_uid=mask_screenshot_uid,
                 detect_reticle=(
@@ -2820,6 +2822,8 @@ def _fish_confirmed_target(
 
         counters.casts += 1
         if isinstance(loop_outcome, CastCaught):
+            if loop_outcome.is_radiant and not loop_outcome.stopped and not runtime.stopped:
+                emit_radiant_catch(mode="inland_lake", fish_name=loop_outcome.name, cast_index=counters.casts)
             counters.catches += 1
             stop_ctrl.note_catch()
             if independent_tracker is not None:

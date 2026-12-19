@@ -1,7 +1,15 @@
 export default {
   radiantCatch: {
+    style: '焕彩动效',
+    glow: '泛光',
+    whale: '星海鲸跃',
+    island: '两种动效都会在游戏顶部显示鱼名、地点和竿号。',
     notificationTitle: '✨ 焕彩鱼获 ✨',
     notificationFish: '{{name}} · 海岸巡逻',
+    pond: '鱼塘自动钓鱼',
+    coast: '海岸巡逻',
+    fallbackFish: '焕彩鱼',
+    cast: '第 {{n}} 竿',
     notificationFallback: '焕彩鱼 · 海岸巡逻',
   },
   notificationReport: {
@@ -112,7 +120,7 @@ export default {
     inland_lake: "鱼塘自动钓鱼",
     bazaar_bridge: "星空街市绕桥自动钓鱼",
     coastal: "海岸巡逻",
-    specialHint: "仅海岸巡逻钓获焕彩鱼时即时提醒。独立于进度间隔和结算统计，不影响截图或窗口动效。",
+    specialHint: "鱼塘或海岸钓获焕彩鱼时播放动效。开启外部通知后即时推送。无法隔离截图时跳过动效，不影响截图与统计。",
     special: "渔获特殊通知",
     fishing: "钓鱼",
     edit: "展开编辑",

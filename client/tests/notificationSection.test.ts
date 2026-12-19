@@ -289,7 +289,7 @@ it('keeps invalid templates folded and out of manual and automatic delivery', ()
   }
 });
 
-it.each(['system', 'zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR'])(
+it.each(['system', 'zh-CN', 'zh-TW', 'en-US', 'ja-JP', 'ko-KR', 'vi-VN'])(
   'uses the host catch language for %s', language => {
     expect(catchPreviewLanguage(language)).toBe(language === 'system' ? 'zh-CN' : language);
   },

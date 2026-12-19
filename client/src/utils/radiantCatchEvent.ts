@@ -9,7 +9,7 @@ export function parseRadiantCatchEvent(raw: unknown): RadiantCatchAgentEvent | n
   if (
     raw.v !== 1 ||
     raw.kind !== 'fishing.radiant_catch' ||
-    raw.data.mode !== 'coastal' ||
+    (raw.data.mode !== 'coastal' && raw.data.mode !== 'inland_lake') ||
     typeof raw.event_id !== 'string' ||
     !/^[A-Za-z0-9-]{1,64}$/.test(raw.event_id) ||
     typeof raw.occurred_at !== 'string' ||
@@ -37,7 +37,7 @@ export function parseRadiantCatchEvent(raw: unknown): RadiantCatchAgentEvent | n
     occurred_at: raw.occurred_at,
     instance_id: raw.instance_id,
     data: {
-      mode: 'coastal',
+      mode: raw.data.mode,
       fish_name: fishName,
       cast_index: castIndex as number | null,
     },

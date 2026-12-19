@@ -1,7 +1,15 @@
 export default {
   radiantCatch: {
+    style: '魚獲演出',
+    glow: '光彩',
+    whale: '星海のクジラ',
+    island: 'どちらもゲーム画面の上部に魚名、場所、投数を表示します。',
     notificationTitle: '✨ 輝く魚獲 ✨',
     notificationFish: '{{name}} · 海岸巡回',
+    pond: '釣り堀自動釣り',
+    coast: '海岸巡回',
+    fallbackFish: '輝く魚',
+    cast: '{{n}} 投目',
     notificationFallback: '輝く魚 · 海岸巡回',
   },
   notificationReport: {
@@ -112,7 +120,7 @@ export default {
     inland_lake: "池の自動釣り",
     bazaar_bridge: "星海マーケット橋巡回自動釣り",
     coastal: "海岸巡回",
-    specialHint: "海岸巡回で輝く魚を釣ったときだけ即時通知します。進捗間隔や集計とは独立し、スクリーンショットや演出に影響しません。",
+    specialHint: "釣り堀と海岸の輝く魚に演出を表示。外部通知が有効なら即時送信します。画面取得から除外できない場合は演出を省略します。撮影・統計とは独立しています。",
     special: "特別な釣果の通知",
     fishing: "釣り",
     edit: "編集",

@@ -976,6 +976,7 @@ class CoastalFishingAction(CustomAction):
             isinstance(outcome, CastCaught)
             and outcome.is_radiant
             and not outcome.stopped
+            and not runtime.stopped
         ):
             emit_radiant_catch(fish_name=outcome.name, cast_index=cast_idx)
         return outcome

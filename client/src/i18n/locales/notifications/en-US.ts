@@ -1,7 +1,15 @@
 export default {
   radiantCatch: {
+    style: 'Radiant effect',
+    glow: 'Glow',
+    whale: 'Star whale',
+    island: 'Both styles show the fish, location and cast number at the top of the game.',
     notificationTitle: '✨ Radiant Catch ✨',
     notificationFish: '{{name}} · Coastal Patrol',
+    pond: 'Pond Auto-Fishing',
+    coast: 'Coastal Patrol',
+    fallbackFish: 'Radiant fish',
+    cast: 'Cast {{n}}',
     notificationFallback: 'Radiant fish · Coastal Patrol',
   },
   notificationReport: {
@@ -112,7 +120,7 @@ export default {
     inland_lake: "Pond Auto-Fishing",
     bazaar_bridge: "Galactic Bazaar Bridge Auto-Fishing",
     coastal: "Coastal Patrol",
-    specialHint: "Instant alerts for radiant catches on Coastal Patrol only. Independent of progress intervals and report statistics. Screenshots and window effects are unchanged.",
+    specialHint: "Celebrate radiant catches at the pond or coast. Enable external delivery for instant messages. Effects are skipped if capture isolation is unavailable. Screenshots and statistics are independent.",
     special: "Special catch alerts",
     fishing: "Fishing",
     edit: "Edit",

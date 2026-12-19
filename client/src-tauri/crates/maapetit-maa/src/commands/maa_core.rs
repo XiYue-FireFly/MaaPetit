@@ -174,6 +174,7 @@ fn update_instance_controller(
     new_config: ControllerConfig,
     ticket: &Arc<()>,
     cache: bool,
+    isolated_window: Option<u64>,
 ) -> Result<(), String> {
     // Validate the attempt and publish both references under the same lock.
     // Native destructors may call back into the instance table, so drop outside it.
@@ -182,9 +183,10 @@ fn update_instance_controller(
         let runtime = instances.get_mut(instance_id).ok_or("Instance not found")?;
         runtime.finish_connection(ticket)?;
         let mut pool = state.controller_pool.lock().map_err(|e| e.to_string())?;
-        let replaced = cache.then(|| pool.insert(new_config.clone(), controller.clone()));
+        let replaced = cache.then(|| pool.insert(new_config.clone(), (controller.clone(), isolated_window)));
         runtime.start_generation = runtime.start_generation.wrapping_add(1);
         let old_tasker = runtime.tasker.take();
+        runtime.isolated_window = isolated_window;
         let old_ctrl = runtime.controller.replace(controller);
         let old_config = runtime.controller_config.replace(new_config);
         let unused = old_config
@@ -303,7 +305,7 @@ fn unused_controller(
     {
         return None;
     }
-    state.controller_pool.lock().ok()?.remove(config)
+    state.controller_pool.lock().ok()?.remove(config).map(|(controller, _)| controller)
 }
 
 /// 销毁实例的内部实现（可从 Tauri 命令和 HTTP 处理器共享调用）
@@ -536,7 +538,8 @@ fn connect_win32_ordered(
     // Register the normal sink only after all connection work has completed.
     let sink = Arc::clone(on_event);
     controller.add_sink(move |message, detail| sink(message, detail))?;
-    update_instance_controller(state, instance_id, controller, config, ticket, true)?;
+    let isolated_window = (method == Win32ScreencapMethod::FRAME_POOL.bits()).then_some(*handle);
+    update_instance_controller(state, instance_id, controller, config, ticket, true, isolated_window)?;
     on_event("Controller.Action.Succeeded", &details.to_string());
     Ok(conn_id)
 }
@@ -566,10 +569,10 @@ pub async fn connect_controller(
                 .controller_pool
                 .lock()
                 .map_err(|e| e.to_string())?;
-            pool.get(&config).filter(|c| c.connected()).cloned()
+            pool.get(&config).filter(|(c, _)| c.connected()).cloned()
         };
 
-        if let Some(pooled_ctrl) = pooled {
+        if let Some((pooled_ctrl, isolated_window)) = pooled {
             info!(
                 "ControllerPool hit: reusing connected controller for {:?}",
                 config
@@ -577,7 +580,7 @@ pub async fn connect_controller(
 
             let conn_id = next_synthetic_conn_id();
 
-            update_instance_controller(&state_arc, &instance_id, pooled_ctrl, config,&ticket,false)?;
+            update_instance_controller(&state_arc, &instance_id, pooled_ctrl, config,&ticket,false, isolated_window)?;
 
             // 发送合成回调事件，前端无感知
             let details = format!(r#"{{"ctrl_id":{},"action":"Connect"}}"#, conn_id);
@@ -868,7 +871,7 @@ let helper = linux.portal()?;
         // 发起连接
         let conn_id = controller.post_connection().map_err(|e| e.to_string())?;
 
-        update_instance_controller(&state_arc, &instance_id, controller, config,&ticket,true)?;
+        update_instance_controller(&state_arc, &instance_id, controller, config,&ticket,true, None)?;
         Ok(conn_id)
     })
     .await
@@ -1392,4 +1395,18 @@ mod linux_controller_tests {
         assert_eq!(portal.uinput_screen_height, Some(1080));
         assert_eq!(portal.use_win32_vk_code, Some(true));
     }
+}
+
+/// Never block automation to obtain a decorative overlay target.
+pub fn radiant_target(state: &MaaState, id: &str) -> Option<(u64, u64)> {
+    let instances = state.instances.try_lock().ok()?;
+    let instance = instances.get(id)?;
+    let handle = instance.isolated_window?;
+    if instance.stop.requested() || instance.controller.is_none()
+        || !instance.tasker.as_ref()?.running()
+        || instances.iter().any(|(other, run)| other != id && run.controller.is_some() && run.isolated_window.is_none())
+    {
+        return None;
+    }
+    Some((handle, instance.start_generation))
 }
