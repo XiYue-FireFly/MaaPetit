@@ -267,6 +267,24 @@ impl<W: Write + Seek> BudgetedZip<W> {
         }
     }
 
+    fn add_diagnostics(&mut self, events: &[u8], description: &str) -> Result<(), String> {
+        if events.len() > 22_000_000 || description.len() > MANIFEST_RESERVE_BYTES as usize {
+            return Err("Diagnostic report exceeds export budget".into());
+        }
+        for (name, data) in [
+            ("debug-island/events.jsonl", events),
+            ("debug-island/README.txt", description.as_bytes()),
+        ] {
+            if data.is_empty() {
+                continue;
+            }
+            self.zip.start_file(name, self.options).map_err(|e| e.to_string())?;
+            self.zip.write_all(data).map_err(|e| e.to_string())?;
+            self.record_added(name);
+        }
+        Ok(())
+    }
+
     fn used_bytes(&self) -> u64 {
         self.written
             .load(Ordering::Relaxed)
@@ -1003,9 +1021,10 @@ pub async fn export_logs(
     project_name: Option<String>,
     project_version: Option<String>,
     client_context: Option<ExportClientContext>,
+    diagnostics: (Vec<u8>, String),
 ) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        export_logs_blocking(project_name, project_version, client_context).map_err(|error| {
+        export_logs_blocking(project_name, project_version, client_context, diagnostics).map_err(|error| {
             log::warn!("日志导出失败: {error}");
             match error.as_str() {
                 "日志目录不存在"
@@ -1028,10 +1047,43 @@ fn is_maafw_log_path(path: &Path) -> bool {
             .is_some_and(|name| name.to_ascii_lowercase().starts_with("maafw"))
 }
 
+/// Manual, separate export. Never stage raw events in the ordinary log directory.
+pub fn export_island_report(events: &[u8], manifest: &str) -> Result<String, String> {
+    let root = get_app_data_dir()?.join(DEBUG_EXPORTS_DIR);
+    write_island_report(&root, events, manifest)
+}
+
+fn write_island_report(root: &Path, events: &[u8], manifest: &str) -> Result<String, String> {
+    if events.is_empty() {
+        return Err("NO_ISLAND_EVENTS".into());
+    }
+    if events.len() > 22_000_000 || manifest.len() > MANIFEST_RESERVE_BYTES as usize {
+        return Err("Island report exceeds export budget".into());
+    }
+    let name = format!("MaaPetit-island-logs-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"));
+    let dir = root.join(&name);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{name}.zip"));
+    let file = std::fs::File::create_new(&path).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let mut zip = BudgetedZip::new(BufWriter::new(file));
+        zip.zip.start_file("events.jsonl", zip.options).map_err(|e| e.to_string())?;
+        zip.zip.write_all(events).map_err(|e| e.to_string())?;
+        zip.finish(manifest)
+    })();
+    if let Err(err) = result {
+        let _ = std::fs::remove_file(&path);
+        return Err(err);
+    }
+    prune_old_exports(root, &dir);
+    Ok(path.to_string_lossy().into_owned())
+}
+
 fn export_logs_blocking(
     project_name: Option<String>,
     project_version: Option<String>,
     client_context: Option<ExportClientContext>,
+    diagnostics: (Vec<u8>, String),
 ) -> Result<String, String> {
     use std::fs::File;
 
@@ -1039,7 +1091,8 @@ fn export_logs_blocking(
     let data_dir = get_app_data_dir()?;
     let debug_dir = data_dir.join(DEBUG_DIR);
 
-    if !debug_dir.exists() {
+    let (events, description) = diagnostics;
+    if !debug_dir.exists() && events.is_empty() {
         return Err("日志目录不存在".to_string());
     }
 
@@ -1069,9 +1122,13 @@ fn export_logs_blocking(
         .map_err(|e| format!("创建导出目录失败 [{}]: {}", out_dir.display(), e))?;
 
     let mut privacy = privacy::PublicExport::new(&data_dir)?;
-    let (maafw_logs, context) = privacy.collect(&data_dir)?;
+    let (maafw_logs, context) = if debug_dir.exists() {
+        privacy.collect(&data_dir)?
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let total_entries = context.len() + maafw_logs.len();
-    if total_entries == 0 {
+    if total_entries == 0 && events.is_empty() {
         return Err("没有可导出的日志文件".to_string());
     }
 
@@ -1082,7 +1139,9 @@ fn export_logs_blocking(
     // 64 KB 缓冲：deflate 输出的 chunk 经常几十到几百 KB，默认 8 KB 太小。
     let mut archive = BudgetedZip::new(BufWriter::with_capacity(64 * 1024, file));
 
-    let mut omitted_context = archive.add_entries(context, CONTEXT_BUDGET_BYTES);
+    archive.add_diagnostics(&events, &description)?;
+    let context_limit = (archive.used_bytes() + CONTEXT_BUDGET_BYTES).min(MAX_ARCHIVE_BYTES);
+    let mut omitted_context = archive.add_entries(context, context_limit);
 
     // 客户端与 Agent 各自最新一份 MaaFW 日志优先保留。
     let mut primary_maafw = Vec::with_capacity(2);
@@ -1515,6 +1574,46 @@ mod install_integrity_tests {
     use super::check_install_integrity;
     use std::fs;
     use std::path::PathBuf;
+
+    #[test]
+    fn unified_export_includes_events_and_handles_empty_trace() {
+        use std::io::{Cursor, Read};
+        for events in ["", "{\"incident\":1}\n"] {
+            let mut data = Cursor::new(Vec::new());
+            let mut archive = super::BudgetedZip::new(&mut data);
+            archive.add_diagnostics(events.as_bytes(), "summary").unwrap();
+            archive.zip.start_file("client.log", archive.options).unwrap();
+            archive.finish("manifest").unwrap();
+            let mut zip = zip::ZipArchive::new(data).unwrap();
+            assert!(zip.by_name("client.log").is_ok());
+            assert!(zip.by_name("export-manifest.txt").is_ok());
+            assert!(zip.by_name("debug-island/README.txt").is_ok());
+            let mut text = String::new();
+            if let Ok(mut file) = zip.by_name("debug-island/events.jsonl") {
+                file.read_to_string(&mut text).unwrap();
+            }
+            assert_eq!(text, events);
+        }
+    }
+
+    #[test]
+    fn island_zip_contains_only_report_and_manifest() {
+        use std::io::Read;
+        let root = make_temp_dir("debug-island");
+        assert_eq!(super::write_island_report(&root, &[], "").unwrap_err(), "NO_ISLAND_EVENTS");
+        let path = super::write_island_report(&root, b"{}\n", "events=1").unwrap();
+        {
+            let mut zip = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+            assert_eq!(zip.len(), 2);
+            let mut text = String::new();
+            zip.by_name("events.jsonl").unwrap().read_to_string(&mut text).unwrap();
+            assert_eq!(text, "{}\n");
+            text.clear();
+            zip.by_name("export-manifest.txt").unwrap().read_to_string(&mut text).unwrap();
+            assert_eq!(text, "events=1");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
     fn make_temp_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

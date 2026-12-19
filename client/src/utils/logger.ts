@@ -51,6 +51,10 @@ const tauriEnabled = checkTauri();
 function createFileLogFsAdapter(): FileLogFsAdapter {
   return {
     getDebugDir,
+    async windowLabel() {
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      return getCurrentWindow().label;
+    },
     async exists(path) {
       const { exists } = await import('@tauri-apps/plugin-fs');
       return exists(path);

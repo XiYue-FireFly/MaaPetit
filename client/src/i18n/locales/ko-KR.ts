@@ -1629,7 +1629,7 @@ export default {
     openLogDir: '로그 폴더 열기',
     exportLogs: '로그 내보내기',
     exportLogsHint:
-      '로그 ZIP(최대 24.5 MB)에는 스크린샷, 계정 기록, 크래시 덤프가 포함되지 않습니다. 공유 전 개인 정보를 확인하세요.',
+      '데스크톱에서는 최근 아일랜드 이벤트와 지난 24시간 동안 오류 전후의 작업도 포함됩니다. 로그 ZIP(최대 24.5 MB)에는 스크린샷, 계정 기록, 크래시 덤프가 포함되지 않습니다. 공유 전 개인 정보를 확인하세요.',
     exportingLogs: '로그 내보내는 중...',
     logsExported: '로그를 내보냈습니다',
     exportLogsFailed: '로그 내보내기 실패',
@@ -1653,6 +1653,14 @@ export default {
     tcpCompatMode: '통신 호환 모드',
     tcpCompatModeHint:
       '작업 시작 후 앱이 즉시 충돌하면 활성화해 보세요. 이 경우에만 사용하세요, 성능에 영향을 줄 수 있습니다',
+    island: '디버그 아일랜드',
+    islandMode: '표시 방식',
+    auto: '15초 후 축소',
+    hover: '호버로 확장',
+    summary: '요약 고정',
+    full: '전체 고정',
+    exportSelection: '필터 결과 내보내기',
+    islandHint: '일반 기록은 순환하며 오류 기록은 24시간 동안만 보관합니다.',
     debugOverlayTitle: '디버그 정보 오버레이',
     debugOverlayHint:
       '실시간 로그, 어영 탐색/후퇴, 순찰 끼임 복구, 타임아웃 진행률, 릴링 적/백선 감지 상태를 표시하는 독립 반투명 디버그 창',

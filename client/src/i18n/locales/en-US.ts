@@ -1636,7 +1636,7 @@ export default {
     openLogDir: 'Open Log Dir',
     exportLogs: 'Export Logs',
     exportLogsHint:
-      'The ZIP (up to 24.5 MB) excludes screenshots, account ledgers and crash dumps. Check logs for personal information before sharing.',
+      'Desktop exports include recent island events and actions around errors from the last 24 hours. The ZIP (up to 24.5 MB) excludes screenshots, account ledgers and crash dumps. Check logs for personal information before sharing.',
     exportingLogs: 'Exporting logs...',
     logsExported: 'Logs exported',
     exportLogsFailed: 'Failed to export logs',
@@ -1660,6 +1660,14 @@ export default {
     tcpCompatMode: 'Communication Compat Mode',
     tcpCompatModeHint:
       'Try enabling this if the app crashes immediately after starting tasks. Only use in this case, as it may reduce performance',
+    island: 'Debug island',
+    islandMode: 'Display mode',
+    auto: 'Fold after 15s',
+    hover: 'On hover',
+    summary: 'Pin summary',
+    full: 'Pin full card',
+    exportSelection: 'Export filtered',
+    islandHint: 'Turn off for classic view. Live events roll over in memory. Error reports stay on this device for 24 hours under Replay.',
     debugOverlayTitle: 'Debug HUD Overlay',
     debugOverlayHint:
       'Show an independent translucent debug overlay with live logs, fishing fish-shadow/retreat state, patrol stall recovery, timeout progress, and white/red line reel status',

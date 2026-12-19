@@ -36,7 +36,7 @@ class FakeFs implements FileLogFsAdapter {
       .map((file) => ({ isFile: true, name: file.slice(path.length + 1) }));
   }
 
-  async writeTextFile(path: string, content: string): Promise<void> {
+  async writeTextFile(path: string, content: string, options?: { append?: boolean }): Promise<void> {
     this.writeCalls += 1;
     this.activeWrites += 1;
     this.maxActiveWrites = Math.max(this.maxActiveWrites, this.activeWrites);
@@ -48,7 +48,7 @@ class FakeFs implements FileLogFsAdapter {
       if (this.writeDelayMs > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, this.writeDelayMs));
       }
-      this.files.set(path, (this.files.get(path) ?? '') + content);
+      this.files.set(path, (options?.append ? this.files.get(path) ?? '' : '') + content);
     } finally {
       this.activeWrites -= 1;
     }
@@ -85,6 +85,37 @@ function todayLogPath(fs: FakeFs, index = 1): string {
 }
 
 describe('serialization and batching', () => {
+  it('reuses one file per desktop window across restarts', async () => {
+    const fs = new class extends FakeFs {
+      async windowLabel() { return 'main'; }
+    }();
+    for (const line of ['old', 'current']) {
+      const writer = new FileLogWriter({ fs });
+      await writer.startInit();
+      writer.enqueue('info', line);
+      await writer.flush();
+    }
+    expect(fs.files.size).toBe(1);
+    expect(fs.lines(`${fs.dir}/client-main.log`)).toEqual(['current']);
+  });
+
+  it('overwrites by UTF-8 size and preserves complete recent batches', async () => {
+    const fs = new FakeFs();
+    const writer = new FileLogWriter({ fs, maxBatchSize: 1 });
+    await writer.startInit();
+    for (let i = 0; i < 24; ++i) {
+      writer.enqueue('info', i + ' 操作'.repeat(30000));
+      await writer.flush();
+    }
+    const text = fs.content(`${fs.dir}/${writer.getStatus().logFileName}`);
+    expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(4 * 1024 * 1024);
+    // 19 batches fit before rollover. Batch 18 overlaps, then 19–23 are appended.
+    const lines = text.trimEnd().split('\n');
+    expect(lines.map((line) => Number.parseInt(line, 10))).toEqual([18, 19, 20, 21, 22, 23]);
+    expect(lines.every((line) => line.endsWith(' 操作'.repeat(30000)))).toBe(true);
+    expect(fs.files.size).toBe(1);
+  });
+
   it('writes 500 concurrent lines strictly FIFO with a single in-flight write', async () => {
     const fs = new FakeFs();
     fs.writeDelayMs = 1;

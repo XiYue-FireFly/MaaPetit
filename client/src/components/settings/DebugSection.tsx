@@ -21,6 +21,7 @@ import { isTauri, getDebugDir, getConfigDir, openDirectory } from '@/utils/paths
 import { useExportLogs } from '@/utils/useExportLogs';
 import { SwitchButton } from '@/components/FormControls';
 import { HelpTip } from '@/components/ui/HelpTip';
+import { debugModes, isDebugMode } from '@/types/config';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { ExportLogsModal } from './ExportLogsModal';
 import { TaskVideoSettings } from './TaskVideoSettings';
@@ -272,6 +273,11 @@ export function DebugSection() {
   };
 
   const tauriRuntime = isTauri();
+  const desktop = debugOverlay.island && debugOverlay.placementMode === 'desktop';
+  const position = desktop ? debugOverlay.desktopPosition : debugOverlay.position;
+  const choosePosition = (pos: typeof debugOverlay.position) => setDebugOverlay(desktop
+    ? { desktopPosition: pos, desktopCustomX: undefined, desktopCustomY: undefined }
+    : { position: pos, customX: undefined, customY: undefined });
 
   return (
     <section id="section-debug" className="space-y-4">
@@ -398,7 +404,7 @@ export function DebugSection() {
           <div className="mp-set-row-right">
             <button
               type="button"
-              onClick={handleExportLogs}
+              onClick={() => { void handleExportLogs(); }}
               disabled={(exportModal.show && exportModal.status === 'exporting')}
               title={t('debug.exportLogs')}
               className="mp-btn mp-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
@@ -547,6 +553,44 @@ export function DebugSection() {
                 <div className="flex items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-text-primary">
+                      {t('debug.island')}
+                    </span>
+                  </div>
+                  <SwitchButton value={!!debugOverlay.island} onChange={(island) => setDebugOverlay({ island })} />
+                </div>
+                {debugOverlay.island && <>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{t('debug.islandMode')}</span>
+                    <SelectDropdown
+                      ariaLabel={t('debug.islandMode')}
+                      value={debugOverlay.islandMode ?? 'full'}
+                      options={debugModes.map(value => ({ value, label: t(`debug.${value}`) }))}
+                      triggerClassName="!h-8 text-xs"
+                      minMenuWidth={180}
+                      onChange={value => {
+                        if (isDebugMode(value)) setDebugOverlay({ islandMode: value, islandHover: true });
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{t('settings.fishingOverlayPlacementMode')}</span>
+                    <SelectDropdown
+                      ariaLabel={t('settings.fishingOverlayPlacementMode')}
+                      value={debugOverlay.placementMode ?? 'game'}
+                      options={[
+                        {value:'game', label:t('settings.fishingOverlayPlacementGame')},
+                        {value:'desktop', label:t('settings.fishingOverlayPlacementDesktop')},
+                      ]}
+                      triggerClassName="!h-8 text-xs"
+                      onChange={value => setDebugOverlay({placementMode: value === 'desktop' ? 'desktop' : 'game'})}
+                    />
+                  </div>
+                  {desktop && <p className="text-text-secondary">{t('settings.fishingOverlayPlacementModeHint')}</p>}
+                  <p className="text-text-secondary">{t('debug.islandHint')}</p>
+                </>}
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-semibold text-text-primary">
                       {t('settings.overlayAntiCapture')}
                     </span>
                     <HelpTip alwaysVisible content={t('settings.overlayAntiCaptureHint')} />
@@ -585,17 +629,13 @@ export function DebugSection() {
                 <div className="pt-3 border-t border-border space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-text-primary">
-                      {t('debug.debugOverlayPosition')}
+                      {desktop ? t('settings.fishingOverlayDesktopPosition') : t('debug.debugOverlayPosition')}
                     </span>
-                    {debugOverlay.position === 'custom' && (
+                    {position === 'custom' && (
                       <button
                         type="button"
                         onClick={() =>
-                          setDebugOverlay({
-                            position: 'top-left',
-                            customX: undefined,
-                            customY: undefined,
-                          })
+                          choosePosition(desktop ? 'top-center' : 'top-left')
                         }
                         className="mp-btn mp-btn-sm mp-btn-ghost inline-flex items-center gap-1"
                       >
@@ -610,14 +650,10 @@ export function DebugSection() {
                         key={pos}
                         type="button"
                         onClick={() =>
-                          setDebugOverlay({
-                            position: pos,
-                            customX: undefined,
-                            customY: undefined,
-                          })
+                          choosePosition(pos)
                         }
                         className={`px-2.5 py-1.5 text-xs font-medium rounded-[8px] border text-center transition-colors ${
-                          debugOverlay.position === pos
+                          position === pos
                             ? 'bg-[var(--mp-selected-bg)] border-accent text-accent font-semibold'
                             : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                         }`}
@@ -626,9 +662,12 @@ export function DebugSection() {
                       </button>
                     ))}
                   </div>
-                  {debugOverlay.position === 'custom' && (
+                  {position === 'custom' && (
                     <p className="text-[11px] text-text-muted">
-                      {t('debug.debugOverlayCustomPos', {
+                      {desktop ? t('settings.fishingOverlayPosDesktopCustom', {
+                        x: debugOverlay.desktopCustomX ?? 0,
+                        y: debugOverlay.desktopCustomY ?? 0,
+                      }) : t('debug.debugOverlayCustomPos', {
                         x: debugOverlay.customX ?? 0,
                         y: debugOverlay.customY ?? 0,
                       })}

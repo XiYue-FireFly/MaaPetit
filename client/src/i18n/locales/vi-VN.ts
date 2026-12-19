@@ -1639,7 +1639,7 @@ export default {
     openLogDir: 'Mở thư mục nhật ký',
     exportLogs: 'Xuất nhật ký',
     exportLogsHint:
-      'ZIP nhật ký (tối đa 24,5 MB) không chứa ảnh chụp, sổ tài khoản hoặc tệp kết xuất sự cố. Kiểm tra thông tin cá nhân trước khi chia sẻ.',
+      'Bản máy tính xuất kèm sự kiện gần đây của đảo và thao tác trước, sau lỗi trong 24 giờ qua. ZIP nhật ký (tối đa 24,5 MB) không chứa ảnh chụp, sổ tài khoản hoặc tệp kết xuất sự cố. Kiểm tra thông tin cá nhân trước khi chia sẻ.',
     exportingLogs: 'Đang xuất nhật ký...',
     logsExported: 'Đã xuất nhật ký',
     exportLogsFailed: 'Xuất nhật ký thất bại',
@@ -1663,6 +1663,14 @@ export default {
     tcpCompatMode: 'Chế độ tương thích giao tiếp',
     tcpCompatModeHint:
       'Hãy thử bật nếu ứng dụng bị thoát ngay sau khi bắt đầu tác vụ. Chỉ dùng trong trường hợp này vì có thể làm giảm hiệu năng',
+    island: 'Đảo gỡ lỗi',
+    islandMode: 'Hiển thị',
+    auto: 'Thu sau 15 giây',
+    hover: 'Mở khi di chuột',
+    summary: 'Ghim tóm tắt',
+    full: 'Ghim toàn bộ',
+    exportSelection: 'Xuất bộ lọc',
+    islandHint: 'Sự kiện thường ghi đè trong bộ nhớ. Lỗi được lưu trên máy trong 24 giờ.',
     debugOverlayTitle: 'Lớp phủ HUD gỡ lỗi',
     debugOverlayHint:
       'Hiển thị lớp phủ gỡ lỗi bán trong suốt độc lập với nhật ký trực tiếp, trạng thái bóng cá/rút lui khi câu cá, khôi phục khi tuần tra bị kẹt, tiến độ hết thời gian và trạng thái kéo dây trắng/đỏ (không bị chụp vào ảnh, không tốn tài nguyên khi tắt)',
