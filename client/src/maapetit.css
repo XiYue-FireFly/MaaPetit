@@ -1672,18 +1672,18 @@ html.dark select:not([multiple]):not([size]) {
   html:not([data-mp-motion='off']) {
     --mp-pop: cubic-bezier(.22, 1.55, .4, 1);
   }
-  html:not([data-mp-motion='off']) .mp-drag-header h2 {
+  html:not([data-mp-motion='off']) .mp-drag-header {
     touch-action: pan-x;
     user-select: none;
     cursor: grab;
   }
-  html:not([data-mp-motion='off']) .mp-drag-header h2:active {
+  html:not([data-mp-motion='off']) .mp-drag-header:active {
     cursor: grabbing;
   }
   html:not([data-mp-motion='off']) .mp-switch-thumb {
     transition: translate 320ms var(--mp-pop), transform 320ms var(--mp-pop), scale 190ms var(--mp-pop);
   }
-  html:not([data-mp-motion='off']) :is(button, label):active:not(:disabled) .mp-switch-thumb {
+  html:not([data-mp-motion='off']) :is(button, label):active:not(:disabled):not(:has(:disabled)) .mp-switch-thumb {
     scale: 1.18 .92;
   }
   html:not([data-mp-motion='off']) [data-mp-select-menu] {

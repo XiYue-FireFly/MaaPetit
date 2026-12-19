@@ -81,6 +81,7 @@ export function DialogFrame({
       return;
     }
     const y = Math.max(0, event.clientY - drag.current.start);
+    if (y <= 4 && !panel.style.transform) return;
     panel.style.transform = `translateY(${y}px) scale(${1 - Math.min(.18, y * .0009)})`;
   };
 
