@@ -1403,6 +1403,7 @@ export function TaskItem({
           ) : (
             <TriStateCheckbox
               state={checkboxState}
+              ariaLabel={displayName}
               disabled={isInstanceRunning || isIncompatible}
               onClick={handleCheckboxClick}
               onContextMenu={handleCheckboxContextMenu}
@@ -1755,6 +1756,7 @@ export function TaskItem({
         >
           <TriStateCheckbox
             state={checkboxState}
+            ariaLabel={displayName}
             disabled={isInstanceRunning || isIncompatible}
             onClick={handleCheckboxClick}
             onContextMenu={handleCheckboxContextMenu}
