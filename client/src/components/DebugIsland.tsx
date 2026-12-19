@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEventHandler, type RefObject } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Download, Activity, ClipboardCopy, Search, Trash2, ChevronDown, ChevronUp, Lock, Unlock } from 'lucide-react';
+import { Download, Activity, ClipboardCopy, Search, Trash2, ChevronDown, Lock, Unlock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { DebugMenu } from './DebugMenu';
 import { debugModes, isDebugMode, type DebugMode } from '@/types/config';
 import { traceNames, baseline, describeEvent, metrics, mergePage, TRACE_CAP, safeReport, sameRun, sequenceLoss, severity, traceLabel, traceNode, type TraceEvent, type TracePage } from '@/utils/debugTrace';
 import { islandGlass } from '@/utils/islandGlass';
 import './DebugIsland.css';
+import { useIslandMotion } from '@/hooks/useIslandMotion';
 
 interface Props {
   rootRef: RefObject<HTMLDivElement | null>;
   headerRef: RefObject<HTMLDivElement | null>;
   style: CSSProperties;
   theme?: string;
+  position: string;
   opacity: number;
   mode: DebugMode;
   changeMode: (mode: DebugMode) => void;
@@ -202,8 +204,13 @@ export function DebugIsland(p: Props) {
     } catch { setArchiveError(true); }
   };
   const activate = () => { lastActivity.current = Date.now(); setDot(false); };
-  const compact = dot && !p.locked && (p.mode === 'auto' || p.mode === 'hover');
+  const wantsDot = dot && !p.locked && (p.mode === 'auto' || p.mode === 'hover');
   const summary = p.mode === 'summary';
+  const expanded = !summary && !wantsDot;
+  const stage = useIslandMotion(p.rootRef, wantsDot ? 'dot' : summary ? 'summary' : 'card',
+    p.position, 38, 476);
+  const compact = stage === 'dot';
+  const mini = stage === 'summary';
   const views = [tr('实时监控','Live'),tr('失败回放','Replay'),tr('对照排查','Compare')];
   const sources = ['Maa','HUD','Agent','Core','ui'];
   const counts = useMemo(() => {
@@ -221,7 +228,7 @@ export function DebugIsland(p: Props) {
   const used = Math.min(1, Math.max(bytes / 2097152, events.length / TRACE_CAP));
   const theme = p.theme === 'system' ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : p.theme ?? 'dark';
   const glass = islandGlass(theme, Math.max(.45,Math.min(.95,p.opacity)), !!(tab === 1 && failure));
-  return <div ref={p.rootRef} data-theme={theme} className={'mp-di' + (compact ? ' mp-di-dot' : summary ? ' mp-di-mini' : '')}
+  return <div ref={p.rootRef} data-theme={theme} className={'mp-di' + (compact ? ' mp-di-dot' : mini ? ' mp-di-mini' : '')}
     onMouseEnter={() => {
       clearTimeout(leaveTimer.current);
       if (p.hover || p.mode === 'hover') activate();
@@ -233,10 +240,10 @@ export function DebugIsland(p: Props) {
     }}
     onMouseMove={() => { lastActivity.current = Date.now(); }}
     onKeyDown={() => { lastActivity.current = Date.now(); }}
-    style={{ ...p.style, ...glass, width: compact ? 38 : summary ? 476 : tab === 2 ? 740 : 590 }}>
-    <div className="di-head" ref={p.headerRef} onMouseDown={p.drag}>
+    style={{ ...p.style, ...glass, width: compact ? 38 : mini ? 476 : tab === 2 ? 740 : 590 }}>
+    <div data-island-header className="di-head" ref={p.headerRef} onMouseDown={p.drag}>
       {compact ? <button onClick={activate} title={heading} className={failure ? 'error' : 'ok'}>●</button> : <>
-        <div className="di-line di-top">
+        <div data-island-row className="di-line di-top">
           <div className={'di-pulse ' + (offline || tab === 1 && failure ? 'error' : 'ok')}><Activity size={18}/></div>
           <div className="di-grow">
             <b className="di-clip">{current ? names.title(current) : t('debug.island')}</b>
@@ -246,9 +253,9 @@ export function DebugIsland(p: Props) {
             options={debugModes.map(value => ({value,label:t(`debug.${value}`)}))}
             onChange={mode => { if (isDebugMode(mode)) p.changeMode(mode); }}/>
           <button onClick={p.lock} title={tr('切换穿透','Toggle click-through')}>{p.locked ? <Lock size={15}/> : <Unlock size={15}/>}</button>
-          <button onClick={p.collapse} title={summary ? t('debugOverlay.expand') : t('debugOverlay.collapse')}>{summary ? <ChevronDown size={16}/> : <ChevronUp size={16}/>}</button>
+          <button aria-expanded={expanded} onClick={p.collapse} title={summary ? t('debugOverlay.expand') : t('debugOverlay.collapse')}><ChevronDown className="island-chevron" size={16}/></button>
         </div>
-        <div className="di-line di-stats">
+        <div data-island-row className="di-line di-stats">
           <b className={offline ? 'error' : 'ok'}>{offline ? tr('连接中断','Disconnected') : snapshot && !tab ? tr('已冻结','Frozen') : views[tab]}</b>
           <time>{current && time(current.at)}</time>
           <span className="di-grow di-clip">{current && (current.source || 'HUD')} {current?.task_id != null && '#' + current.task_id}</span>
@@ -259,7 +266,7 @@ export function DebugIsland(p: Props) {
         </div>
       </>}
     </div>
-    {!summary && !compact && <div className="di-body">
+    {stage === 'card' && <div data-island-body inert={!expanded} className="di-body">
       <div className="di-line di-nav">
         <DebugMenu label={tr('调试视图','View')} value={String(tab)}
           options={views.map((label,i)=>({value:String(i),label}))}

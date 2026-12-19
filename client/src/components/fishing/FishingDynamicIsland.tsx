@@ -15,7 +15,6 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   ChevronDown,
-  ChevronUp,
   CircleDot,
   Fish,
   GitCompareArrows,
@@ -29,6 +28,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
 import './FishingDynamicIsland.css';
+import { useIslandMotion } from '@/hooks/useIslandMotion';
 
 import type { FishingStatsResponse } from '@/components/FishingReportPanel';
 import { IslandComparisonDrawer } from '@/components/fishing/IslandComparisonDrawer';
@@ -451,9 +451,11 @@ export function FishingDynamicIsland({
 
   // 缩点态（dot）使用 160×44px 透明包装以避开 Windows 最小窗口宽度（SM_CXMINTRACK）强行拉伸，
   // 并根据停靠方位精准左/中/右对齐 44×44px 正圆灵动点。
-  const isDot = visualState === 'dot';
   const isToast = visualState === 'toast' && Boolean(toastInfo);
   const isExpanded = visualState === 'expanded';
+  const stage = useIslandMotion(rootRef, visualState === 'dot' ? 'dot' : isExpanded ? 'card' : 'summary',
+    position, 44, 484, isToast || !visible);
+  const isDot = stage === 'dot';
   const dotAlignClass =
     position === 'top-left' || position === 'bottom-left'
       ? 'justify-start'
@@ -544,6 +546,7 @@ export function FishingDynamicIsland({
       {!isDot && !isToast && (
         <>
           <div
+            data-island-header
             ref={headerRef}
             onPointerDown={handlePointerDown}
             title={t('fishingIsland.islandTapTitle')}
@@ -825,6 +828,7 @@ export function FishingDynamicIsland({
                     setVisualState(isExpanded ? 'pill' : 'expanded');
                     onFocusGame();
                   }}
+                  aria-expanded={isExpanded}
                   title={isExpanded ? t('fishingIsland.collapseCapsule') : t('fishingIsland.expandChart')}
                   className={clsx(
                     'flex h-6 w-6 items-center justify-center rounded-lg transition-colors',
@@ -833,11 +837,7 @@ export function FishingDynamicIsland({
                       : 'text-slate-300 hover:bg-white/10 hover:text-white',
                   )}
                 >
-                  {isExpanded ? (
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  )}
+                  <ChevronDown className="island-chevron h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
@@ -845,8 +845,8 @@ export function FishingDynamicIsland({
             <IslandLiveActivityBar live={live} isLight={isLight} />
           </div>
 
-          {isExpanded && (
-            <div
+          {stage === 'card' && (
+            <div data-island-body inert={!isExpanded}
               className={clsx(
                 'fishing-detail border-t px-3.5 pt-2 pb-3 space-y-2',
                 isLight ? 'border-slate-900/10' : 'border-white/10',

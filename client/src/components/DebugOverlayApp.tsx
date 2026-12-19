@@ -376,7 +376,7 @@ export function DebugOverlayApp() {
   }, [telemetry, reel, reelBadge.label, timerProgress, patrol?.recovery, shadow?.retreat_reason, modeText, t]);
 
   if (options.island) {
-    return <DebugIsland rootRef={rootRef} headerRef={headerRef} style={fitTransformStyle ?? {}} theme={options.glassTheme} opacity={alpha}
+    return <DebugIsland position={options.position} rootRef={rootRef} headerRef={headerRef} style={fitTransformStyle ?? {}} theme={options.glassTheme} opacity={alpha}
       changeMode={changeMode} locked={options.clickThroughLocked}
       mode={options.islandMode ?? 'full'} labels={options.debugLabels ?? {}}
       hover={options.islandHover !== false}

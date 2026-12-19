@@ -77,9 +77,7 @@
 .mp-di-dot .di-head {padding:0;justify-content:center;height:36px}
 .mp-di-dot .di-head button {background:none;font-size:16px;padding:0}
 @media (prefers-reduced-motion:no-preference) {
-  .mp-di .di-body {animation:di-open .2s ease-out}
   .mp-di button {transition:background-color .14s,color .14s}
-  @keyframes di-open {from {opacity:.2;transform:translateY(-5px)}}
 }
 
 .mp-di::before,.mp-di::after {
@@ -176,3 +174,11 @@
 .mp-di .di-body:has([role=listbox]) {animation:none}
 .mp-di .di-export {color:var(--mint);overflow-wrap:anywhere;cursor:pointer}
 .mp-di button:disabled {opacity:.5;cursor:default}
+
+.mp-di [aria-expanded="true"] > .island-chevron { transform: rotate(180deg); }
+.mp-di [data-island-body] { transform-origin: top center; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-mp-motion="off"]) .mp-di .island-chevron {
+    transition: transform 340ms cubic-bezier(.25, 1.5, .4, 1);
+  }
+}
