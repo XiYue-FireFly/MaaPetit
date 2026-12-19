@@ -264,7 +264,6 @@ pub fn run() {
             };
 
             debug_incidents::start(data_dir.join("debug-island-errors"));
-            maapetit_maa::set_agent_output_memory_only(true);
             commands::overlay::diagnostics(app.handle(), true);
 
             // 创建统一领域事件总线（容量 256，同时桥接 Tauri WebView 与 WebSocket 客户端）

@@ -63,6 +63,10 @@ function createFileLogFsAdapter(): FileLogFsAdapter {
       const { mkdir } = await import('@tauri-apps/plugin-fs');
       await mkdir(path, options);
     },
+    async rename(from, to) {
+      const { rename } = await import('@tauri-apps/plugin-fs');
+      await rename(from, to);
+    },
     async readDir(path) {
       const { readDir } = await import('@tauri-apps/plugin-fs');
       return readDir(path);

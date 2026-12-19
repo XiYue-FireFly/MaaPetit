@@ -23,7 +23,14 @@ class FakeFs implements FileLogFsAdapter {
   }
 
   async exists(path: string): Promise<boolean> {
-    return this.existing.has(path);
+    return this.existing.has(path) || this.files.has(path);
+  }
+
+  async rename(from: string, to: string): Promise<void> {
+    const content = this.files.get(from);
+    if (content === undefined) throw new Error('missing file');
+    this.files.set(to, content);
+    this.files.delete(from);
   }
 
   async mkdir(path: string): Promise<void> {
@@ -85,18 +92,34 @@ function todayLogPath(fs: FakeFs, index = 1): string {
 }
 
 describe('serialization and batching', () => {
-  it('reuses one file per desktop window across restarts', async () => {
+  it('keeps the previous desktop session through restarts without accumulating files', async () => {
     const fs = new class extends FakeFs {
       async windowLabel() { return 'main'; }
     }();
-    for (const line of ['old', 'current']) {
+    for (const line of ['oldest', 'old', 'current']) {
       const writer = new FileLogWriter({ fs });
       await writer.startInit();
       writer.enqueue('info', line);
       await writer.flush();
     }
-    expect(fs.files.size).toBe(1);
+    expect(fs.files.size).toBe(2);
+    expect(fs.lines(`${fs.dir}/client-main.prev.log`)).toEqual(['old']);
     expect(fs.lines(`${fs.dir}/client-main.log`)).toEqual(['current']);
+  });
+
+  it('preserves the fault log when startup rotation fails', async () => {
+    const fs = new class extends FakeFs {
+      async windowLabel() { return 'main'; }
+      async rename() { throw new Error('locked'); }
+    }();
+    const path = `${fs.dir}/client-main.log`;
+    fs.files.set(path, 'crash trace');
+    const writer = new FileLogWriter({ fs });
+    await writer.startInit();
+    writer.enqueue('info', 'new session');
+    await writer.flush();
+    expect(fs.content(path)).toBe('crash trace');
+    expect(fs.lines(`${fs.dir}/${writer.getStatus().logFileName}`)).toEqual(['new session']);
   });
 
   it('overwrites by UTF-8 size and preserves complete recent batches', async () => {

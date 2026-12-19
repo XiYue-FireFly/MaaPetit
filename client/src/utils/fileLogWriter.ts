@@ -49,6 +49,7 @@ export interface FlushFileLogsResult {
 export interface FileLogFsAdapter {
   getDebugDir(): Promise<string>;
   windowLabel?(): Promise<string>;
+  rename?(from: string, to: string): Promise<void>;
   exists(path: string): Promise<boolean>;
   mkdir(path: string, options?: { recursive?: boolean }): Promise<void>;
   readDir(path: string): Promise<Array<{ isFile?: boolean; name?: string }>>;
@@ -348,8 +349,18 @@ export class FileLogWriter {
       this.logsDir = dir;
       const label = await fs.windowLabel?.().catch(() => undefined);
       // Known windows have one writer each. Never derive an arbitrary path from a label.
-      if (label && ['main', 'debug-overlay', 'fishing-overlay', 'minimap'].includes(label)) {
-        this.logFileName = `client-${label}.log`;
+      if (label && ['main', 'debug-overlay', 'fishing-overlay', 'minimap'].includes(label) && fs.rename) {
+        const name = `client-${label}.log`;
+        const current = `${dir}/${name}`;
+        try {
+          if (await fs.exists(current)) {
+            await fs.rename(current, `${dir}/client-${label}.prev.log`);
+          }
+          this.logFileName = name;
+        } catch {
+          // A locked session may contain the only crash trace. Never truncate it.
+          this.logFileName = `client-${label}-${Date.now()}.log`;
+        }
       } else {
         const today = formatLocalDateTime(new Date(), 'date');
         let maxIndex = 0;
