@@ -34,7 +34,7 @@ import numpy as np
 import numpy.typing as npt
 from maa.custom_action import CustomAction
 
-from maapetit.agent import debug_hud
+from maapetit.agent import debug_hud, video_annotations
 from maapetit.agent.adaptive_flick import bank_offset, raw_size, scene_sample
 from maapetit.agent.claim_assist import (
     CollectionAssistVision,
@@ -44,6 +44,7 @@ from maapetit.agent.claim_assist import (
     warn_if_invalid_scheduled_footprints_time,
 )
 from maapetit.agent.client_config import parse_custom_param
+from maapetit.agent.client_events import emit_radiant_catch
 from maapetit.agent.coastal_ai import get_fish_detector
 from maapetit.agent.coastal_samples import CoastalSampleCollector, submit_aim_samples
 from maapetit.agent.coastal_vision import (
@@ -2163,6 +2164,8 @@ class _ContinuousLinePatrol:
         self.last_bearing_deg = 0.0
         duration = min(0.48, abs(bank.rejoin_dx) / 310.0)
         key = "right" if bank.rejoin_dx > 0 else "left"
+        x, y = PLAYER_TILE_CENTER_XY
+        video_annotations.publish("path", ((x, y), (x + bank.rejoin_dx, y)))
         _hold_keys_pulse(adapter, (key,), duration)
         self.walk_seconds += duration
         return True
@@ -2762,6 +2765,7 @@ def _fish_confirmed_target(
                 reel_timeout=reel_timeout,
                 record_harvest=record_harvest,
                 cast_idx=counters.casts + 1,
+                detect_radiant=True,
                 screenshot_dir=screenshot_dir,
                 mask_screenshot_uid=mask_screenshot_uid,
                 detect_reticle=(
@@ -2775,6 +2779,17 @@ def _fish_confirmed_target(
                 reset_escape=reset_escape,
                 knock_gate=knock_gate,
             )
+            if (
+                isinstance(loop_outcome, CastCaught)
+                and loop_outcome.is_radiant
+                and not loop_outcome.stopped
+                and not runtime.stopped
+            ):
+                emit_radiant_catch(
+                    mode="inland_lake",
+                    fish_name=loop_outcome.name,
+                    cast_index=counters.casts + 1,
+                )
 
         if isinstance(loop_outcome, CastStopped) or (runtime.stopped and not isinstance(loop_outcome, CastCaught)):
             counters.stop_reason = "手动停止"
@@ -4362,6 +4377,7 @@ def _update_inland_patrol_hud(
     patrol: _ContinuousLinePatrol,
     counters: _SessionCounters,
 ) -> None:
+    video_annotations.publish_route(PLAYER_TILE_CENTER_XY, plan.target_xy, plan.preview_xy, found=plan.found)
     if not debug_hud.is_active():
         return
     geom_tag = ""
@@ -4819,6 +4835,7 @@ def _run_inland_session(
                 )
                 if ready_fishes:
                     best_fish = ready_fishes[0]
+                    video_annotations.publish("path", ())
                     patrol.stop_walk(adapter)
                     patrol.sync_sprint(runtime, adapter, frame, now_t, want=False)
                     # The patrol frame was captured while still moving. Measure the bank
@@ -5057,6 +5074,7 @@ class InlandLakeFishingAction(CustomAction):
 
     def run(self, context, argv) -> bool:
         runtime = Runtime(context)
+        runtime.retry_empty_capture = True
         adapter = runtime._foreground_input()
         params = parse_custom_param(argv.custom_action_param)
         result = run_inland_lake_fishing(

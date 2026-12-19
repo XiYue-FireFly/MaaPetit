@@ -1,5 +1,7 @@
 # Auto Tree Chopping
 
+**Auto Pickup** is on by default for the white-line route (including sideways walking), the low-angle backward route and the blind route. Turn it off to skip individual pickups, then use Planet Construction to collect the drops in bulk. Map selection always picks up wood and verifies receipts, so this switch is hidden on that route.
+
 ## Map selection (experimental)
 
 Use this route for mature trees at uneven intervals on level ground without guide tiles. The task visits only the trees you select. Existing white-line and blind routes retain their settings.
@@ -212,7 +214,7 @@ The white line and the sand tiles change color with the game's light: more orang
 | Logs are not all picked up | Place shrubs or dig a water channel on the three tiles behind the tree, see [Shrubs Behind Trees](#shrubs-behind-trees). |
 | Trees are missed in the evening or at night | Check that **In-game Daylight** matches the Weather Clock setting in the game; see [Setting the Daylight Hours](#setting-the-daylight-hours). |
 | The character leaves before the tree falls, or keeps swinging after it is down | Raise or lower **Swing Hold Time**. |
-| Missed chops, wrong turns and similar problems | Turn on **Developer Mode** under **Settings → Debug** and run again (each step's view is saved), then pack the logs with **Settings → Debug → Export Logs** and send them in. |
+| Missed chops, wrong turns and similar problems | Turn on **Developer Mode** under **Settings → Developer Tools** and run again (each step's view is saved), then pack the logs with **Settings → Data & Privacy → Export Logs** and send them in. |
 
 ## Pre-Flight Checklist
 
