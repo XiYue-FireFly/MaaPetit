@@ -1244,10 +1244,7 @@ fn dynamic_island_poll_reports_telemetry_and_orb_hit_only_when_visible() {
     state.window_is_hidden = false;
     let visible_poll = state.poll(true, Instant::now());
     assert!(visible_poll.island_telemetry_active);
-    assert_eq!(
-        visible_poll.island_orb_hit,
-        Some((48, 160, OrbAlign::Right))
-    );
+    assert_eq!(visible_poll.island_orb_hit, Some((48, 160, OrbAlign::Right)));
 
     // Preview custom drag forces center-aligned orb matching horizontal center compensation.
     state.options.preview = true;
@@ -1385,13 +1382,7 @@ fn desktop_mode_hides_when_overlapping_foreground_game_and_shows_when_clear() {
         true,
         Instant::now(),
     );
-    assert!(matches!(
-        action_clear,
-        ShowAndUpdate {
-            position: Some((718, 12)),
-            ..
-        }
-    ));
+    assert!(matches!(action_clear, ShowAndUpdate { position: Some((718, 12)), .. }));
 
     // Fullscreen game comes to foreground on Monitor 1 -> overlaps (718, 12) -> auto-hides!
     let action_overlap = state.plan_reconcile_step(
@@ -1405,13 +1396,7 @@ fn desktop_mode_hides_when_overlapping_foreground_game_and_shows_when_clear() {
         true,
         Instant::now(),
     );
-    assert!(matches!(
-        action_overlap,
-        Hide {
-            due_to_game_state: true,
-            ..
-        }
-    ));
+    assert!(matches!(action_overlap, Hide { due_to_game_state: true, .. }));
 
     // Game minimizes / loses foreground -> game_foreground_rect is None -> reappears on desktop!
     let action_bg = state.plan_reconcile_step(
@@ -1425,13 +1410,7 @@ fn desktop_mode_hides_when_overlapping_foreground_game_and_shows_when_clear() {
         true,
         Instant::now(),
     );
-    assert!(matches!(
-        action_bg,
-        ShowAndUpdate {
-            position: Some((718, 12)),
-            ..
-        }
-    ));
+    assert!(matches!(action_bg, ShowAndUpdate { position: Some((718, 12)), .. }));
 
     // Placed on Monitor 2 while fullscreen game is foreground on Monitor 1 -> zero overlap -> stays visible!
     assert!(state.apply_synced_options(FishingOverlayOptions {
@@ -1456,13 +1435,7 @@ fn desktop_mode_hides_when_overlapping_foreground_game_and_shows_when_clear() {
         true,
         Instant::now(),
     );
-    assert!(matches!(
-        action_mon2,
-        ShowAndUpdate {
-            position: Some((2200, 24)),
-            ..
-        }
-    ));
+    assert!(matches!(action_mon2, ShowAndUpdate { position: Some((2200, 24)), .. }));
 }
 
 #[test]

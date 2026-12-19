@@ -333,14 +333,8 @@ pub async fn fishing_overlay_set_size(
 ) -> Result<OverlaySizeResult, String> {
     let window = app.get_webview_window(OVERLAY_WINDOW_LABEL);
     let anchor = resolve_anchor_for_fishing(window.as_ref(), None).rect();
-    let measurement = Measurement::read_with_anchor(
-        window.as_ref(),
-        anchor,
-        width,
-        height,
-        header_height,
-        pixel_ratio,
-    );
+    let measurement =
+        Measurement::read_with_anchor(window.as_ref(), anchor, width, height, header_height, pixel_ratio);
     let scale = measurement.scale;
 
     let (resolved, changed) = measure(measurement);

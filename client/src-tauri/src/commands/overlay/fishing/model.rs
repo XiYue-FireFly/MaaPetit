@@ -544,10 +544,9 @@ impl OverlayState {
                     _ => OrbAlign::Center,
                 }
             };
-            let orb_px =
-                (48.0 * self.geometry.resolved.fit_scale * self.geometry.resolved.pixel_ratio)
-                    .ceil()
-                    .max(1.0) as i32;
+            let orb_px = (48.0 * self.geometry.resolved.fit_scale * self.geometry.resolved.pixel_ratio)
+                .ceil()
+                .max(1.0) as i32;
             Some((orb_px, self.geometry.width_px(), align))
         } else {
             None

@@ -21,9 +21,9 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWi
 
 use super::{
     apply_physical_size_if_needed, build_layout_event, build_size_result, compute_anchor_position,
-    compute_custom_drag_offset, default_anti_capture, log_geometry_debug, resolve_anchor_rect,
-    sanitize_scale, win32_overlay, window_origin_px, HitArea, Measurement, OverlayGeometryState,
-    OverlaySizeLimits, OverlaySizeResult, ScreenRect,
+    compute_custom_drag_offset, default_anti_capture, log_geometry_debug, resolve_anchor_rect, sanitize_scale,
+    win32_overlay, window_origin_px, HitArea, Measurement, OverlayGeometryState, OverlaySizeLimits,
+    OverlaySizeResult, ScreenRect,
 };
 
 pub const OVERLAY_WINDOW_LABEL: &str = "debug-overlay";
