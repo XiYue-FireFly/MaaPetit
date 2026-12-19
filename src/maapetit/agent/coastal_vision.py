@@ -177,24 +177,31 @@ class CoastalCastStrategySpec:
     aim_engine: str = "legacy"
 
 
-DEFAULT_COASTAL_CAST_STRATEGY = "center_recheck"
+DEFAULT_COASTAL_CAST_STRATEGY = "flick_cast"
 COASTAL_CAST_STRATEGY_SPECS: dict[str, CoastalCastStrategySpec] = {
+    "flick_cast": CoastalCastStrategySpec(
+        key="flick_cast",
+        label_zh="直推快瞄",
+        verify_fish_before_release=True,
+        predictive_lead=True,
+        direct_first_move=True,
+    ),
     "center_recheck": CoastalCastStrategySpec(
         key="center_recheck",
         label_zh="落点复核微调",
         verify_fish_before_release=True,
         predictive_lead=True,
     ),
-    "flick_cast": CoastalCastStrategySpec(
-        key="flick_cast",
-        label_zh="甩狙",
+    "adaptive_flick": CoastalCastStrategySpec(
+        key="adaptive_flick",
+        label_zh="甩狙 2.0",
         verify_fish_before_release=True,
-        predictive_lead=True,
+        predictive_lead=False,
         direct_first_move=True,
     ),
     "independent_reticle": CoastalCastStrategySpec(
         key="independent_reticle",
-        label_zh="独立标定瞄准（预览）",
+        label_zh="独立标定瞄准",
         verify_fish_before_release=True,
         predictive_lead=False,
         # Use a capped direct first move (80% in the independent entry) so far
@@ -202,13 +209,6 @@ COASTAL_CAST_STRATEGY_SPECS: dict[str, CoastalCastStrategySpec] = {
         # full-distance flick that could cross the fish and time out.
         direct_first_move=True,
         aim_engine="independent",
-    ),
-    "adaptive_flick": CoastalCastStrategySpec(
-        key="adaptive_flick",
-        label_zh="甩狙2.0",
-        verify_fish_before_release=True,
-        predictive_lead=False,
-        direct_first_move=True,
     ),
 }
 
@@ -2355,7 +2355,7 @@ def plan_coastal_contour_2d(
 
     tx_full, ty_full = _march_arc(eff_look_px)
     px_far, py_far = _march_arc(max(eff_look_px, float(preview_px)))
-    video_annotations.publish("path", [player_xy, (tx_full, ty_full), (px_far, py_far)])
+    video_annotations.publish_route(player_xy, (tx_full, ty_full), (px_far, py_far))
 
     bearing_deg = math.degrees(math.atan2(tx_full - float(player_xy[0]), float(player_xy[1]) - ty_full))
     preview_bearing_deg = math.degrees(math.atan2(px_far - float(player_xy[0]), float(player_xy[1]) - py_far))
@@ -2505,6 +2505,7 @@ def _has_nearby_bullseye_beacon(
 
 
 @timed_fn("recognition")
+@video_annotations.show_boxes
 def detect_fish_shadows(
     bgr: Frame,
     *,

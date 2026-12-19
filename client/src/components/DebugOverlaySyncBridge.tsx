@@ -8,6 +8,7 @@ import { getInterfaceLangKey } from '@/i18n';
 import { resolveI18nText } from '@/services/contentResolver';
 import { useExplorationStore } from '@/services/explorationService';
 import { useAppStore } from '@/stores/appStore';
+import { hasAgentExploration } from '@/types/exploration';
 import { isTauri } from '@/utils/paths';
 import { loggers } from '@/utils/logger';
 
@@ -248,7 +249,8 @@ export function DebugOverlaySyncBridge({ ready }: { ready: boolean }) {
     return result;
   }, [metadata]);
   const explorationEnabled = useExplorationStore((state) => state.enabled);
-  const taskRunning = explorationEnabled || anyInstanceRunning;
+  const agentSelected = useAppStore((state) => hasAgentExploration(state.explorationSettings));
+  const taskRunning = anyInstanceRunning || (explorationEnabled && agentSelected);
 
   const hasActivatedRef = useRef(false);
   const isWindowsTauri = isTauri() && ready && backendOS === 'windows';
