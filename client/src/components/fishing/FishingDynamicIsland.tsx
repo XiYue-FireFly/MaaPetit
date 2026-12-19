@@ -25,6 +25,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import clsx from 'clsx';
+import './FishingDynamicIsland.css';
 
 import type { FishingStatsResponse } from '@/components/FishingReportPanel';
 import { IslandComparisonDrawer } from '@/components/fishing/IslandComparisonDrawer';
@@ -153,12 +154,13 @@ export function FishingDynamicIsland({
   previewRef.current = preview;
 
   const hoveredRef = useRef(false);
+  const pinnedHeader = collapseMode === 'pinned-header';
   const draggingRef = useRef(false);
   const lastActivityMsRef = useRef<number>(Date.now());
   const prevFishingActiveRef = useRef<boolean>(fishingActive);
   const statsInitializedRef = useRef<boolean>(false);
   const prevCatchSigRef = useRef<string>('');
-  const leaveTimerRef = useRef<number | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const pointerCleanupRef = useRef<(() => void) | null>(null);
 
@@ -223,13 +225,26 @@ export function FishingDynamicIsland({
 
   // 收缩模式变化时同步形态
   useEffect(() => {
-    if (collapseMode === 'never' && (visualState === 'dot' || visualState === 'toast')) {
+    if ((collapseMode === 'never' || pinnedHeader) && (visualState === 'dot' || visualState === 'toast')) {
       setVisualState('pill');
     } else if (collapseMode === 'hover-only' && visualState === 'pill' && !hoveredRef.current) {
       setVisualState('dot');
     }
     markActivity();
-  }, [collapseMode, visualState, markActivity]);
+  }, [collapseMode, pinnedHeader, visualState, markActivity]);
+
+  const cancelHover = useCallback(() => {
+    if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    if (pinnedHeader && (!visible || clickThroughLocked)) {
+      hoveredRef.current = false;
+      setVisualState('pill');
+    }
+    return cancelHover;
+  }, [collapseMode, pinnedHeader, visible, clickThroughLocked, cancelHover]);
 
   // 若用户在设置中勾选了「启动自动钓鱼时自动展开全图」，挂机开始时自动展开
   useEffect(() => {
@@ -300,7 +315,6 @@ export function FishingDynamicIsland({
 
   useEffect(() => {
     return () => {
-      if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current);
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       pointerCleanupRef.current?.();
       pointerCleanupRef.current = null;
@@ -341,9 +355,11 @@ export function FishingDynamicIsland({
   const handleMouseEnter = useCallback(() => {
     hoveredRef.current = true;
     markActivity();
-    if (leaveTimerRef.current !== null) {
-      window.clearTimeout(leaveTimerRef.current);
-      leaveTimerRef.current = null;
+    cancelHover();
+    if (pinnedHeader && !clickThroughLocked && visible && visualState === 'pill') {
+      hoverTimerRef.current = window.setTimeout(() => {
+        if (!draggingRef.current) setVisualState('expanded');
+      }, 220);
     }
     if (
       visualState === 'dot' &&
@@ -351,24 +367,29 @@ export function FishingDynamicIsland({
     ) {
       setVisualState('pill');
     }
-  }, [visualState, collapseMode, markActivity]);
+  }, [visualState, collapseMode, pinnedHeader, visible, clickThroughLocked, markActivity, cancelHover]);
 
   const handleMouseLeave = useCallback(() => {
     hoveredRef.current = false;
+    cancelHover();
     markActivity();
-    if (collapseMode === 'hover-only' && visualState === 'pill') {
-      if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current);
-      leaveTimerRef.current = window.setTimeout(() => {
+    if (pinnedHeader) {
+      hoverTimerRef.current = window.setTimeout(() => {
+        if (!draggingRef.current) setVisualState('pill');
+      }, 480);
+    } else if (collapseMode === 'hover-only' && visualState === 'pill') {
+      hoverTimerRef.current = window.setTimeout(() => {
         if (!hoveredRef.current && !draggingRef.current) {
           setVisualState((cur) => (cur === 'pill' ? 'dot' : cur));
         }
       }, 650);
     }
-  }, [collapseMode, visualState, markActivity]);
+  }, [collapseMode, visualState, pinnedHeader, markActivity, cancelHover]);
 
   const handlePointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
+      if (pinnedHeader) cancelHover();
       const target = e.target as HTMLElement | null;
       if (target?.closest('[data-no-drag="true"]')) {
         markActivity();
@@ -401,6 +422,7 @@ export function FishingDynamicIsland({
           markActivity();
           void Promise.resolve(onStartDrag()).finally(() => {
             draggingRef.current = false;
+            if (pinnedHeader && !hoveredRef.current) setVisualState('pill');
             markActivity();
           });
         }
@@ -426,7 +448,7 @@ export function FishingDynamicIsland({
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [visualState, markActivity, onStartDrag, onFocusGame],
+    [visualState, markActivity, onStartDrag, onFocusGame, pinnedHeader, cancelHover],
   );
 
   const actualEfficiency =
@@ -485,6 +507,15 @@ export function FishingDynamicIsland({
       ref={rootRef}
       onMouseEnter={isDot ? undefined : handleMouseEnter}
       onMouseLeave={isDot ? undefined : handleMouseLeave}
+      data-glass={resolvedTheme}
+      data-danger={live.danger}
+      onPointerMove={isDot || isToast ? undefined : (event) => {
+        const el = event.currentTarget;
+        const rect = el.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        el.style.setProperty('--beam-x', ((event.clientX - rect.left) / rect.width * 100) + '%');
+        el.style.setProperty('--beam-y', ((event.clientY - rect.top) / rect.height * 100) + '%');
+      }}
       style={rootBoxStyle}
       className={clsx(
         'relative select-none',
@@ -497,7 +528,7 @@ export function FishingDynamicIsland({
         !isDot &&
           !isToast &&
           clsx(
-            'overflow-hidden rounded-[26px] border',
+            'fishing-glass overflow-hidden rounded-[26px] border',
             isLight ? 'text-slate-900' : 'text-slate-100',
           ),
       )}
@@ -525,15 +556,6 @@ export function FishingDynamicIsland({
 
       {!isDot && !isToast && (
         <>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-0 right-[12%] left-[12%] h-[1px]"
-            style={{
-              background:
-                'linear-gradient(90deg, transparent, rgba(255,255,255,0.62), transparent)',
-            }}
-          />
-
           <div
             ref={headerRef}
             onPointerDown={handlePointerDown}
@@ -786,7 +808,7 @@ export function FishingDynamicIsland({
                   )}
                 </button>
 
-                {collapseMode !== 'never' && (
+                {!pinnedHeader && collapseMode !== 'never' && (
                   <button
                     type="button"
                     data-no-drag="true"
@@ -839,7 +861,7 @@ export function FishingDynamicIsland({
           {isExpanded && (
             <div
               className={clsx(
-                'border-t px-3.5 pt-2 pb-3 space-y-2',
+                'fishing-detail border-t px-3.5 pt-2 pb-3 space-y-2',
                 isLight ? 'border-slate-900/10' : 'border-white/10',
               )}
             >
