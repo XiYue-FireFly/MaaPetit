@@ -415,16 +415,11 @@ it('uses the Bazaar task default and rejects invalid progress intervals', () => 
   }
 });
 
-it('renders Bot query and remote start/stop switches off by default with control gated on queries', () => {
+it.each([true, false])('links to remote access without duplicating Bot switches (desktop=%s)', (desktop) => {
+  settings.desktop = desktop;
   const html = renderToStaticMarkup(createElement(NotificationSection));
-  const queryLabel = i18n.t('notification.botCommands').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const controlLabel = i18n.t('notification.botControl').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const querySwitch = html.match(new RegExp(`<button[^>]*aria-label="${queryLabel}"[^>]*>`))?.[0];
-  const controlSwitch = html.match(new RegExp(`<button[^>]*aria-label="${controlLabel}"[^>]*>`))?.[0];
-  expect(querySwitch).toBeTruthy();
-  expect(querySwitch).toContain('aria-checked="false"');
-  expect(querySwitch).not.toContain('disabled=""');
-  expect(controlSwitch).toBeTruthy();
-  expect(controlSwitch).toContain('aria-checked="false"');
-  expect(controlSwitch).toContain('disabled=""');
+  expect(html).not.toContain(`aria-label="${i18n.t('notification.botCommands')}"`);
+  expect(html).not.toContain(`aria-label="${i18n.t('notification.botControl')}"`);
+  expect(html).toContain(i18n.t('notification.botRemoteRedirectAction'));
+  settings.desktop = true;
 });
