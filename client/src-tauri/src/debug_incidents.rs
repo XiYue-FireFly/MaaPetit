@@ -21,7 +21,7 @@ static DIR: OnceLock<PathBuf> = OnceLock::new();
 static TX: OnceLock<SyncSender<Batch>> = OnceLock::new();
 static FAILED: AtomicBool = AtomicBool::new(false);
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -248,7 +248,7 @@ fn timestamp(name: &str) -> Option<u64> {
     parts.next().is_none().then_some(at)
 }
 
-fn inventory(dir: &Path, at: u64, clean: bool) -> io::Result<Vec<(u64, String)>> {
+pub(crate) fn inventory(dir: &Path, at: u64, clean: bool) -> io::Result<Vec<(u64, String)>> {
     let mut list = Vec::new();
     if !dir.exists() {
         return Ok(list);
@@ -272,6 +272,10 @@ fn inventory(dir: &Path, at: u64, clean: bool) -> io::Result<Vec<(u64, String)>>
     }
     list.sort_unstable_by(|a, b| b.cmp(a));
     Ok(list)
+}
+
+pub(crate) fn directory() -> Option<&'static Path> {
+    DIR.get().map(PathBuf::as_path)
 }
 
 pub(super) fn start(dir: PathBuf) {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEventHandler, type RefObject } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Activity, ClipboardCopy, Search, Trash2, ChevronDown, ChevronUp, Lock, Unlock } from 'lucide-react';
+import { Download, Activity, ClipboardCopy, Search, Trash2, ChevronDown, ChevronUp, Lock, Unlock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { DebugMenu } from './DebugMenu';
 import { debugModes, isDebugMode, type DebugMode } from '@/types/config';
@@ -69,6 +69,8 @@ export function DebugIsland(p: Props) {
   const [selected, select] = useState<number>();
   const [dot, setDot] = useState(p.mode === 'hover');
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState('');
   const [copied, copy] = useState('');
   const [limit, setLimit] = useState(p.maxLines);
   const lastActivity = useRef(Date.now());
@@ -313,12 +315,25 @@ export function DebugIsland(p: Props) {
         {tab===2 && (earlier ? <EventDetail title={names.title(earlier)} event={earlier} zh={zh} tr={tr} comparison/> :
           <article className="di-empty">{tr('缓存内没有同实例、同节点的成功记录','No matching success in history')}</article>)}
       </div>}
+      {exportMessage && <div role="status" className="di-export" onClick={() => setExportMessage('')}>{exportMessage}</div>}
       <div className="di-line di-foot">
         <span className="di-grow di-clip" title={tr('实时缓存 · 最多 2048 条或 2 MiB，超限替换旧事件','Live buffer · 2048 events or 2 MiB')}>
           {filtered.length} / {data.length} {tr('条','events')}　{tr('缓存','Buffer')} {footprint}
           <meter min={0} max={1} value={used}/>
           {missing > 0 && <span className="warn"> {tr('缺口','Gaps')} {missing}</span>}
         </span>
+        <button disabled={exporting || !filtered.length} title={t('debug.exportSelection')}
+          onClick={async () => {
+            setExporting(true);
+            setExportMessage('');
+            try {
+              const path = await invoke<string>('export_debug_island', {selection: filtered, missing: archive ? 0 : missing});
+              setExportMessage(t('debug.logsExported') + ' · ' + path.split(/[\\/]/).pop());
+            } catch (error) {
+              const reason = String(error);
+              setExportMessage(t('debug.exportLogsFailed') + ' · ' + (reason === 'NO_ISLAND_EVENTS' ? t('debug.emptyIsland') : reason));
+            } finally { setExporting(false); }
+          }}><Download size={13}/>{exporting ? '…' : t('debug.exportSelection')}</button>
         <button onClick={async()=>{try{await navigator.clipboard.writeText(safeReport(filtered,missing));copy(tr('已复制','Copied'));}catch{copy(tr('复制失败','Copy failed'));}setTimeout(()=>copy(''),1800);}}><ClipboardCopy size={13}/>{copied||tr('复制脱敏 JSON','Copy safe JSON')}</button>
         <button onClick={()=>{if (!archive) {setEvents([]);setMissing(0);}resume();setInstance('');}}><Trash2 size={13}/>{archive ? tr('关闭回放','Close replay') : tr('清屏','Clear')}</button>
       </div>

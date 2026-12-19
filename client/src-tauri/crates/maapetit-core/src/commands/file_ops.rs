@@ -1028,6 +1028,54 @@ fn is_maafw_log_path(path: &Path) -> bool {
             .is_some_and(|name| name.to_ascii_lowercase().starts_with("maafw"))
 }
 
+/// Manual, separate export. Never stage raw events in the ordinary log directory.
+pub fn export_island_report(events: &[u8], manifest: &str) -> Result<String, String> {
+    let root = get_app_data_dir()?.join(DEBUG_EXPORTS_DIR);
+    write_island_report(&root, events, manifest)
+}
+
+fn write_island_report(root: &Path, events: &[u8], manifest: &str) -> Result<String, String> {
+    if events.is_empty() {
+        return Err("NO_ISLAND_EVENTS".into());
+    }
+    if events.len() > 22_000_000 || manifest.len() > MANIFEST_RESERVE_BYTES as usize {
+        return Err("Island report exceeds export budget".into());
+    }
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let mut attempt = 0u32;
+    let (dir, path, file) = loop {
+        let suffix = if attempt == 0 { String::new() } else { format!("-{attempt}") };
+        let name = format!("MaaPetit-island-logs-{stamp}{suffix}");
+        let dir = root.join(&name);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(format!("{name}.zip"));
+        match std::fs::File::create_new(&path) {
+            Ok(file) => break (dir, path, file),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempt < 100 => {
+                attempt += 1;
+                let _ = std::fs::remove_dir(&dir);
+            }
+            Err(e) => {
+                let _ = std::fs::remove_dir(&dir);
+                return Err(e.to_string());
+            }
+        }
+    };
+    let result = (|| {
+        let mut zip = BudgetedZip::new(BufWriter::new(file));
+        zip.zip.start_file("events.jsonl", zip.options).map_err(|e| e.to_string())?;
+        zip.zip.write_all(events).map_err(|e| e.to_string())?;
+        zip.finish(manifest)
+    })();
+    if let Err(err) = result {
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&dir);
+        return Err(err);
+    }
+    prune_old_exports(root, &dir);
+    Ok(path.to_string_lossy().into_owned())
+}
+
 fn export_logs_blocking(
     project_name: Option<String>,
     project_version: Option<String>,
@@ -1515,6 +1563,25 @@ mod install_integrity_tests {
     use super::check_install_integrity;
     use std::fs;
     use std::path::PathBuf;
+
+    #[test]
+    fn island_zip_contains_only_report_and_manifest() {
+        use std::io::Read;
+        let root = make_temp_dir("debug-island");
+        assert_eq!(super::write_island_report(&root, &[], "").unwrap_err(), "NO_ISLAND_EVENTS");
+        let path = super::write_island_report(&root, b"{}\n", "events=1").unwrap();
+        {
+            let mut zip = zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
+            assert_eq!(zip.len(), 2);
+            let mut text = String::new();
+            zip.by_name("events.jsonl").unwrap().read_to_string(&mut text).unwrap();
+            assert_eq!(text, "{}\n");
+            text.clear();
+            zip.by_name("export-manifest.txt").unwrap().read_to_string(&mut text).unwrap();
+            assert_eq!(text, "events=1");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
     fn make_temp_dir(label: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(

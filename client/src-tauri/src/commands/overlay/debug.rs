@@ -21,7 +21,8 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWi
 
 use super::{
     apply_physical_size_if_needed, build_layout_event, build_size_result, compute_anchor_position,
-    compute_custom_drag_offset, default_anti_capture, log_geometry_debug, resolve_anchor_rect, sanitize_scale,
+    compute_custom_drag_offset, default_anti_capture, log_geometry_debug, resolve_anchor_rect, resolve_desktop_overlay_anchor,
+    rects_overlap, sanitize_scale, work_area_for_point, OverlayAnchor,
     win32_overlay, window_origin_px, HitArea, Measurement, OverlayGeometryState, OverlaySizeLimits,
     OverlaySizeResult, ScreenRect,
 };
@@ -69,6 +70,8 @@ pub struct DebugOverlayOptions {
     pub show_detail_logs: bool,
     #[serde(default)]
     pub island: bool,
+    #[serde(default)]
+    pub desktop: bool,
     #[serde(default)]
     pub glass_theme: Option<String>,
     #[serde(default)]
@@ -118,6 +121,7 @@ impl Default for DebugOverlayOptions {
             header_height: default_header_height(),
             show_detail_logs: default_show_detail_logs(),
             island: false,
+            desktop: false,
             glass_theme: None,
             island_mode: None,
             debug_labels: Default::default(),
@@ -131,6 +135,7 @@ impl Default for DebugOverlayOptions {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DebugOverlayDragResult {
+    pub desktop: bool,
     pub position: String,
     pub custom_x: f64,
     pub custom_y: f64,
@@ -262,6 +267,10 @@ fn apply_synced_options(st: &mut OverlayState, mut options: DebugOverlayOptions)
     // 保留前端实测抬头高度，避免 sync_debug_overlay 每次以默认 36px 覆写实测热区。
     if st.geometry.has_measured_size {
         options.header_height = st.geometry.last_request.header_css_height;
+    }
+    if st.options.desktop != options.desktop {
+        st.dragging = false;
+        st.last_placed = None;
     }
     st.options = options;
 }
@@ -521,6 +530,16 @@ fn compute_debug_anchor_position(
     scale: f64,
     options: &DebugOverlayOptions,
 ) -> (i32, i32) {
+    // Desktop coordinates are the physical top centre, stable across orb/card sizes.
+    if options.desktop && options.position == "custom" {
+        if let Some((x, y)) = options.custom_x.zip(options.custom_y) {
+            return (
+                (x.round() as i32).saturating_sub(width_px / 2)
+                    .clamp(anchor.left, (anchor.right - width_px).max(anchor.left)),
+                (y.round() as i32).clamp(anchor.top, (anchor.bottom - height_px).max(anchor.top)),
+            );
+        }
+    }
     compute_anchor_position(
         anchor,
         width_px,
@@ -533,16 +552,35 @@ fn compute_debug_anchor_position(
     )
 }
 
+fn obscures_game(game: Option<ScreenRect>, (left, top): (i32, i32), width: i32, height: i32) -> bool {
+    game.is_some_and(|rect| rects_overlap(rect, ScreenRect {
+        left, top, right: left + width, bottom: top + height,
+    }))
+}
+
 fn reposition_overlay_window(window: &WebviewWindow, force: bool) {
     let scale = sanitize_scale(window.scale_factor().unwrap_or(1.0));
-    let (anchor, minimized) = resolve_anchor_rect(Some(window));
+    let (desktop, point) = {
+        let st = state_lock().lock().unwrap();
+        let o = &st.options;
+        (o.desktop, o.custom_x.zip(o.custom_y).filter(|_| o.position == "custom")
+            .map(|(x,y)| (x.round() as i32, y.round() as i32)))
+    };
+    let (anchor, minimized, game) = if desktop {
+        let OverlayAnchor::DesktopFree { work_area, game_foreground_rect } =
+            resolve_desktop_overlay_anchor(Some(window), point) else { return };
+        (work_area, false, game_foreground_rect)
+    } else {
+        let (rect, minimized) = resolve_anchor_rect(Some(window));
+        (rect, minimized, None)
+    };
 
     let (should_hide, resize_target, target_pos, layout_event) = {
         let mut st = state_lock().lock().unwrap();
         if !st.options.enabled || !st.options.visible {
             return;
         }
-        if st.dragging {
+        if st.dragging || st.options.desktop != desktop {
             return;
         }
         if minimized {
@@ -586,7 +624,10 @@ fn reposition_overlay_window(window: &WebviewWindow, force: bool) {
             } else {
                 None
             };
-            if moved {
+            if obscures_game(game, pos, width_px, height_px) {
+                st.hidden_by_minimize = true;
+                (!was_hidden || force, None, None, layout)
+            } else if moved {
                 st.last_placed = Some(pos);
                 (false, resize, Some((pos, was_hidden)), layout)
             } else {
@@ -597,7 +638,6 @@ fn reposition_overlay_window(window: &WebviewWindow, force: bool) {
 
     if should_hide {
         win32_overlay::hide_window(window);
-        return;
     }
 
     if let Some((w_px, h_px)) = resize_target {
@@ -606,7 +646,7 @@ fn reposition_overlay_window(window: &WebviewWindow, force: bool) {
 
     if let Some(((x, y), was_hidden)) = target_pos {
         let _ = window.set_position(PhysicalPosition::new(x, y));
-        if was_hidden {
+        if was_hidden || force {
             win32_overlay::show_no_activate(window);
         }
     }
@@ -730,28 +770,8 @@ fn create_overlay_window(
     win32_overlay::configure_overlay_window(&window, "debug_overlay", options.anti_capture);
     let _ = window.set_ignore_cursor_events(true);
 
-    let scale = sanitize_scale(window.scale_factor().unwrap_or(1.0));
-    let (anchor, minimized) = resolve_anchor_rect(Some(&window));
-    let (pos, init_w_px, init_h_px) = {
-        let mut st = state_lock().lock().unwrap();
-        let outcome = st
-            .geometry
-            .recompute_for_anchor(DEBUG_SIZE_LIMITS, anchor, scale);
-        let width_px = outcome.resolved.width_px as i32;
-        let height_px = outcome.resolved.height_px as i32;
-        let pos = compute_debug_anchor_position(anchor, width_px, height_px, scale, options);
-        st.last_anchor = Some(anchor);
-        st.last_placed = Some(pos);
-        st.applied_anti_capture = Some(options.anti_capture);
-        (pos, outcome.resolved.width_px, outcome.resolved.height_px)
-    };
-    apply_physical_size_if_needed(&window, init_w_px, init_h_px, false);
-    let _ = window.set_position(PhysicalPosition::new(pos.0, pos.1));
-
-    if !minimized {
-        win32_overlay::show_no_activate(&window);
-    }
-
+    // Initial display goes through the same overlap check as subsequent moves.
+    state_lock().lock().unwrap().applied_anti_capture = Some(options.anti_capture);
     Ok(window)
 }
 
@@ -835,16 +855,7 @@ pub async fn sync_debug_overlay(
     let _ = window.set_focusable(false);
     let _ = window.emit("debug-overlay-options", &effective_options);
 
-    let (_, minimized) = resolve_anchor_rect(Some(&window));
-    if minimized {
-        win32_overlay::hide_window(&window);
-        let mut st = state_lock().lock().unwrap();
-        st.hidden_by_minimize = true;
-    } else {
-        reposition_overlay_window(&window, true);
-        win32_overlay::show_no_activate(&window);
-    }
-
+    reposition_overlay_window(&window, true);
     ensure_tracker_running(&app);
     Ok(())
 }
@@ -907,19 +918,36 @@ pub async fn debug_overlay_drag_end(
     };
 
     let scale = sanitize_scale(window.scale_factor().unwrap_or(1.0));
-    let (anchor, _) = resolve_anchor_rect(Some(&window));
-    let (origin_x, origin_y) = window_origin_px(&window)?;
+    let (origin_x, origin_y) = window_origin_px(&window).inspect_err(|_| {
+        state_lock().lock().unwrap().dragging = false;
+    })?;
+    let (desktop, half_width) = {
+        let st = state_lock().lock().unwrap();
+        if !st.dragging { return Ok(None); }
+        (st.options.desktop, st.geometry.width_px() / 2)
+    };
+    let anchor = if desktop {
+        work_area_for_point(origin_x + half_width, origin_y)
+    } else {
+        resolve_anchor_rect(Some(&window)).0
+    };
 
     let (rel_x, rel_y, resize_target, layout_event) = {
         let mut st = state_lock().lock().unwrap();
+        if !st.dragging || st.options.desktop != desktop { return Ok(None); }
         st.dragging = false;
         let outcome = st
             .geometry
             .recompute_for_anchor(DEBUG_SIZE_LIMITS, anchor, scale);
         let width_px = st.geometry.width_px();
         let height_px = st.geometry.height_px();
-        let (rx, ry) =
-            compute_custom_drag_offset(anchor, origin_x, origin_y, width_px, height_px, scale);
+        let (rx, ry) = if desktop {
+            let left = origin_x.clamp(anchor.left, (anchor.right - width_px).max(anchor.left));
+            let top = origin_y.clamp(anchor.top, (anchor.bottom - height_px).max(anchor.top));
+            (f64::from(left + width_px / 2), f64::from(top))
+        } else {
+            compute_custom_drag_offset(anchor, origin_x, origin_y, width_px, height_px, scale)
+        };
         st.options.position = "custom".to_string();
         st.options.custom_x = Some(rx);
         st.options.custom_y = Some(ry);
@@ -952,6 +980,7 @@ pub async fn debug_overlay_drag_end(
     }
 
     let result = DebugOverlayDragResult {
+        desktop,
         position: "custom".to_string(),
         custom_x: rel_x,
         custom_y: rel_y,
@@ -1025,6 +1054,23 @@ mod tests {
         payload["antiCapture"] = false.into();
         let updated: DebugOverlayOptions = serde_json::from_value(payload).unwrap();
         assert!(!updated.anti_capture);
+    }
+
+    #[test]
+    fn desktop_preserves_centre_and_avoids_foreground_game() {
+        let work = ScreenRect { left: -1920, top: -200, right: 0, bottom: 850 };
+        let opts = DebugOverlayOptions {
+            desktop: true, position: "custom".into(), custom_x: Some(-700.0), custom_y: Some(-80.0),
+            ..Default::default()
+        };
+        let card = compute_debug_anchor_position(work, 590, 420, 1.5, &opts);
+        assert_eq!(card, (-995, -80));
+        assert_eq!(compute_debug_anchor_position(work, 38, 38, 1.0, &opts), (-719, -80));
+        assert!(obscures_game(Some(work), card, 590, 420));
+        assert!(!obscures_game(None, card, 590, 420));
+        assert!(!obscures_game(Some(work), (0, 0), 590, 420));
+        let primary = ScreenRect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        assert_eq!(compute_debug_anchor_position(primary, 590, 420, 1.0, &opts), (0, 0));
     }
 
     #[test]
