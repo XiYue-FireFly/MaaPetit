@@ -134,6 +134,7 @@ export function DateTimePicker({ value, onChange, label, reminder = false, disab
     dismiss();
     onChange(draft);
   };
+  useEffect(() => () => closing.current?.cancel(), []);
   useEffect(() => {
     if (disabled) close();
     if (!open || !reminder) return;
@@ -150,6 +151,7 @@ export function DateTimePicker({ value, onChange, label, reminder = false, disab
 
   const handleKeys = (e: KeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();
+    e.nativeEvent.stopPropagation();
     if (e.nativeEvent.isComposing) return;
     const target = e.target as HTMLElement;
     if (e.key === 'Tab') {
@@ -195,7 +197,7 @@ export function DateTimePicker({ value, onChange, label, reminder = false, disab
     </button>
     {visible && createPortal(
       <div className={hasWallpaper ? 'has-background-image' : undefined}>
-        <div id={id} ref={menuRef} role="dialog" aria-label={caption} data-mp-select-menu="true"
+        <div id={id} ref={menuRef} role="dialog" aria-label={caption}
           className={'mp-date-popup mxu-overlay-surface ' + portalZClass} onKeyDown={handleKeys}
           style={{ top: tight ? '50%' : position.top, bottom: tight ? undefined : position.bottom,
             translate: tight ? '0 -50%' : undefined, left: position.left, width: position.width,

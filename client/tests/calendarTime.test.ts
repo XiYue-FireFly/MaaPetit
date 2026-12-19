@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { monthGrid, nextMinute, shiftDay, shiftMonth, validReminder } from '@/utils/calendarTime';
 
 describe('local reminder calendar', () => {
@@ -24,5 +24,59 @@ describe('local reminder calendar', () => {
     expect(validReminder('2027-01-01T00:00', now)).toBe(true);
     expect(validReminder('2027-02-29T10:00', now)).toBe(false);
     expect(validReminder('', now)).toBe(false);
+  });
+
+  it('ignores defaultPrevented Tab events in useModalFocusTrap so portal pickers keep focus', async () => {
+    const listeners: Record<string, ((event: unknown) => void)[]> = {};
+    const focusBtn = vi.fn();
+    const firstBtn = {
+      focus: focusBtn,
+      hasAttribute: () => false,
+      getAttribute: () => null,
+      offsetParent: {},
+      getClientRects: () => [{}],
+    } as unknown as HTMLElement;
+    const container = {
+      contains: () => false,
+      querySelectorAll: () => [firstBtn],
+    } as unknown as HTMLElement;
+    const prevDoc = globalThis.document;
+    vi.stubGlobal('document', {
+      activeElement: null,
+      addEventListener: (type: string, fn: (e: unknown) => void) => {
+        (listeners[type] ??= []).push(fn);
+      },
+      removeEventListener: vi.fn(),
+    });
+    vi.resetModules();
+    vi.doMock('react', async (orig) => {
+      const actual = await orig<typeof import('react')>();
+      return {
+        ...actual,
+        useEffect: (fn: () => void) => { fn(); },
+        useRef: (v: unknown) => ({ current: v }),
+        useCallback: <T>(fn: T) => fn,
+      };
+    });
+    try {
+      const { useModalFocusTrap } = await import('@/components/ui/Modal');
+      useModalFocusTrap({ active: true, containerRef: { current: container }, onEscape: vi.fn() });
+      const handler = listeners.keydown?.[0];
+      expect(handler).toBeTypeOf('function');
+      focusBtn.mockClear();
+
+      const preventedTab = { key: 'Tab', defaultPrevented: true, shiftKey: false, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      handler(preventedTab);
+      expect(preventedTab.preventDefault).not.toHaveBeenCalled();
+      expect(focusBtn).not.toHaveBeenCalled();
+
+      const normalTab = { key: 'Tab', defaultPrevented: false, shiftKey: false, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      handler(normalTab);
+      expect(normalTab.preventDefault).toHaveBeenCalledTimes(1);
+      expect(focusBtn).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock('react');
+      vi.stubGlobal('document', prevDoc);
+    }
   });
 });

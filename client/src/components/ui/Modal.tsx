@@ -68,7 +68,7 @@ export function useModalFocusTrap({
         return;
       }
 
-      if (event.key !== 'Tab') return;
+      if (event.key !== 'Tab' || event.defaultPrevented) return;
 
       const currentContainer = containerRef.current;
       if (!currentContainer) return;
