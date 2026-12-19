@@ -215,8 +215,10 @@ impl Report {
 // Built in the desktop host only. The webview cannot supply archive contents.
 pub(crate) fn diagnostics() -> (Vec<u8>, String) {
     let (events, gaps) = debug_trace::snapshot();
-    let mut report = Report::default();
-    report.incomplete = !debug_incidents::flush();
+    let mut report = Report {
+        incomplete: !debug_incidents::flush(),
+        ..Report::default()
+    };
     for event in &events {
         if !report.push(event, 0) {
             break;
