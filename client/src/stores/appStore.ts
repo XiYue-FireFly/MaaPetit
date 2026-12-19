@@ -2955,7 +2955,7 @@ export const useAppStore = create<AppState>()(
           type: newLog.type,
           message: newLog.message,
           html: newLog.html,
-        });
+        }, newLog.taskEvent?.taskId ?? newLog.feedbackOrigin?.taskId);
 
         const rawLimit = Number.isFinite(state.maxLogsPerInstance)
           ? state.maxLogsPerInstance

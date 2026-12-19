@@ -1622,7 +1622,7 @@ export default {
     openLogDir: '로그 폴더 열기',
     exportLogs: '로그 내보내기',
     exportLogsHint:
-      '로그 ZIP(최대 24.5 MB)에는 스크린샷, 계정 기록, 크래시 덤프가 포함되지 않습니다. 공유 전 개인 정보를 확인하세요.',
+      '데스크톱에서는 최근 아일랜드 이벤트와 지난 24시간 동안 오류 전후의 작업도 포함됩니다. 로그 ZIP(최대 24.5 MB)에는 스크린샷, 계정 기록, 크래시 덤프가 포함되지 않습니다. 공유 전 개인 정보를 확인하세요.',
     exportingLogs: '로그 내보내는 중...',
     logsExported: '로그를 내보냈습니다',
     exportLogsFailed: '로그 내보내기 실패',
@@ -1652,11 +1652,7 @@ export default {
     hover: '호버로 확장',
     summary: '요약 고정',
     full: '전체 고정',
-    islandReport: '디버그 아일랜드',
-    exportIsland: '로그 내보내기',
     exportSelection: '필터 결과 내보내기',
-    islandReportHint: '실시간 이벤트 및 최근 24시간 오류를 익명화한 ZIP입니다. 원문과 이미지는 제외합니다.',
-    emptyIsland: '내보낼 이벤트가 없습니다',
     islandHint: '일반 기록은 순환하며 오류 기록은 24시간 동안만 보관합니다.',
     debugOverlayTitle: '디버그 정보 오버레이',
     debugOverlayHint:

@@ -160,6 +160,7 @@ struct TelemetryBuffer {
     udp_stop: Option<Arc<AtomicBool>>,
     udp_generation: u64,
     active_generation: Option<u64>,
+    diagnostics_consumer: bool,
     debug_consumer: bool,
     island_consumer: bool,
     latest_state: Option<serde_json::Value>,
@@ -173,6 +174,7 @@ impl Default for TelemetryBuffer {
             udp_stop: None,
             udp_generation: 0,
             active_generation: None,
+            diagnostics_consumer: false,
             debug_consumer: false,
             island_consumer: false,
             latest_state: None,
@@ -183,7 +185,7 @@ impl Default for TelemetryBuffer {
 
 impl TelemetryBuffer {
     fn any_consumer_active(&self) -> bool {
-        self.debug_consumer || self.island_consumer
+        self.diagnostics_consumer || self.debug_consumer || self.island_consumer
     }
 }
 
@@ -222,6 +224,7 @@ static TELEMETRY_STATE: OnceLock<Mutex<TelemetryBuffer>> = OnceLock::new();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TelemetryConsumer {
+    Diagnostics,
     DebugOverlay,
     FishingIsland,
 }
@@ -233,6 +236,7 @@ fn update_telemetry_consumer_locked(
     endpoint_path: Option<&Path>,
 ) -> bool {
     match consumer {
+        TelemetryConsumer::Diagnostics => buf.diagnostics_consumer = active,
         TelemetryConsumer::DebugOverlay => buf.debug_consumer = active,
         TelemetryConsumer::FishingIsland => buf.island_consumer = active,
     }
@@ -242,6 +246,10 @@ fn update_telemetry_consumer_locked(
         deactivate_udp_session(buf, endpoint_path);
         false
     }
+}
+
+pub(crate) fn diagnostics(app: &AppHandle, active: bool) {
+    set_telemetry_consumer(app, TelemetryConsumer::Diagnostics, active);
 }
 
 fn set_telemetry_consumer(app: &AppHandle, consumer: TelemetryConsumer, active: bool) {
@@ -458,10 +466,9 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
                         let (kind, parsed, send_debug, send_island) = {
                             let mut tb = telemetry_lock().lock().unwrap();
                             let (kind, parsed) = ingest_udp_packet(&mut tb, &recv_buf[..n]);
-                            (kind, parsed, tb.debug_consumer && !crate::debug_trace::active(), tb.island_consumer)
+                            (kind, parsed, tb.debug_consumer && !crate::debug_trace::island_visible(), tb.island_consumer)
                         };
                         if let Some(payload) = parsed {
-                            crate::debug_trace::push(&payload);
                             // Tauri v2 中 `WebviewWindow::emit` 默认广播给所有 WebView；
                             // 这里使用 `emit_to` 按窗口标签定向投递，避免双窗同开时重复触发双倍渲染。
                             match kind {
@@ -506,6 +513,7 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
                                 }
                                 PacketKind::Ignored => {}
                             }
+                            crate::debug_trace::push(payload);
                         }
                     }
                     Ok(_) => {}
@@ -828,7 +836,7 @@ pub async fn sync_debug_overlay(
         (st.options.clone(), need_affinity_update)
     };
 
-    crate::debug_trace::enable(should_exist && effective_options.island);
+    crate::debug_trace::set_island(should_exist && effective_options.island);
     if !should_exist {
         destroy_overlay(&app);
         return Ok(());
@@ -1022,8 +1030,7 @@ pub fn push_debug_overlay_ui_log(app: AppHandle, entry: serde_json::Value) {
     if !enabled {
         return;
     }
-    if crate::debug_trace::active() {
-        crate::debug_trace::push(&entry);
+    if crate::debug_trace::island_visible() {
         return;
     }
     {
@@ -1253,6 +1260,17 @@ mod tests {
         assert_eq!(buf.active_generation, None);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn diagnostics_survive_both_overlay_windows_closing() {
+        let mut buf = TelemetryBuffer::default();
+        assert!(update_telemetry_consumer_locked(&mut buf, TelemetryConsumer::Diagnostics, true, None));
+        for consumer in [TelemetryConsumer::DebugOverlay, TelemetryConsumer::FishingIsland] {
+            assert!(update_telemetry_consumer_locked(&mut buf, consumer, true, None));
+            assert!(update_telemetry_consumer_locked(&mut buf, consumer, false, None));
+        }
+        assert!(!update_telemetry_consumer_locked(&mut buf, TelemetryConsumer::Diagnostics, false, None));
     }
 
     #[test]

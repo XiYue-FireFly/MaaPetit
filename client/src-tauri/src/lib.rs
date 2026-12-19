@@ -33,22 +33,20 @@ impl maapetit_maa::EventSink for TauriEventSink {
                 video.sync_dev_mode(config.snapshot().value["settings"]["devMode"] == true);
             }
         }
-        if debug_trace::active() {
-            match event {
-                maapetit_maa::CoreEvent::AgentOutput { instance_id, stream, line } => {
-                    debug_trace::push(&serde_json::json!({
-                        "instance": instance_id, "source": "Agent", "stream": stream,
-                        "message": line.chars().take(1600).collect::<String>(),
-                        "truncated": line.chars().nth(1600).is_some()
-                    }));
-                }
-                maapetit_maa::CoreEvent::StateChanged { instance_id, kind } => {
-                    debug_trace::push(&serde_json::json!({
-                        "instance": instance_id, "source": "Core", "message": kind
-                    }));
-                }
-                _ => {}
+        match event {
+            maapetit_maa::CoreEvent::AgentOutput { instance_id, stream, line } => {
+                debug_trace::push(serde_json::json!({
+                    "instance": instance_id, "source": "Agent", "stream": stream,
+                    "message": line.chars().take(1600).collect::<String>(),
+                    "truncated": line.chars().nth(1600).is_some()
+                }));
             }
+            maapetit_maa::CoreEvent::StateChanged { instance_id, kind } => {
+                debug_trace::push(serde_json::json!({
+                    "instance": instance_id, "source": "Core", "message": kind
+                }));
+            }
+            _ => {}
         }
         let (event_name, result) = match event {
             maapetit_maa::CoreEvent::MaaCallback(event) => {
@@ -239,7 +237,6 @@ pub fn run() {
             // 创建 AppConfigState：加载 interface.json 和配置文件
             let base = maapetit_storage::get_exe_directory()?;
             let data_dir = maapetit_storage::get_app_data_dir()?;
-            debug_incidents::start(data_dir.join("debug-island-errors"));
             // Elevation launches before shutdown (UAC can fail). Tauri relaunches
             // after draining services, just before the old process exits.
             let timeout = if init_cli().wait_for_host {
@@ -265,6 +262,10 @@ pub fn run() {
                 }
                 Err(err) => return Err(err.into()),
             };
+
+            debug_incidents::start(data_dir.join("debug-island-errors"));
+            maapetit_maa::set_agent_output_memory_only(true);
+            commands::overlay::diagnostics(app.handle(), true);
 
             // 创建统一领域事件总线（容量 256，同时桥接 Tauri WebView 与 WebSocket 客户端）
             let events = Arc::new(maapetit_maa::EventBus::with_sink(
@@ -561,6 +562,8 @@ pub fn run() {
             // 退出前统一清理 Agent 子进程、释放 Web 监听端口并收尾遥测
             if matches!(event, tauri::RunEvent::Exit) {
                 commands::system::cleanup_before_exit(app_handle);
+                commands::overlay::diagnostics(app_handle, false);
+                let _ = debug_incidents::flush();
             }
         });
 }

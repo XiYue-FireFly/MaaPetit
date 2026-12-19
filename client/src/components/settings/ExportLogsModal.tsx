@@ -11,7 +11,6 @@ interface ExportLogsModalProps {
   status: ExportStatus;
   zipPath?: string;
   error?: string;
-  hint?: string;
   onClose: () => void;
   onOpen?: () => void;
 }
@@ -21,7 +20,6 @@ export function ExportLogsModal({
   status,
   zipPath,
   error,
-  hint,
   onClose,
   onOpen,
 }: ExportLogsModalProps) {
@@ -82,7 +80,7 @@ export function ExportLogsModal({
       {status === 'success' && (
         <div className="space-y-3">
           <IntegritySupportNotice />
-          <p className="text-xs leading-5 text-text-secondary">{hint ?? t('debug.exportLogsHint')}</p>
+          <p className="text-xs leading-5 text-text-secondary">{t('debug.exportLogsHint')}</p>
           {zipPath && (
             <div className="flex items-center justify-between gap-2 rounded-[8px] border border-border bg-bg-panel px-3 py-2">
               <p className="flex-1 min-w-0 font-mono text-xs text-text-primary break-all">

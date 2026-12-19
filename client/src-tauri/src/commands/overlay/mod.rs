@@ -9,6 +9,7 @@
 //! 4. 封装 Per-Monitor DPI 感知的游戏窗口探测、显示器工作区解析、截图排除与穿透辅助。
 
 pub(super) mod debug;
+pub(crate) use debug::diagnostics;
 pub(super) mod fishing;
 #[cfg(windows)]
 pub(in crate::commands) mod z_order;

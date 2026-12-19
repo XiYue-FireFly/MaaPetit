@@ -193,8 +193,7 @@ export function DebugSection() {
     tauriVersion: string;
   } | null>(null);
 
-  const [islandReport, setIslandReport] = useState(false);
-  const { exportModal, handleExportLogs, handleExportIsland, closeExportModal, openExportedFile } = useExportLogs();
+  const { exportModal, handleExportLogs, closeExportModal, openExportedFile } = useExportLogs();
   const version = projectInterface?.version || '0.1.0';
 
   useEffect(() => {
@@ -405,7 +404,7 @@ export function DebugSection() {
           <div className="mp-set-row-right">
             <button
               type="button"
-              onClick={() => { setIslandReport(false); void handleExportLogs(); }}
+              onClick={() => { void handleExportLogs(); }}
               disabled={(exportModal.show && exportModal.status === 'exporting')}
               title={t('debug.exportLogs')}
               className="mp-btn mp-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
@@ -424,22 +423,6 @@ export function DebugSection() {
 
           </div>
         </div>
-
-        {tauriRuntime && backendOS === 'windows' && (
-          <div className="mp-set-row">
-            <div className="mp-set-row-left">
-              <div className="mp-set-row-label">{t('debug.islandReport')}</div>
-              <p className="text-xs text-text-secondary">{t('debug.islandReportHint')}</p>
-            </div>
-            <div className="mp-set-row-right">
-              <button type="button" className="mp-btn mp-btn-sm disabled:opacity-45"
-                disabled={exportModal.status === 'exporting'}
-                onClick={() => { setIslandReport(true); void handleExportIsland(); }}>
-                {t('debug.exportIsland')}
-              </button>
-            </div>
-          </div>
-        )}
 
           <>
             <div className="mp-set-row">
@@ -831,8 +814,7 @@ export function DebugSection() {
         show={exportModal.show}
         status={exportModal.status === 'idle' ? 'exporting' : exportModal.status}
         zipPath={exportModal.zipPath}
-        hint={islandReport ? t('debug.islandReportHint') : undefined}
-        error={exportModal.error === 'NO_ISLAND_EVENTS' ? t('debug.emptyIsland') : exportModal.error}
+        error={exportModal.error}
         onClose={closeExportModal}
         onOpen={openExportedFile}
       />

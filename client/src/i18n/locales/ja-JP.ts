@@ -1628,7 +1628,7 @@ export default {
     openLogDir: 'ログフォルダを開く',
     exportLogs: 'ログをエクスポート',
     exportLogsHint:
-      'ログ ZIP（最大 24.5 MB）にはスクリーンショット、アカウント台帳、クラッシュダンプは含まれません。共有前に個人情報がないか確認してください。',
+      'デスクトップ版では直近のアイランドイベントと過去24時間のエラー前後の操作も含まれます。ログ ZIP（最大 24.5 MB）にはスクリーンショット、アカウント台帳、クラッシュダンプは含まれません。共有前に個人情報がないか確認してください。',
     exportingLogs: 'ログをエクスポート中...',
     logsExported: 'ログをエクスポートしました',
     exportLogsFailed: 'ログのエクスポートに失敗しました',
@@ -1658,11 +1658,7 @@ export default {
     hover: 'ホバーで展開',
     summary: '上段を固定',
     full: '全体を固定',
-    islandReport: 'デバッグアイランド',
-    exportIsland: 'ログを出力',
     exportSelection: '絞り込みを出力',
-    islandReportHint: '現在のイベントと過去24時間のエラーを匿名化したZIP。原文と画像は含みません。',
-    emptyIsland: '出力するイベントがありません',
     islandHint: '通常の記録は上書きし、エラーの記録は24時間だけ保存します。',
     debugOverlayTitle: 'デバッグ情報オーバーレイ',
     debugOverlayHint:

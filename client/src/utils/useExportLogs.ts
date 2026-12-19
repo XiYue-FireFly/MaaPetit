@@ -40,7 +40,7 @@ export function useExportLogs() {
     status: 'idle',
   });
 
-  const runExport = useCallback(async (island: boolean) => {
+  const handleExportLogs = useCallback(async () => {
     if (!isTauri()) {
       const { instanceLogs } = useAppStore.getState();
       const link = document.createElement('a');
@@ -54,9 +54,7 @@ export function useExportLogs() {
 
     setExportModal({ show: true, status: 'exporting' });
     try {
-      const zipPath = island
-        ? await (await import('@tauri-apps/api/core')).invoke<string>('export_debug_island', { selection: null, missing: null })
-        : await exportDiagnosticLogs();
+      const zipPath = await exportDiagnosticLogs();
       loggers.ui.info('日志已导出');
 
       setExportModal({ show: true, status: 'success', zipPath });
@@ -73,9 +71,6 @@ export function useExportLogs() {
       });
     }
   }, []);
-
-  const handleExportLogs = useCallback(() => runExport(false), [runExport]);
-  const handleExportIsland = useCallback(() => runExport(true), [runExport]);
 
   const closeExportModal = useCallback(() => {
     setExportModal({ show: false, status: 'idle' });
@@ -94,7 +89,6 @@ export function useExportLogs() {
   return {
     exportModal,
     handleExportLogs,
-    handleExportIsland,
     closeExportModal,
     openExportedFile,
   };

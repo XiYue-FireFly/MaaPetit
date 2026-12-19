@@ -715,7 +715,9 @@ pub fn clear_log_files(
     exclude_file_name: Option<String>,
     confirmed: bool,
 ) -> Result<u64, String> {
-    runtime::clear_log_files(&state, exclude_file_name, confirmed)
+    let deleted = runtime::clear_log_files(&state, exclude_file_name, confirmed)?;
+    crate::debug_trace::clear();
+    Ok(deleted + crate::debug_incidents::clear()?)
 }
 
 #[tauri::command]
@@ -749,7 +751,9 @@ pub async fn export_logs(
     project_version: Option<String>,
     client_context: Option<ExportClientContext>,
 ) -> Result<String, String> {
-    runtime::export_logs(project_name, project_version, client_context).await
+    let diagnostics = tauri::async_runtime::spawn_blocking(crate::debug_export::diagnostics)
+        .await.map_err(|_| "无法收集调试事件".to_owned())?;
+    runtime::export_logs(project_name, project_version, client_context, diagnostics).await
 }
 
 #[tauri::command]
@@ -834,7 +838,17 @@ pub fn push_log(
     state: State<'_, Arc<MaaState>>,
     instance_id: String,
     entry: LogEntryDto,
+    task_id: Option<u64>,
 ) -> Result<(), String> {
+    // Agent output is already captured at the CoreEvent sink.
+    if entry.log_type != "agent" {
+        crate::debug_trace::push(serde_json::json!({
+            "instance": instance_id, "task_id": task_id, "id": entry.id,
+            "ts": entry.timestamp, "source": "ui", "level": entry.log_type,
+            "message": entry.message.chars().take(1600).collect::<String>(),
+            "truncated": entry.message.chars().nth(1600).is_some()
+        }));
+    }
     maapetit_maa::push_log(&state, &instance_id, entry)
 }
 

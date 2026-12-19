@@ -1615,7 +1615,7 @@ export default {
     openLogDir: 'Mở thư mục nhật ký',
     exportLogs: 'Xuất nhật ký',
     exportLogsHint:
-      'ZIP nhật ký (tối đa 24,5 MB) không chứa ảnh chụp, sổ tài khoản hoặc tệp kết xuất sự cố. Kiểm tra thông tin cá nhân trước khi chia sẻ.',
+      'Bản máy tính xuất kèm sự kiện gần đây của đảo và thao tác trước, sau lỗi trong 24 giờ qua. ZIP nhật ký (tối đa 24,5 MB) không chứa ảnh chụp, sổ tài khoản hoặc tệp kết xuất sự cố. Kiểm tra thông tin cá nhân trước khi chia sẻ.',
     exportingLogs: 'Đang xuất nhật ký...',
     logsExported: 'Đã xuất nhật ký',
     exportLogsFailed: 'Xuất nhật ký thất bại',
@@ -1645,11 +1645,7 @@ export default {
     hover: 'Mở khi di chuột',
     summary: 'Ghim tóm tắt',
     full: 'Ghim toàn bộ',
-    islandReport: 'Đảo gỡ lỗi',
-    exportIsland: 'Xuất nhật ký đảo',
     exportSelection: 'Xuất bộ lọc',
-    islandReportHint: 'ZIP ẩn danh gồm sự kiện hiện tại và lỗi trong 24 giờ qua, không có văn bản gốc và ảnh.',
-    emptyIsland: 'Không có sự kiện để xuất',
     islandHint: 'Sự kiện thường ghi đè trong bộ nhớ. Lỗi được lưu trên máy trong 24 giờ.',
     debugOverlayTitle: 'Lớp phủ HUD gỡ lỗi',
     debugOverlayHint:
