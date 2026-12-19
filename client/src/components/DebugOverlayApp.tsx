@@ -38,10 +38,8 @@ import { isTauri } from '@/utils/paths';
 interface DebugOverlayOptionsPayload {
   island?: boolean;
   glassTheme?: string;
-  islandAutoHide?: boolean;
   islandMode?: import('@/types/config').DebugMode;
   debugLabels?: Record<string, string>;
-  islandHover?: boolean;
   enabled: boolean;
   visible: boolean;
   position: string;
@@ -277,7 +275,7 @@ export function DebugOverlayApp() {
   }, []);
 
   const changeMode = useCallback((islandMode: import('@/types/config').DebugMode) => {
-    setOptions(prev => ({ ...prev, islandMode, islandHover: true }));
+    setOptions(prev => ({ ...prev, islandMode }));
     void emit('debug-island-mode', islandMode);
   }, []);
   const toggleLayer = useCallback(() => {
@@ -379,7 +377,7 @@ export function DebugOverlayApp() {
     return <DebugIsland rootRef={rootRef} headerRef={headerRef} style={fitTransformStyle ?? {}} theme={options.glassTheme} opacity={alpha}
       changeMode={changeMode} locked={options.clickThroughLocked}
       mode={options.islandMode ?? 'full'} labels={options.debugLabels ?? {}}
-      hover={options.islandHover !== false}
+      hover
       drag={handleHeaderMouseDown} lock={toggleLock} collapse={toggleLayer}
       detail={options.showDetailLogs} toggleDetail={toggleDetailLogs} maxLines={options.maxLogLines} />;
   }

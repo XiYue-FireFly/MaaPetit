@@ -6,6 +6,7 @@ import { DebugMenu } from './DebugMenu';
 import { debugModes, isDebugMode, type DebugMode } from '@/types/config';
 import { traceNames, baseline, describeEvent, metrics, mergePage, TRACE_CAP, safeReport, sameRun, sequenceLoss, severity, traceLabel, traceNode, type TraceEvent, type TracePage } from '@/utils/debugTrace';
 import { islandGlass } from '@/utils/islandGlass';
+import { makeDebugIslandTr, type DebugIslandTr } from '@/utils/debugIslandText';
 import './DebugIsland.css';
 
 interface Props {
@@ -28,20 +29,20 @@ interface Props {
 }
 
 const time = (at: number) => new Date(at).toTimeString().slice(0,8) + '.' + String(at % 1000).padStart(3,'0');
-function EventDetail({ event, zh, title, comparison = false }: {title: string; event: TraceEvent; zh: boolean; comparison?: boolean}) {
+function EventDetail({ event, zh, tr, title, comparison = false }: {title: string; event: TraceEvent; zh: boolean; tr: DebugIslandTr; comparison?: boolean}) {
   const m = metrics(event, zh);
   const note = event.error || (typeof event.detail === 'string' && event.detail);
   return <article>
     <div className="di-line di-meta">
-      <span>{comparison ? (zh ? '同节点上次成功' : 'Last success') : '#' + event.cursor}</span>
+      <span>{comparison ? tr('同节点上次成功', 'Last success') : '#' + event.cursor}</span>
       <time>{time(event.at)}</time>
-      {event.truncated && <span className="warn">{zh ? '已截断' : 'Truncated'}</span>}
+      {event.truncated && <span className="warn">{tr('已截断', 'Truncated')}</span>}
     </div>
     <strong className={severity(event)}>{describeEvent(event,zh)}</strong>
     {note && <p>{note}</p>}
     <div className="di-path">{[title, event.instance, event.task_id != null && '#' + event.task_id, traceNode(event)].filter(Boolean).join('  /  ')}</div>
     {!!m.length && <div className="di-metrics">{m.map(([k,v]) => <span key={k}>{k} <b>{v}</b></span>)}</div>}
-    <details><summary>{zh ? '原始字段' : 'Raw fields'}</summary>
+    <details><summary>{tr('原始字段', 'Raw fields')}</summary>
       <pre>{JSON.stringify(event,null,2)}</pre>
     </details>
   </article>;
@@ -50,7 +51,7 @@ function EventDetail({ event, zh, title, comparison = false }: {title: string; e
 export function DebugIsland(p: Props) {
   const { t, i18n } = useTranslation();
   const zh = i18n.language.startsWith('zh');
-  const tr = (cn: string, en: string) => zh ? cn : en;
+  const tr = makeDebugIslandTr(i18n.language);
   const [events, setEvents] = useState<TraceEvent[]>([]);
   const [snapshot, freeze] = useState<TraceEvent[]>();
   const [missing, setMissing] = useState(0);
@@ -288,7 +289,7 @@ export function DebugIsland(p: Props) {
       {tab===1 && <div className="di-line di-history">
         <DebugMenu className="di-grow" label={tr('错误存档','Error history')} value={archive}
           options={[{value:'',label:tr('当前会话','Current session') + ' · ' + archives.length + tr(' 份错误存档',' archives')},
-            ...archives.map(([at,value])=>({value,label:new Date(at).toLocaleString() + ' · ' + time(at).slice(-3) + ' ms'}))]}
+            ...archives.map(([at,value])=>({value,label:new Date(at).toLocaleString(i18n.language) + ' · ' + time(at).slice(-3) + ' ms'}))]}
           onChange={value=>void openArchive(value)}/>
         <span>{tr('仅报错留档 · 24 小时后过期','Errors only · expires in 24h')}</span>
       </div>}
@@ -308,8 +309,8 @@ export function DebugIsland(p: Props) {
         {filtered.length>limit && <button onClick={()=>setLimit(n=>n+100)}>{tr('更早事件','Earlier events')} ({filtered.length-limit})</button>}
       </div>
       {shown && <div className="di-panes">
-        <EventDetail title={names.title(shown)} event={shown} zh={zh}/>
-        {tab===2 && (earlier ? <EventDetail title={names.title(earlier)} event={earlier} zh={zh} comparison/> :
+        <EventDetail title={names.title(shown)} event={shown} zh={zh} tr={tr}/>
+        {tab===2 && (earlier ? <EventDetail title={names.title(earlier)} event={earlier} zh={zh} tr={tr} comparison/> :
           <article className="di-empty">{tr('缓存内没有同实例、同节点的成功记录','No matching success in history')}</article>)}
       </div>}
       <div className="di-line di-foot">

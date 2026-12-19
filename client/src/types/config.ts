@@ -189,8 +189,6 @@ export function isDebugMode(value: unknown): value is DebugMode {
 export interface DebugOverlaySettings {
   islandMode?: DebugMode;
   island?: boolean;
-  islandAutoHide?: boolean;
-  islandHover?: boolean;
   enabled: boolean;
   showMode: DebugOverlayShowMode;
   position: DebugOverlayPosition;
@@ -210,8 +208,6 @@ export interface DebugOverlaySettings {
 export const defaultDebugOverlaySettings: DebugOverlaySettings = {
   island: false,
   islandMode: 'full',
-  islandAutoHide: false,
-  islandHover: true,
   enabled: false,
   showMode: 'always',
   position: 'top-left',
@@ -264,9 +260,7 @@ export function normalizeDebugOverlaySettings(
     showMode,
     island: raw?.island === true,
     islandMode: isDebugMode(raw?.islandMode) ? raw.islandMode
-      : raw?.islandAutoHide ? 'auto' : raw?.collapsed ? 'summary' : 'full',
-    islandAutoHide: raw?.islandAutoHide === true,
-    islandHover: raw?.islandHover !== false,
+      : raw?.collapsed ? 'summary' : 'full',
     position: pos,
     customX,
     customY,

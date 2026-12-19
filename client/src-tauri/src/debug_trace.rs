@@ -84,7 +84,6 @@ pub(crate) struct Page {
 pub(crate) fn enable(active: bool) {
     let mut trace = TRACE.lock().unwrap();
     ENABLED.store(active, Ordering::Release);
-    maapetit_maa::set_agent_output_memory_only(active);
     if !active {
         *trace = Trace::default();
     }

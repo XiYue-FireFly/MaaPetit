@@ -46,7 +46,7 @@ function DebugOverlayActiveBridge() {
     });
 
     void listen<string>('debug-island-mode', ({ payload }) => {
-      if (!disposed && isDebugMode(payload)) setDebugOverlay({ islandMode: payload, islandHover: true });
+      if (!disposed && isDebugMode(payload)) setDebugOverlay({ islandMode: payload });
     }).then(fn => {
       if (disposed) fn();
       else unlisteners.push(fn);
@@ -275,8 +275,6 @@ export function DebugOverlaySyncBridge({ ready }: { ready: boolean }) {
         glassTheme,
         debugLabels: labels,
         islandMode: debugOverlay.islandMode,
-        islandAutoHide: !!debugOverlay.islandAutoHide,
-        islandHover: debugOverlay.islandHover !== false,
         position: debugOverlay.position,
         customX: debugOverlay.customX ?? null,
         customY: debugOverlay.customY ?? null,

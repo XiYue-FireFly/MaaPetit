@@ -33,8 +33,6 @@ describe('debugOverlayModel', () => {
       enabled: true,
       island: false,
       islandMode: 'full',
-      islandAutoHide: false,
-      islandHover: true,
       showMode: 'whenRunning',
       position: 'bottom-left',
       customX: undefined,

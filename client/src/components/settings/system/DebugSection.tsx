@@ -186,7 +186,7 @@ export function DebugSection() {
                     triggerClassName="!h-8 text-xs"
                     minMenuWidth={180}
                     onChange={value => {
-                      if (isDebugMode(value)) setDebugOverlay({ islandMode: value, islandHover: true });
+                      if (isDebugMode(value)) setDebugOverlay({ islandMode: value });
                     }}
                   />
                 </div>

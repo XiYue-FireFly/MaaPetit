@@ -15,6 +15,8 @@ use std::{
 
 const DAY: u64 = 86_400_000;
 const TAIL: u64 = 10_000;
+const MAX_FILES: usize = 50;
+const MAX_BYTES: u64 = 64 * 1024 * 1024;
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 static TX: OnceLock<SyncSender<Batch>> = OnceLock::new();
 static FAILED: AtomicBool = AtomicBool::new(false);
@@ -131,24 +133,34 @@ impl Capture {
     }
 }
 
+/// Whole-word match so `uid` is redacted but `uuid`/`guid`/`guide` are kept.
+fn has_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(i, _)| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + word.len()..].chars().next();
+        !before.is_some_and(|c| c.is_ascii_alphanumeric()) && !after.is_some_and(|c| c.is_ascii_alphanumeric())
+    })
+}
+
 // Don't persist tokens, player identifiers, user paths or arbitrary OCR payloads.
 fn sanitize(value: &mut Value) {
     match value {
         Value::Object(obj) => {
             obj.retain(|k, _| {
+                let key = k.to_ascii_lowercase();
                 ![
                     "token",
                     "password",
                     "authorization",
                     "clipboard",
                     "ocr",
-                    "uid",
                     "star_code",
                     "cookie",
                     "secret",
                 ]
                 .iter()
-                .any(|word| k.to_ascii_lowercase().contains(word))
+                .any(|word| key.contains(word))
+                    && !has_word(&key.replace('_', " "), "uid")
             });
             for v in obj.values_mut() {
                 sanitize(v);
@@ -168,7 +180,6 @@ fn sanitize(value: &mut Value) {
                 "cookie",
                 "password",
                 "secret",
-                "uid",
                 "星空码",
                 "兑换码",
                 "clipboard",
@@ -180,6 +191,7 @@ fn sanitize(value: &mut Value) {
             ]
             .iter()
             .any(|word| lower.contains(word))
+                || has_word(&lower, "uid")
             {
                 *s = "[redacted]".into();
             }
@@ -188,8 +200,26 @@ fn sanitize(value: &mut Value) {
     }
 }
 
+/// Keep the archive bounded even when a task loops through failures.
+fn trim(dir: &Path, reserve: usize) {
+    let Ok(list) = inventory(dir, now(), false) else {
+        return;
+    };
+    let mut total = 0u64;
+    for (index, (_, name)) in list.iter().enumerate() {
+        let size = fs::metadata(dir.join(name)).map(|m| m.len()).unwrap_or(0);
+        total += size;
+        if index + reserve >= MAX_FILES || total > MAX_BYTES {
+            let _ = fs::remove_file(dir.join(name));
+        }
+    }
+}
+
 fn write_batch(dir: &Path, mut batch: Batch) -> io::Result<()> {
     fs::create_dir_all(dir)?;
+    if batch.create {
+        trim(dir, 1);
+    }
     let path = dir.join(batch.name);
     if !batch.create && !fs::symlink_metadata(&path)?.file_type().is_file() {
         return Err(io::ErrorKind::InvalidData.into());
@@ -263,8 +293,11 @@ pub(super) fn start(dir: PathBuf) {
                 }
                 match rx.recv_timeout(sweep.saturating_duration_since(Instant::now())) {
                     Ok(batch) => {
+                        // A half-written tail must not poison later incidents.
                         if write_batch(&dir, batch).is_err() {
                             FAILED.store(true, Ordering::Relaxed);
+                        } else {
+                            FAILED.store(false, Ordering::Relaxed);
                         }
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -285,25 +318,31 @@ pub(crate) async fn debug_incidents(
     if window.label() != "debug-overlay" {
         return Err("debug overlay only".into());
     }
-    let dir = DIR.get().ok_or("unavailable")?;
-    let list = inventory(dir, now(), false).map_err(|e| e.to_string())?;
-    if let Some(name) = id {
-        if !list.iter().any(|(_, k)| k == &name) {
-            return Err("expired".into());
-        }
-        let file = fs::File::open(dir.join(name)).map_err(|e| e.to_string())?;
-        let mut events = Vec::new();
-        for line in BufReader::new(file).lines() {
-            let line = line.map_err(|e| e.to_string())?;
-            let e: Value = serde_json::from_str(&line).map_err(|e| e.to_string())?;
-            if !e["cursor"].is_u64() || !e["at"].is_u64() {
-                return Err("invalid incident".into());
+    let dir = DIR.get().ok_or("unavailable")?.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<Value, String> {
+        let list = inventory(&dir, now(), false).map_err(|e| e.to_string())?;
+        if let Some(name) = id {
+            if !list.iter().any(|(_, k)| k == &name) {
+                return Err("expired".into());
             }
-            events.push(e);
+            let file = fs::File::open(dir.join(name)).map_err(|e| e.to_string())?;
+            let mut events = Vec::new();
+            for line in BufReader::new(file).lines() {
+                // A torn trailing line from an in-flight write is tolerated.
+                let Ok(line) = line else { break };
+                let Ok(e) = serde_json::from_str::<Value>(&line) else {
+                    continue;
+                };
+                if e["cursor"].is_u64() && e["at"].is_u64() {
+                    events.push(e);
+                }
+            }
+            return Ok(json!(events));
         }
-        return Ok(json!(events));
-    }
-    Ok(json!({"items":list,"failed":FAILED.load(Ordering::Relaxed)}))
+        Ok(json!({"items":list,"failed":FAILED.load(Ordering::Relaxed)}))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

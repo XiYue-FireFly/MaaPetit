@@ -75,10 +75,6 @@ pub struct DebugOverlayOptions {
     pub island_mode: Option<String>,
     #[serde(default)]
     pub debug_labels: std::collections::HashMap<String, String>,
-    #[serde(default)]
-    pub island_auto_hide: bool,
-    #[serde(default)]
-    pub island_hover: bool,
     #[serde(default = "default_max_log_lines")]
     pub max_log_lines: usize,
     #[serde(default)]
@@ -125,8 +121,6 @@ impl Default for DebugOverlayOptions {
             glass_theme: None,
             island_mode: None,
             debug_labels: Default::default(),
-            island_auto_hide: false,
-            island_hover: true,
             max_log_lines: default_max_log_lines(),
             task_running: false,
             language: None,
@@ -714,7 +708,7 @@ fn create_overlay_window(
     .shadow(false)
     .resizable(false)
     .focused(false)
-    .focusable(options.island)
+    .focusable(false)
     .visible(false);
 
     #[cfg(not(target_os = "macos"))]
@@ -838,7 +832,7 @@ pub async fn sync_debug_overlay(
         create_overlay_window(&app, &effective_options)?
     };
 
-    let _ = window.set_focusable(effective_options.island);
+    let _ = window.set_focusable(false);
     let _ = window.emit("debug-overlay-options", &effective_options);
 
     let (_, minimized) = resolve_anchor_rect(Some(&window));

@@ -21,7 +21,8 @@ describe('debug island', () => {
     expect(traceNames(data, labels, true, true).title(event)).toBe('钓鱼');
   });
   it('migrates legacy preferences and preserves the four display modes', () => {
-    expect(normalizeDebugOverlaySettings({ islandAutoHide:true }).islandMode).toBe('auto');
+    expect(normalizeDebugOverlaySettings({ islandAutoHide:true }).islandMode).toBe('full');
+    expect(normalizeDebugOverlaySettings({ islandAutoHide:true })).not.toHaveProperty('islandAutoHide');
     expect(normalizeDebugOverlaySettings({ collapsed:true }).islandMode).toBe('summary');
     for (const islandMode of ['auto','hover','summary','full'] as const) {
       expect(normalizeDebugOverlaySettings({ islandMode }).islandMode).toBe(islandMode);

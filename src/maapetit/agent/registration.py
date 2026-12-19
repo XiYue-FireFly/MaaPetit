@@ -204,6 +204,18 @@ def _debug_exception(error: Exception) -> str:
     )
 
 
+_MISS_LOG_INTERVAL = 2.0
+_miss_log_at: dict[str, float] = {}
+
+
+def _miss_log_due(name: str) -> bool:
+    now = time.monotonic()
+    if now - _miss_log_at.get(name, -_MISS_LOG_INTERVAL) < _MISS_LOG_INTERVAL:
+        return False
+    _miss_log_at[name] = now
+    return True
+
+
 def agent_recognition(name: str) -> Callable[[type[_RecognitionT]], type[_RecognitionT]]:
     def register(cls: type[_RecognitionT]) -> type[_RecognitionT]:
         analyze = cls.analyze
@@ -240,11 +252,16 @@ def agent_recognition(name: str) -> Callable[[type[_RecognitionT]], type[_Recogn
                             try:
                                 started_at = time.monotonic()
                                 result = analyze(self, context, argv)
-                                hud_log(
-                                    f"{argv.node_name} · {name} · {'miss' if result is None else 'hit'}"
-                                    f" · {(time.monotonic() - started_at) * 1000:.2f} ms",
-                                    action=name, detail=True, task_id=task_id,
-                                )
+                                elapsed_ms = (time.monotonic() - started_at) * 1000
+                                # Misses fire many times per second; keep hits and
+                                # rate-limit misses so the HUD/UDP stream and the
+                                # island's context buffer are not flooded.
+                                if result is not None or _miss_log_due(name):
+                                    hud_log(
+                                        f"{getattr(argv, 'node_name', name)} · {name} · {'miss' if result is None else 'hit'}"
+                                        f" · {elapsed_ms:.2f} ms",
+                                        action=name, detail=True, task_id=task_id,
+                                    )
                             except TaskStopped:
                                 raise
                             except Exception as error:
