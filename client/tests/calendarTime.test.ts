@@ -48,12 +48,18 @@ describe('local reminder calendar', () => {
       },
       removeEventListener: vi.fn(),
     });
+    const cleanups: (() => void)[] = [];
     vi.resetModules();
     vi.doMock('react', async (orig) => {
       const actual = await orig<typeof import('react')>();
+      const runEffect = (fn: () => void | (() => void)) => {
+        const cleanup = fn();
+        if (typeof cleanup === 'function') cleanups.push(cleanup);
+      };
       return {
         ...actual,
-        useEffect: (fn: () => void) => { fn(); },
+        useEffect: runEffect,
+        useLayoutEffect: runEffect,
         useRef: (v: unknown) => ({ current: v }),
         useCallback: <T>(fn: T) => fn,
       };
@@ -75,6 +81,7 @@ describe('local reminder calendar', () => {
       expect(normalTab.preventDefault).toHaveBeenCalledTimes(1);
       expect(focusBtn).toHaveBeenCalledTimes(1);
     } finally {
+      while (cleanups.length > 0) cleanups.pop()?.();
       vi.doUnmock('react');
       vi.stubGlobal('document', prevDoc);
     }
