@@ -183,7 +183,8 @@ fn update_instance_controller(
         let runtime = instances.get_mut(instance_id).ok_or("Instance not found")?;
         runtime.finish_connection(ticket)?;
         let mut pool = state.controller_pool.lock().map_err(|e| e.to_string())?;
-        let replaced = cache.then(|| pool.insert(new_config.clone(), (controller.clone(), isolated_window)));
+        let replaced =
+            cache.then(|| pool.insert(new_config.clone(), (controller.clone(), isolated_window)));
         runtime.start_generation = runtime.start_generation.wrapping_add(1);
         let old_tasker = runtime.tasker.take();
         runtime.isolated_window = isolated_window;
@@ -305,7 +306,12 @@ fn unused_controller(
     {
         return None;
     }
-    state.controller_pool.lock().ok()?.remove(config).map(|(controller, _)| controller)
+    state
+        .controller_pool
+        .lock()
+        .ok()?
+        .remove(config)
+        .map(|(controller, _)| controller)
 }
 
 /// 销毁实例的内部实现（可从 Tauri 命令和 HTTP 处理器共享调用）
@@ -539,7 +545,15 @@ fn connect_win32_ordered(
     let sink = Arc::clone(on_event);
     controller.add_sink(move |message, detail| sink(message, detail))?;
     let isolated_window = (method == Win32ScreencapMethod::FRAME_POOL.bits()).then_some(*handle);
-    update_instance_controller(state, instance_id, controller, config, ticket, true, isolated_window)?;
+    update_instance_controller(
+        state,
+        instance_id,
+        controller,
+        config,
+        ticket,
+        true,
+        isolated_window,
+    )?;
     on_event("Controller.Action.Succeeded", &details.to_string());
     Ok(conn_id)
 }
@@ -958,12 +972,20 @@ pub fn load_resource(
         let normalized = normalize_path(path);
         match resource.post_bundle(&normalized.to_string_lossy()) {
             Ok(job) => {
-                info!("Posted resource bundle: {} -> id: {}", normalized.display(), job.id);
+                info!(
+                    "Posted resource bundle: {} -> id: {}",
+                    normalized.display(),
+                    job.id
+                );
                 instance.bundles.push((normalized, job.id));
                 res_ids.push(job.id);
             }
             Err(e) => {
-                warn!("Failed to post resource bundle {}: {}", normalized.display(), e);
+                warn!(
+                    "Failed to post resource bundle {}: {}",
+                    normalized.display(),
+                    e
+                );
             }
         }
     }
@@ -977,7 +999,9 @@ pub fn matches_resource(state: &MaaState, id: &str, paths: &[String]) -> Result<
     let instance = instances.get(id).ok_or("Instance not found")?;
     Ok(instance.resource.as_ref().is_some_and(|resource| {
         resource.loaded()
-            && bundles_match(&instance.bundles, paths, |job| resource.status(job) == MaaStatus::SUCCEEDED)
+            && bundles_match(&instance.bundles, paths, |job| {
+                resource.status(job) == MaaStatus::SUCCEEDED
+            })
     }))
 }
 
@@ -989,9 +1013,10 @@ fn bundles_match(
 ) -> bool {
     !paths.is_empty()
         && bundles.len() == paths.len()
-        && bundles.iter().zip(paths).all(|((path, job), expected)| {
-            *path == normalize_path(expected) && succeeded(*job)
-        })
+        && bundles
+            .iter()
+            .zip(paths)
+            .all(|((path, job), expected)| *path == normalize_path(expected) && succeeded(*job))
 }
 
 #[cfg(test)]

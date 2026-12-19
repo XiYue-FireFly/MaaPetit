@@ -154,7 +154,10 @@ impl Tracker {
     fn allow_repair(&mut self, now: Instant) -> bool {
         if let Some(retry_after) = self.retry_after.filter(|&t| now < t) {
             // 仍在冷却期且层级仍异常时，把下次检查对齐到冷却结束时刻，避免多等一个 PERIOD。
-            self.next_check = Some(self.next_check.map_or(retry_after, |next| next.min(retry_after)));
+            self.next_check = Some(
+                self.next_check
+                    .map_or(retry_after, |next| next.min(retry_after)),
+            );
             return false;
         }
         self.retry_after = Some(now + COOLDOWN * (1 << self.attempts.min(4)));
@@ -280,10 +283,26 @@ mod tests {
 
     #[test]
     fn touching_edges_on_adjacent_monitors_are_not_overlap() {
-        let game = ScreenRect { left: -1920, top: 0, right: 0, bottom: 1080 };
-        let overlay = ScreenRect { left: 0, top: 12, right: 460, bottom: 538 };
+        let game = ScreenRect {
+            left: -1920,
+            top: 0,
+            right: 0,
+            bottom: 1080,
+        };
+        let overlay = ScreenRect {
+            left: 0,
+            top: 12,
+            right: 460,
+            bottom: 538,
+        };
         assert!(!overlaps(game, overlay));
-        assert!(overlaps(game, ScreenRect { left: -1, ..overlay }));
+        assert!(overlaps(
+            game,
+            ScreenRect {
+                left: -1,
+                ..overlay
+            }
+        ));
     }
 
     #[test]

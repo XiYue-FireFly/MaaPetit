@@ -555,9 +555,11 @@ fn anchor_to_debug_rect(anchor: OverlayAnchor) -> (ScreenRect, bool) {
     match anchor {
         GameActive(rect) => (rect, false),
         GameMinimized(work) => (work, true),
-        GameNotReady(work) | NoGameWindow(work) | DesktopFree { work_area: work, .. } => {
-            (work, false)
-        }
+        GameNotReady(work)
+        | NoGameWindow(work)
+        | DesktopFree {
+            work_area: work, ..
+        } => (work, false),
     }
 }
 
@@ -905,7 +907,8 @@ mod win32_overlay {
     ) -> ScreenRect {
         if let Some(gh) = game_hwnd.filter(|&h| h != 0) {
             let _dpi = PerMonitorDpiGuard::enter();
-            let game_mon = unsafe { MonitorFromWindow(gh as *mut c_void, MONITOR_DEFAULTTONEAREST) };
+            let game_mon =
+                unsafe { MonitorFromWindow(gh as *mut c_void, MONITOR_DEFAULTTONEAREST) };
             if !game_mon.is_null() {
                 let mut search = NonGameMonitorSearch {
                     game_monitor: game_mon,
@@ -958,7 +961,11 @@ mod win32_overlay {
         unsafe {
             // 扩展窗口样式（WS_EX_NOACTIVATE / WS_EX_TRANSPARENT / VISIBLE）完全交由 Tauri/tao
             // 自身的 WindowState 维护，避免 set_ignore_cursor_events 与原生状态失步。
-            let affinity = if anti_capture { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+            let affinity = if anti_capture {
+                WDA_EXCLUDEFROMCAPTURE
+            } else {
+                WDA_NONE
+            };
             let ok = SetWindowDisplayAffinity(hwnd, affinity);
             if ok == 0 {
                 log::warn!(
