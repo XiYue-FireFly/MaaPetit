@@ -8,17 +8,23 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, SyncSender},
-        OnceLock,
+        Arc, OnceLock,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const DAY: u64 = 86_400_000;
 const TAIL: u64 = 10_000;
-const MAX_FILES: usize = 50;
-const MAX_BYTES: u64 = 64 * 1024 * 1024;
+const INCIDENT_BYTES: usize = 4 * 1024 * 1024;
+const ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 static DIR: OnceLock<PathBuf> = OnceLock::new();
-static TX: OnceLock<SyncSender<Batch>> = OnceLock::new();
+enum Job {
+    Append(Batch),
+    Flush(mpsc::Sender<()>),
+    Clear(mpsc::Sender<io::Result<u64>>),
+}
+
+static TX: OnceLock<SyncSender<Job>> = OnceLock::new();
 static FAILED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn now() -> u64 {
@@ -30,12 +36,13 @@ pub(crate) fn now() -> u64 {
 
 struct Batch {
     name: String,
-    events: Vec<Value>,
+    events: Vec<Arc<Value>>,
     create: bool,
 }
 struct Active {
     name: String,
     until: u64,
+    bytes: usize,
     task: Option<u64>,
 }
 #[derive(Default)]
@@ -43,7 +50,7 @@ pub(super) struct Capture {
     active: HashMap<String, Active>,
 }
 
-fn is_failure(e: &Value) -> bool {
+pub(crate) fn is_failure(e: &Value) -> bool {
     if e["outcome"] == "stopped" {
         return false;
     }
@@ -61,8 +68,8 @@ fn is_failure(e: &Value) -> bool {
 }
 
 impl Capture {
-    fn batch(&mut self, entries: &VecDeque<(usize, Value)>) -> Option<Batch> {
-        let (_, e) = entries.back()?;
+    fn batch(&mut self, entries: &VecDeque<(usize, Arc<Value>)>) -> Option<Batch> {
+        let (size, e) = entries.back()?;
         let at = e["at"].as_u64()?;
         let instance = e["instance"].as_str().unwrap_or_default();
         let task = e["task_id"].as_u64();
@@ -72,14 +79,26 @@ impl Capture {
         }
         if let Some(active) = self.active.get_mut(instance) {
             if task.is_none() || active.task.is_none() || active.task == task {
-                if active.task.is_none() {
-                    active.task = task;
+                if active.bytes + size + 1 > INCIDENT_BYTES {
+                    self.active.remove(instance);
+                    FAILED.store(true, Ordering::Relaxed);
+                    if !is_failure(e) {
+                        return None;
+                    }
+                } else {
+                    if active.task.is_none() {
+                        active.task = task;
+                    }
+                    active.bytes += size + 1;
+                    if is_failure(e) {
+                        active.until = at + TAIL;
+                    }
+                    return Some(Batch {
+                        name: active.name.clone(),
+                        events: vec![e.clone()],
+                        create: false,
+                    });
                 }
-                return Some(Batch {
-                    name: active.name.clone(),
-                    events: vec![e.clone()],
-                    create: false,
-                });
             }
         }
         if !is_failure(e) {
@@ -91,7 +110,8 @@ impl Capture {
             e["cursor"].as_u64()?
         );
         let mut events = Vec::new();
-        for (_, v) in entries.iter().rev() {
+        let mut bytes = 0;
+        for (len, v) in entries.iter().rev() {
             if v["instance"] != e["instance"] {
                 continue;
             }
@@ -100,6 +120,7 @@ impl Capture {
                 break;
             }
             if id.is_none() || id == task || task.is_none() {
+                bytes += len + 1;
                 events.push(v.clone());
             }
             if v["message"] == "Tasker.Task.Starting" {
@@ -112,6 +133,7 @@ impl Capture {
             Active {
                 name: name.clone(),
                 until: at + TAIL,
+                bytes,
                 task,
             },
         );
@@ -122,10 +144,10 @@ impl Capture {
         })
     }
 
-    pub(super) fn record(&mut self, entries: &VecDeque<(usize, Value)>) {
+    pub(super) fn record(&mut self, entries: &VecDeque<(usize, Arc<Value>)>) {
         if let Some(tx) = TX.get() {
             if let Some(batch) = self.batch(entries) {
-                if tx.try_send(batch).is_err() {
+                if tx.try_send(Job::Append(batch)).is_err() {
                     FAILED.store(true, Ordering::Relaxed);
                 }
             }
@@ -133,16 +155,16 @@ impl Capture {
     }
 }
 
-/// Whole-word match so `uid` is redacted but `uuid`/`guid`/`guide` are kept.
+// Don't persist tokens, player identifiers, user paths or arbitrary OCR payloads.
 fn has_word(text: &str, word: &str) -> bool {
     text.match_indices(word).any(|(i, _)| {
         let before = text[..i].chars().next_back();
         let after = text[i + word.len()..].chars().next();
-        !before.is_some_and(|c| c.is_ascii_alphanumeric()) && !after.is_some_and(|c| c.is_ascii_alphanumeric())
+        !before.is_some_and(|c| c.is_ascii_alphanumeric())
+            && !after.is_some_and(|c| c.is_ascii_alphanumeric())
     })
 }
 
-// Don't persist tokens, player identifiers, user paths or arbitrary OCR payloads.
 fn sanitize(value: &mut Value) {
     match value {
         Value::Object(obj) => {
@@ -200,26 +222,11 @@ fn sanitize(value: &mut Value) {
     }
 }
 
-/// Keep the archive bounded even when a task loops through failures.
-fn trim(dir: &Path, reserve: usize) {
-    let Ok(list) = inventory(dir, now(), false) else {
-        return;
-    };
-    let mut total = 0u64;
-    for (index, (_, name)) in list.iter().enumerate() {
-        let size = fs::metadata(dir.join(name)).map(|m| m.len()).unwrap_or(0);
-        total += size;
-        if index + reserve >= MAX_FILES || total > MAX_BYTES {
-            let _ = fs::remove_file(dir.join(name));
-        }
+fn write_batch(dir: &Path, mut batch: Batch) -> io::Result<u64> {
+    if dir.is_symlink() {
+        return Err(io::ErrorKind::InvalidInput.into());
     }
-}
-
-fn write_batch(dir: &Path, mut batch: Batch) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    if batch.create {
-        trim(dir, 1);
-    }
     let path = dir.join(batch.name);
     if !batch.create && !fs::symlink_metadata(&path)?.file_type().is_file() {
         return Err(io::ErrorKind::InvalidData.into());
@@ -228,13 +235,20 @@ fn write_batch(dir: &Path, mut batch: Batch) -> io::Result<()> {
         .append(true)
         .create_new(batch.create)
         .open(path)?;
+    // Bound repeated failures even if the same task never settles.
+    let before = file.metadata()?.len();
+    if before >= INCIDENT_BYTES as u64 {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
     let mut out = BufWriter::new(file);
     for e in &mut batch.events {
-        sanitize(e);
-        serde_json::to_writer(&mut out, e)?;
+        let event = Arc::make_mut(e);
+        sanitize(event);
+        serde_json::to_writer(&mut out, event)?;
         out.write_all(b"\n")?;
     }
-    out.flush()
+    out.flush()?;
+    Ok(out.get_ref().metadata()?.len().saturating_sub(before))
 }
 
 fn timestamp(name: &str) -> Option<u64> {
@@ -250,6 +264,9 @@ fn timestamp(name: &str) -> Option<u64> {
 
 pub(crate) fn inventory(dir: &Path, at: u64, clean: bool) -> io::Result<Vec<(u64, String)>> {
     let mut list = Vec::new();
+    if dir.is_symlink() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     if !dir.exists() {
         return Ok(list);
     }
@@ -271,11 +288,53 @@ pub(crate) fn inventory(dir: &Path, at: u64, clean: bool) -> io::Result<Vec<(u64
         }
     }
     list.sort_unstable_by(|a, b| b.cmp(a));
+    if clean {
+        let mut bytes = 0;
+        let mut keep = 0;
+        for (_, name) in &list {
+            let path = dir.join(name);
+            bytes += path.metadata()?.len();
+            if bytes > ARCHIVE_BYTES {
+                fs::remove_file(path)?;
+            } else {
+                keep += 1;
+            }
+        }
+        list.truncate(keep);
+    }
     Ok(list)
 }
 
 pub(crate) fn directory() -> Option<&'static Path> {
     DIR.get().map(PathBuf::as_path)
+}
+
+pub(crate) fn flush() -> bool {
+    let (tx, rx) = mpsc::channel();
+    TX.get().is_some_and(|q| q.try_send(Job::Flush(tx)).is_ok())
+        && rx.recv_timeout(Duration::from_secs(2)).is_ok()
+        && !FAILED.load(Ordering::Relaxed)
+}
+
+fn remove_incidents(dir: &Path) -> io::Result<u64> {
+    let files = inventory(dir, 0, false)?;
+    for (_, name) in &files {
+        fs::remove_file(dir.join(name))?;
+    }
+    FAILED.store(false, Ordering::Relaxed);
+    Ok(files.len() as u64)
+}
+
+pub(super) fn clear() -> Result<u64, String> {
+    let (tx, rx) = mpsc::channel();
+    let err = || "无法清理错误上下文".to_owned();
+    TX.get()
+        .ok_or_else(err)?
+        .try_send(Job::Clear(tx))
+        .map_err(|_| err())?;
+    rx.recv_timeout(Duration::from_secs(3))
+        .map_err(|_| err())?
+        .map_err(|_| err())
 }
 
 pub(super) fn start(dir: PathBuf) {
@@ -288,20 +347,29 @@ pub(super) fn start(dir: PathBuf) {
         .name("debug-incident-writer".into())
         .spawn(move || {
             let mut sweep = Instant::now();
+            let mut written = 0;
             loop {
                 if Instant::now() >= sweep {
                     if inventory(&dir, now(), true).is_err() {
                         FAILED.store(true, Ordering::Relaxed);
                     }
+                    written = 0;
                     sweep = Instant::now() + Duration::from_secs(60);
                 }
                 match rx.recv_timeout(sweep.saturating_duration_since(Instant::now())) {
-                    Ok(batch) => {
-                        // A half-written tail must not poison later incidents.
-                        if write_batch(&dir, batch).is_err() {
-                            FAILED.store(true, Ordering::Relaxed);
-                        } else {
-                            FAILED.store(false, Ordering::Relaxed);
+                    Ok(Job::Flush(done)) => {
+                        let _ = done.send(());
+                    }
+                    Ok(Job::Clear(done)) => {
+                        let _ = done.send(remove_incidents(&dir));
+                    }
+                    Ok(Job::Append(batch)) => {
+                        match write_batch(&dir, batch) {
+                            Ok(bytes) => written += bytes,
+                            Err(_) => FAILED.store(true, Ordering::Relaxed),
+                        }
+                        if written >= INCIDENT_BYTES as u64 {
+                            sweep = Instant::now();
                         }
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -353,14 +421,48 @@ pub(crate) async fn debug_incidents(
 mod tests {
     use super::*;
     #[test]
+    fn archive_budget_keeps_newest_and_skips_unrelated_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("incident-1-2-3.jsonl");
+        fs::File::create(&old)
+            .unwrap()
+            .set_len(ARCHIVE_BYTES)
+            .unwrap();
+        let new = dir.path().join("incident-2-2-4.jsonl");
+        fs::write(&new, "{}").unwrap();
+        let list = inventory(dir.path(), 3, true).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].0, 2);
+        assert!(new.exists() && !old.exists());
+    }
+
+    #[test]
+    fn repeated_failures_extend_tail_but_a_new_task_stops_it() {
+        let mut capture = Capture::default();
+        let mut q = VecDeque::new();
+        let mut add = |at, task, message| {
+            q.push_back((10, Arc::new(json!({"cursor": at, "at": at, "instance": "a", "task_id": task, "message": message}))));
+            capture.batch(&q)
+        };
+        let start = add(1, 7, "Tasker.Task.Failed").unwrap();
+        assert!(add(2, 8, "other").is_none());
+        assert_eq!(add(9000, 7, "Tasker.Task.Failed").unwrap().name, start.name);
+        assert_eq!(add(16000, 7, "recover").unwrap().name, start.name);
+        assert!(add(19001, 7, "late").is_none());
+        assert!(add(20000, 7, "Tasker.Task.Failed").unwrap().create);
+        assert!(add(20001, 8, "Tasker.Task.Starting").is_none());
+        assert!(add(20002, 8, "next").is_none());
+    }
+
+    #[test]
     fn errors_only_scoped_context_and_expiry() {
         let mut capture = Capture::default();
         let mut q = VecDeque::new();
         for i in 0..4 {
-            q.push_back((0,json!({"cursor":i,"task_id":4,"at":100+i,"instance":if i==1{"b"}else{"a"},"message":if i==2{"Node.Recognition.Failed"}else{"ok"}})));
+            q.push_back((0,Arc::new(json!({"cursor":i,"task_id":4,"at":100+i,"instance":if i==1{"b"}else{"a"},"message":if i==2{"Node.Recognition.Failed"}else{"ok"}}))));
             assert!(capture.batch(&q).is_none());
         }
-        q.push_back((0,json!({"cursor":4,"task_id":4,"instance":"a","at":104,"level":"error","message":"token=private"})));
+        q.push_back((0,Arc::new(json!({"cursor":4,"task_id":4,"instance":"a","at":104,"level":"error","message":"token=private"}))));
         let first = capture.batch(&q).unwrap();
         assert_eq!(first.events.len(), 4);
         let dir = std::env::temp_dir().join(format!("mp-island-{}-{}", std::process::id(), now()));
@@ -368,7 +470,7 @@ mod tests {
         write_batch(&dir, first).unwrap();
         q.push_back((
             0,
-            json!({"cursor":5,"instance":"a","at":108,"message":"cleanup"}),
+            Arc::new(json!({"cursor":5,"instance":"a","at":108,"message":"cleanup"})),
         ));
         write_batch(&dir, capture.batch(&q).unwrap()).unwrap();
         let content = fs::read_to_string(&path).unwrap();
@@ -379,6 +481,9 @@ mod tests {
         assert_eq!(inventory(&dir, DAY + 103, true).unwrap().len(), 1);
         assert!(inventory(&dir, DAY + 104, true).unwrap().is_empty());
         assert!(!path.exists() && other.exists());
+        fs::write(dir.join("incident-888-9-2.jsonl"), "{}").unwrap();
+        assert_eq!(remove_incidents(&dir).unwrap(), 1);
+        assert!(other.exists());
         fs::remove_file(other).unwrap();
         fs::remove_dir(dir).unwrap();
     }

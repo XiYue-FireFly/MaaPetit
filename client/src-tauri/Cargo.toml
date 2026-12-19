@@ -89,6 +89,7 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = ["codegen"] }
 
 [dependencies]
+chrono.workspace = true
 maapetit-assets.workspace = true
 maapetit-app.workspace = true
 maapetit-account.workspace = true

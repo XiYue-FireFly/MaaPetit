@@ -22,7 +22,7 @@ pub use commands::library_path::maa_library_filename;
 #[cfg(windows)]
 pub use commands::maa_agent::child_process_job;
 pub use commands::maa_agent::{
-    resolve_agent_exec_path, set_agent_output_memory_only, stop_agent, terminate_agent_processes,
+    resolve_agent_exec_path, stop_agent, terminate_agent_processes,
 };
 pub use commands::maa_core::{
     is_radiant_stopped,

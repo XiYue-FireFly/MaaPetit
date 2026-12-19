@@ -5,12 +5,12 @@ use std::{
     collections::VecDeque,
     sync::{
         atomic::{AtomicBool, Ordering},
-        LazyLock, Mutex,
+        Arc, LazyLock, Mutex,
     },
     time::{SystemTime, UNIX_EPOCH},
 };
 
-static ENABLED: AtomicBool = AtomicBool::new(false);
+static ISLAND: AtomicBool = AtomicBool::new(false);
 static TRACE: LazyLock<Mutex<Trace>> = LazyLock::new(Mutex::default);
 const CAP: usize = 2048;
 const BYTE_CAP: usize = 2 * 1024 * 1024;
@@ -18,7 +18,7 @@ const BYTE_CAP: usize = 2 * 1024 * 1024;
 #[derive(Default)]
 struct Trace {
     next: u64,
-    entries: VecDeque<(usize, Value)>,
+    entries: VecDeque<(usize, Arc<Value>)>,
     bytes: usize,
     incidents: crate::debug_incidents::Capture,
 }
@@ -37,8 +37,22 @@ impl Trace {
         // Limit serialized payload, independent of the number of nested HUD fields.
         let mut size = serde_json::to_vec(&event).unwrap_or_default().len();
         if size > 16384 {
-            event = json!({"cursor":self.next,"at":event["at"],"truncated":true,
-                "level":"warning","message":"Oversized event","original_bytes":size});
+            let failure = crate::debug_incidents::is_failure(&event);
+            let mut compact = json!({"cursor":self.next,"at":event["at"],"truncated":true,
+                "level": if failure { "error" } else { "warning" }, "original_bytes":size});
+            for key in [
+                "instance", "source", "message", "error", "node", "action", "outcome",
+            ] {
+                if let Some(text) = event[key].as_str() {
+                    compact[key] = text.chars().take(256).collect::<String>().into();
+                }
+            }
+            for key in ["task_id", "node_id", "action_id", "code"] {
+                if event[key].is_number() {
+                    compact[key] = event[key].clone();
+                }
+            }
+            event = compact;
             size = serde_json::to_vec(&event).unwrap_or_default().len();
         }
         while self.entries.len() >= CAP || self.bytes + size > BYTE_CAP {
@@ -49,7 +63,7 @@ impl Trace {
             }
         }
         self.bytes += size;
-        self.entries.push_back((size, event));
+        self.entries.push_back((size, Arc::new(event)));
         self.incidents.record(&self.entries);
     }
 
@@ -60,7 +74,7 @@ impl Trace {
             .entries
             .range((start - base) as usize..)
             .take(256)
-            .map(|(_, event)| event.clone())
+            .map(|(_, event)| event.as_ref().clone())
             .collect();
         Page {
             cursor: start + events.len() as u64,
@@ -81,41 +95,45 @@ pub(crate) struct Page {
     bytes: usize,
 }
 
-pub(crate) fn enable(active: bool) {
-    let mut trace = TRACE.lock().unwrap();
-    ENABLED.store(active, Ordering::Release);
-    if !active {
-        *trace = Trace::default();
-    }
+pub(crate) fn set_island(active: bool) {
+    ISLAND.store(active, Ordering::Release);
 }
 
-pub(crate) fn snapshot() -> (Vec<Value>, u64) {
+pub(crate) fn clear() {
+    let mut trace = TRACE.lock().unwrap();
+    // Live readers retain their cursor across a manual clear.
+    trace.entries.clear();
+    trace.bytes = 0;
+    trace.incidents = Default::default();
+}
+
+pub(crate) fn snapshot() -> (Vec<Arc<Value>>, u64) {
     let trace = TRACE.lock().unwrap();
-    (trace.entries.iter().map(|(_, event)| event.clone()).collect(),
-        trace.next.saturating_sub(trace.entries.len() as u64))
+    (
+        trace
+            .entries
+            .iter()
+            .map(|(_, event)| Arc::clone(event))
+            .collect(),
+        trace.next.saturating_sub(trace.entries.len() as u64),
+    )
 }
 
-pub(crate) fn active() -> bool {
-    ENABLED.load(Ordering::Acquire)
+pub(crate) fn island_visible() -> bool {
+    ISLAND.load(Ordering::Acquire)
 }
 
-pub(crate) fn push(entry: &Value) {
-    if !active() || !entry.is_object() {
-        return;
-    }
-    let mut trace = TRACE.lock().unwrap();
-    if active() {
-        trace.append(entry.clone());
-    }
+pub(crate) fn push(entry: Value) {
+    TRACE.lock().unwrap().append(entry);
 }
 
 pub(crate) fn callback(instance: Option<&str>, message: &str, details: &str) {
-    if !active() {
-        return;
-    }
     // Never copy callback payloads wholesale: they can include OCR, credentials and custom args.
     let data = serde_json::from_str::<Value>(details).unwrap_or_default();
     let mut event = json!({"source":"Maa", "instance":instance, "message":message});
+    if message == "Tasker.Task.Failed" {
+        event["level"] = json!("error");
+    }
     for key in [
         "task_id",
         "node_id",
@@ -162,7 +180,7 @@ pub(crate) fn callback(instance: Option<&str>, message: &str, details: &str) {
             event[key] = value.chars().take(160).collect::<String>().into();
         }
     }
-    push(&event);
+    push(event);
 }
 
 #[tauri::command]
@@ -187,6 +205,12 @@ mod tests {
         assert!(trace.read(0).missing > 0);
         trace.append(json!({"message":"x".repeat(20000)}));
         assert_eq!(trace.read(500).events[0]["truncated"], true);
+        trace.append(
+            json!({"instance":"a","task_id":9,"level":"error","message":"错".repeat(20000)}),
+        );
+        let page = trace.read(501);
+        assert_eq!(page.events[0]["task_id"], 9);
+        assert_eq!(page.events[0]["level"], "error");
     }
 
     #[test]

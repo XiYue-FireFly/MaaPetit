@@ -86,37 +86,9 @@ function DebugOverlayActiveBridge() {
     };
   }, [setDebugOverlay]);
 
-  const islandTails = useRef(new Map<string, string>());
   const forwardLogsFromState = useCallback((state: ReturnType<typeof useAppStore.getState>) => {
-    if (state.debugOverlay.island) {
-      const tails = islandTails.current;
-      for (const key of tails.keys()) {
-        if (!state.instanceLogs[key]?.length) tails.delete(key);
-      }
-      for (const [instance, entries] of Object.entries(state.instanceLogs)) {
-        if (!entries.length) continue;
-        const tail = tails.get(instance);
-        let first = entries.length;
-        if (tail === undefined) {
-          // Do not replay the entire persisted log on every window open.
-          first = Math.max(0, entries.length - 12);
-        } else {
-          while (first > 0 && entries[first - 1].id !== tail) first--;
-        }
-        tails.set(instance, entries[entries.length - 1].id);
-        for (let i = first; i < entries.length; i++) {
-          const entry = entries[i];
-          // Agent stdout/stderr are already captured directly at the event sink.
-          if (entry.type === 'agent') continue;
-          void invoke('push_debug_overlay_ui_log', { entry: {
-            id: entry.id, instance, source: 'ui', level: entry.type,
-            ts: entry.timestamp, task_id: entry.taskEvent?.taskId ?? entry.feedbackOrigin?.taskId,
-            message: entry.message.slice(0, 1600), truncated: entry.message.length > 1600,
-          } }).catch(err => loggers.app.warn('Debug HUD', err));
-        }
-      }
-      return;
-    }
+    // The island reads push_log directly, including while its window is closed.
+    if (state.debugOverlay.island) return;
     const activeInst =
       state.instances.find((i) => i.isRunning) ??
       state.instances.find((i) => i.id === state.activeInstanceId) ??

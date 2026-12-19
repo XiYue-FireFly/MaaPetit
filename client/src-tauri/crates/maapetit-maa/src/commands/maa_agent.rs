@@ -474,12 +474,6 @@ fn recent_output_tail(recent: &RecentOutput) -> String {
 }
 
 // stdout, stderr and connection diagnostics share one writer per process.
-static MEMORY_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn set_agent_output_memory_only(enabled: bool) {
-    MEMORY_ONLY.store(enabled, std::sync::atomic::Ordering::Release);
-}
-
 const AGENT_LOG_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Default)]
@@ -954,10 +948,7 @@ async fn start_single_agent(
                             {
                                 continue;
                             }
-                            let memory_only = MEMORY_ONLY.load(std::sync::atomic::Ordering::Acquire);
-                            if !memory_only {
-                                append_agent_log(&lf, lf_path.as_ref(), &format!("[stdout] {clean_line}"));
-                            }
+                            append_agent_log(&lf, lf_path.as_ref(), &format!("[stdout] {clean_line}"));
 
                             match parse_agent_event_line(clean_line) {
                                 Ok(Some(mut event)) => {
@@ -970,9 +961,7 @@ async fn start_single_agent(
                                     debug!("[agent#{}] Ignored client event: {}", agent_index, err);
                                 }
                             }
-                            if !memory_only {
-                                info!(target: "agent", "[agent#{}][stdout] {}", agent_index, clean_line);
-                            }
+                            info!(target: "agent", "[agent#{}][stdout] {}", agent_index, clean_line);
                             let _ = output.send(("stdout", clean_line.to_owned()));
                             push_recent_output(&recent, "stdout", clean_line);
                         }
@@ -998,14 +987,9 @@ async fn start_single_agent(
                         Ok(_) => {
                             let line = String::from_utf8_lossy(&buffer);
                             let clean_line = line.trim_end();
-                            let memory_only = MEMORY_ONLY.load(std::sync::atomic::Ordering::Acquire);
-                            if !memory_only {
-                                append_agent_log(&lf, lf_path.as_ref(), &format!("[stderr] {clean_line}"));
-                            }
+                            append_agent_log(&lf, lf_path.as_ref(), &format!("[stderr] {clean_line}"));
 
-                            if !memory_only {
-                                warn!(target: "agent", "[agent#{}][stderr] {}", agent_index, clean_line);
-                            }
+                            warn!(target: "agent", "[agent#{}][stderr] {}", agent_index, clean_line);
                             let _ = output.send(("stderr", clean_line.to_owned()));
                             push_recent_output(&recent, "stderr", clean_line);
                         }

@@ -267,6 +267,24 @@ impl<W: Write + Seek> BudgetedZip<W> {
         }
     }
 
+    fn add_diagnostics(&mut self, events: &[u8], description: &str) -> Result<(), String> {
+        if events.len() > 22_000_000 || description.len() > MANIFEST_RESERVE_BYTES as usize {
+            return Err("Diagnostic report exceeds export budget".into());
+        }
+        for (name, data) in [
+            ("debug-island/events.jsonl", events),
+            ("debug-island/README.txt", description.as_bytes()),
+        ] {
+            if data.is_empty() {
+                continue;
+            }
+            self.zip.start_file(name, self.options).map_err(|e| e.to_string())?;
+            self.zip.write_all(data).map_err(|e| e.to_string())?;
+            self.record_added(name);
+        }
+        Ok(())
+    }
+
     fn used_bytes(&self) -> u64 {
         self.written
             .load(Ordering::Relaxed)
@@ -1003,9 +1021,10 @@ pub async fn export_logs(
     project_name: Option<String>,
     project_version: Option<String>,
     client_context: Option<ExportClientContext>,
+    diagnostics: (Vec<u8>, String),
 ) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
-        export_logs_blocking(project_name, project_version, client_context).map_err(|error| {
+        export_logs_blocking(project_name, project_version, client_context, diagnostics).map_err(|error| {
             log::warn!("日志导出失败: {error}");
             match error.as_str() {
                 "日志目录不存在"
@@ -1082,6 +1101,7 @@ fn export_logs_blocking(
     project_name: Option<String>,
     project_version: Option<String>,
     client_context: Option<ExportClientContext>,
+    diagnostics: (Vec<u8>, String),
 ) -> Result<String, String> {
     use std::fs::File;
 
@@ -1131,6 +1151,9 @@ fn export_logs_blocking(
         .map_err(|e| format!("创建压缩包失败 [{}]: {}", archive_path.display(), e))?;
     // 64 KB 缓冲：deflate 输出的 chunk 经常几十到几百 KB，默认 8 KB 太小。
     let mut archive = BudgetedZip::new(BufWriter::with_capacity(64 * 1024, file));
+
+    let (events, description) = diagnostics;
+    archive.add_diagnostics(&events, &description)?;
 
     let mut omitted_context = archive.add_entries(context, CONTEXT_BUDGET_BYTES);
 

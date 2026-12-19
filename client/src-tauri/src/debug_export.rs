@@ -1,5 +1,6 @@
 //! A portable report never contains raw messages, user labels, paths or screenshots.
 use crate::{debug_incidents, debug_trace};
+use chrono::TimeZone;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -12,6 +13,7 @@ struct Report {
     rows: Vec<u8>,
     aliases: HashMap<String, usize>,
     count: usize,
+    failures: String,
     incomplete: bool,
 }
 
@@ -122,9 +124,62 @@ impl Report {
         if event["error"].as_str().is_some_and(|v| !v.is_empty()) {
             row["has_error"] = json!(true);
         }
+        if debug_incidents::is_failure(event) {
+            row["failure"] = json!(true);
+        }
+        if row["failure"] == true {
+            // Only a fixed category label leaves the machine, never the message.
+            let reason = ["error", "message", "detail"]
+                .iter()
+                .filter_map(|key| event[*key].as_str())
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase();
+            for (category, patterns) in [
+                ("timeout", &["timeout", "timed out", "超时"][..]),
+                ("permission", &["permission denied", "access denied", "拒绝访问"]),
+                ("network", &["connection refused", "network", "网络"]),
+                ("missing_file", &["file not found", "no such file", "找不到文件"]),
+                ("exception", &["traceback", "exception", "异常"]),
+            ] {
+                if patterns.iter().any(|p| reason.contains(p)) {
+                    row["failure_category"] = json!(category);
+                    break;
+                }
+            }
+        }
         let start = self.rows.len();
         serde_json::to_writer(&mut self.rows, &row).expect("in-memory JSON");
         self.rows.push(b'\n');
+        if row["failure"] == true && self.failures.len() < 100_000 {
+            use std::fmt::Write as _;
+            let time = row["at"]
+                .as_u64()
+                .map(|at| {
+                    chrono::Local
+                        .timestamp_millis_opt(at as i64)
+                        .single()
+                        .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+                        .unwrap_or_else(|| row["at"].to_string())
+                })
+                .unwrap_or_else(|| row["at"].to_string());
+            let _ = writeln!(
+                self.failures,
+                "#{incident}  {time}  instance={}  task={}  cursor={}  {}  {}  {}",
+                row["instance"],
+                row["task_id"],
+                row["cursor"],
+                row["source"].as_str().unwrap_or("-"),
+                ["node", "entry", "action", "callback"]
+                    .iter()
+                    .find_map(|key| row[*key].as_str())
+                    .unwrap_or("-"),
+                row["failure_category"]
+                    .as_str()
+                    .or(row["outcome"].as_str())
+                    .unwrap_or("error")
+            );
+        }
         if self.rows.len() > 22_000_000 {
             self.rows.truncate(start);
             self.incomplete = true;
@@ -204,6 +259,30 @@ impl Report {
     }
 }
 
+// Built in the desktop host only. The webview cannot supply archive contents.
+pub(crate) fn diagnostics() -> (Vec<u8>, String) {
+    let (events, gaps) = debug_trace::snapshot();
+    let mut report = Report {
+        incomplete: !debug_incidents::flush(),
+        ..Report::default()
+    };
+    for event in &events {
+        if !report.push(event, 0) {
+            break;
+        }
+    }
+    if let Some(dir) = debug_incidents::directory() {
+        if report.incidents(dir, debug_incidents::now()).is_err() {
+            report.incomplete = true;
+        }
+    }
+    let description = format!(
+        "Debug island: {} events, {} overwritten, incomplete={}\nincident=0: recent events. 1+: saved incidents (newest first), failure=true marks errors. at=Unix ms, instance=local alias. Raw messages and screenshots excluded.\nSaved failures (first 100 KB):\n{}",
+        report.count, gaps, report.incomplete, report.failures
+    );
+    (report.rows, description)
+}
+
 #[tauri::command]
 pub(crate) async fn export_debug_island(
     window: tauri::Window,
@@ -227,7 +306,10 @@ fn build_export(
 ) -> Result<String, String> {
     let (events, gaps) = match selection {
         Some(events) => (events, missing.unwrap_or_default()),
-        None => debug_trace::snapshot(),
+        None => {
+            let (events, gaps) = debug_trace::snapshot();
+            (events.into_iter().map(|event| (*event).clone()).collect(), gaps)
+        }
     };
     let mut report = Report::default();
     for e in &events {

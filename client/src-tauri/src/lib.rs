@@ -42,22 +42,20 @@ impl maapetit_maa::EventSink for TauriEventSink {
                 video.sync_dev_mode(config.snapshot().value["settings"]["devMode"] == true);
             }
         }
-        if debug_trace::active() {
-            match event {
-                maapetit_maa::CoreEvent::AgentOutput { instance_id, stream, line } => {
-                    debug_trace::push(&serde_json::json!({
-                        "instance": instance_id, "source": "Agent", "stream": stream,
-                        "message": line.chars().take(1600).collect::<String>(),
-                        "truncated": line.chars().nth(1600).is_some()
-                    }));
-                }
-                maapetit_maa::CoreEvent::StateChanged { instance_id, kind } => {
-                    debug_trace::push(&serde_json::json!({
-                        "instance": instance_id, "source": "Core", "message": kind
-                    }));
-                }
-                _ => {}
+        match event {
+            maapetit_maa::CoreEvent::AgentOutput { instance_id, stream, line } => {
+                debug_trace::push(serde_json::json!({
+                    "instance": instance_id, "source": "Agent", "stream": stream,
+                    "message": line.chars().take(1600).collect::<String>(),
+                    "truncated": line.chars().nth(1600).is_some()
+                }));
             }
+            maapetit_maa::CoreEvent::StateChanged { instance_id, kind } => {
+                debug_trace::push(serde_json::json!({
+                    "instance": instance_id, "source": "Core", "message": kind
+                }));
+            }
+            _ => {}
         }
         let (event_name, result) = match event {
             maapetit_maa::CoreEvent::MaaCallback(event) => {
@@ -249,6 +247,7 @@ pub fn run() {
             let base = maapetit_storage::get_exe_directory()?;
             let data_dir = maapetit_storage::get_app_data_dir()?;
             debug_incidents::start(data_dir.join("debug-island-errors"));
+            commands::overlay::diagnostics(app.handle(), true);
             // Elevation launches before shutdown (UAC can fail). Tauri relaunches
             // after draining services, just before the old process exits.
             let timeout = if init_cli().wait_for_host {
@@ -592,6 +591,7 @@ pub fn run() {
         .run(|app_handle, event| {
             // 退出前统一清理 Agent 子进程、释放 Web 监听端口并收尾遥测
             if matches!(event, tauri::RunEvent::Exit) {
+                commands::overlay::diagnostics(app_handle, false);
                 commands::system::cleanup_before_exit(app_handle);
             }
         });
