@@ -356,8 +356,7 @@ export function AggregatorTabRail({
         </div>
       </div>
 
-      {menuOpen &&
-        position &&
+      {position &&
         typeof document !== 'undefined' &&
         createPortal(
           (() => {
@@ -366,6 +365,8 @@ export function AggregatorTabRail({
                 ref={menuRef}
                 id={menuId}
                 role="menu"
+                inert={!menuOpen}
+                aria-hidden={!menuOpen}
                 data-mp-select-menu="true"
                 aria-label={moreLabel}
                 onKeyDown={handleMenuKeyDown}

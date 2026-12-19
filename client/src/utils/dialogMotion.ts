@@ -2,6 +2,27 @@ import { dialogOrigin, motionAllowed } from './controlMotion';
 
 const returning = new WeakMap<HTMLElement, () => void>();
 
+// Keep the panel focusable for the trap and Escape, but don't activate controls
+// behind the moving shell before the real panel becomes visible.
+export function guardDialogEntry(panel: HTMLElement) {
+  panel.dataset.mpEntering = 'true';
+  const block = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const keydown = (event: KeyboardEvent) => {
+    if (event.key === 'Enter' || event.key === ' ') block(event);
+  };
+  const capture = { capture: true };
+  panel.addEventListener('click', block, capture);
+  panel.addEventListener('keydown', keydown, capture);
+  return () => {
+    delete panel.dataset.mpEntering;
+    panel.removeEventListener('click', block, capture);
+    panel.removeEventListener('keydown', keydown, capture);
+  };
+}
+
 export function interpolateRect(a: DOMRect, b: DOMRect, p: number) {
   const lerp = (x: number, y: number) => x + (y - x) * p;
   return {
@@ -20,9 +41,15 @@ export function animateDialog(panel: HTMLElement) {
   if (!motionAllowed()) return;
   const source = dialogOrigin();
   const backdrop = panel.parentElement;
+  const reveal = guardDialogEntry(panel);
   if (!source || !backdrop || panel.contains(source) || !visible(source.getBoundingClientRect())) {
     const fade = panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 145 });
-    return () => fade.cancel();
+    fade.onfinish = reveal;
+    return () => {
+      fade.onfinish = null;
+      fade.cancel();
+      reveal();
+    };
   }
 
   returning.get(source)?.();
@@ -87,6 +114,7 @@ export function animateDialog(panel: HTMLElement) {
     const a = source!.getBoundingClientRect();
     const b = bounds;
     if (!motionAllowed() || !visible(a) || !visible(b)) {
+      reveal();
       clean();
       return;
     }
@@ -111,6 +139,7 @@ export function animateDialog(panel: HTMLElement) {
     const started = performance.now();
     function draw(now: number) {
       const t = duration ? Math.min(1, Math.max(0, (now - started) / duration)) : 1;
+      if (!reverse && t >= .86 && panel.dataset.mpEntering) reveal();
       const p = progress = reverse ? initial * (1 - t * t * (3 - 2 * t)) : 1 - (1 - t) ** 4;
       const rect = interpolateRect(a, b, p);
       const sx = rect.width / b.width;
@@ -141,6 +170,7 @@ export function animateDialog(panel: HTMLElement) {
   const entry = run(false);
   const dim = backdrop.animate([{ backgroundColor: 'transparent' }, { backgroundColor: shade.backgroundColor }], { duration: 240 });
   return () => {
+    reveal();
     observer.disconnect();
     window.removeEventListener('resize', measure);
     panel.removeEventListener('mp-dialog-drag', measure);

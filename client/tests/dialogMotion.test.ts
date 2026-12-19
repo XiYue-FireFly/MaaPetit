@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { interpolateRect } from '../src/utils/dialogMotion';
+import { guardDialogEntry, interpolateRect } from '../src/utils/dialogMotion';
 import { motionAllowed } from '../src/utils/controlMotion';
 
 describe('dialog motion', () => {
@@ -17,5 +17,22 @@ describe('dialog motion', () => {
 
   it('does not start animations outside the browser', () => {
     expect(motionAllowed()).toBe(false);
+  });
+
+  it('blocks premature confirmation without losing Escape or Tab, then restores activation', () => {
+    const panel = Object.assign(new EventTarget(), { dataset: {} as DOMStringMap });
+    const release = guardDialogEntry(panel as HTMLElement);
+    const key = (key: string) => panel.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key }));
+    const click = () => panel.dispatchEvent(new Event('click', { cancelable: true }));
+    expect(panel.dataset.mpEntering).toBe('true');
+    expect(click()).toBe(false);
+    expect(key('Enter')).toBe(false);
+    expect(key(' ')).toBe(false);
+    expect(key('Escape')).toBe(true);
+    expect(key('Tab')).toBe(true);
+    release();
+    expect(panel.dataset.mpEntering).toBeUndefined();
+    expect(key('Enter')).toBe(true);
+    expect(click()).toBe(true);
   });
 });

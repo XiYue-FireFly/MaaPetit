@@ -74,6 +74,12 @@ export function DialogFrame({
   const moveDrag = (event: PointerEvent<HTMLDivElement>) => {
     const panel = containerRef.current;
     if (!panel || drag.current?.id !== event.pointerId) return;
+    // An unmounted portal may never deliver lostpointercapture. A reopened
+    // header must not follow the same mouse pointer without a new press.
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+      drag.current = null;
+      return;
+    }
     const y = Math.max(0, event.clientY - drag.current.start);
     panel.style.transform = `translateY(${y}px) scale(${1 - Math.min(.18, y * .0009)})`;
   };
@@ -99,6 +105,9 @@ export function DialogFrame({
   };
 
   const handleClose = () => {
+    if (drag.current && !busy) {
+      containerRef.current?.dispatchEvent(new Event('mp-dialog-drag'));
+    }
     if (!busy) onClose();
   };
 

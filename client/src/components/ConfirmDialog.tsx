@@ -51,6 +51,10 @@ export function ConfirmDialog({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || !isTopModal()) return;
+      if (e.repeat || panelRef.current?.dataset?.mpEntering) {
+        e.preventDefault();
+        return;
+      }
 
       const active = document.activeElement as HTMLElement | null;
       const tag = active?.tagName;

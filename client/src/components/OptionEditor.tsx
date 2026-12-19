@@ -1203,13 +1203,11 @@ function OptionSelectComboBox({
 
   const closeDropdown = useCallback(() => {
     setOpen(false);
-    setSearchQuery('');
     setActiveIndex(-1);
   }, []);
 
   const closeAndFocusTrigger = useCallback(() => {
     setOpen(false);
-    setSearchQuery('');
     setActiveIndex(-1);
     triggerRef.current?.focus({ preventScroll: true });
   }, []);
@@ -1223,6 +1221,7 @@ function OptionSelectComboBox({
   });
 
   const openDropdown = () => {
+    // Keep the filtered list stable throughout the previous exit animation.
     setSearchQuery('');
     const idx = options.findIndex((opt) => opt.value === value);
     setActiveIndex(idx >= 0 ? idx : options.length > 0 ? 0 : -1);

@@ -17,7 +17,8 @@ export function dialogOrigin() {
 
 function handleActivation(event: MouseEvent) {
   const el = event.target instanceof Element ? event.target.closest<HTMLElement>(actionable) : null;
-  if (!el || el.matches(':disabled,[aria-disabled=true]') || !motionAllowed()) return;
+  if (!(el instanceof HTMLElement) || el.matches(':disabled,[aria-disabled=true]') ||
+      el.closest('[data-mp-entering]') || !motionAllowed()) return;
   activation = el;
   window.setTimeout(() => { if (activation === el) activation = null; }, 0);
   if (!el.matches('button') || el.matches('[role=switch],[role=checkbox],[data-selection-key]')) return;
@@ -41,7 +42,7 @@ function handleActivation(event: MouseEvent) {
   const ripple = wave.animate([
     { clipPath: 'circle(0px' + at, opacity: 0.22 },
     { clipPath: 'circle(' + radius + 'px' + at, opacity: 0 },
-  ], { duration: 360, easing: 'ease-out' });
+  ], { duration: 360, easing: 'ease-out', fill: 'forwards' });
   const clear = () => {
     wave.remove();
     window.removeEventListener('scroll', clear, true);
