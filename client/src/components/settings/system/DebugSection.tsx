@@ -273,7 +273,6 @@ export function DebugSection() {
                         position === pos
                           ? 'mp-btn-selected'
                           : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary'
-                          : 'bg-bg-elevated border-border text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                       }`}
                     >
                       {t(`debug.debugOverlayPos.${pos}`)}
