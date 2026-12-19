@@ -728,6 +728,12 @@ export default {
     }
 },
   // Common
+  picker: {
+    time: 'Time',
+    hour: 'Hour',
+    minute: 'Min',
+    tomorrow: 'Tomorrow',
+  },
   common: {
     retry: "Retry",
     more: "More",

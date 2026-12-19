@@ -728,6 +728,12 @@ export default {
     }
 },
   // 通用
+  picker: {
+    time: '時間',
+    hour: '時',
+    minute: '分',
+    tomorrow: '明天',
+  },
   common: {
     retry: "重試",
     more: "更多",
