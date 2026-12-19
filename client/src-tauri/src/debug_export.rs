@@ -151,7 +151,12 @@ impl Report {
         let start = self.rows.len();
         serde_json::to_writer(&mut self.rows, &row).expect("in-memory JSON");
         self.rows.push(b'\n');
-        if row["failure"] == true && self.failures.len() < 100_000 {
+        if self.rows.len() > 22_000_000 {
+            self.rows.truncate(start);
+            self.incomplete = true;
+            return false;
+        }
+        if incident > 0 && row["failure"] == true && self.failures.len() < 100_000 {
             use std::fmt::Write as _;
             let time = row["at"]
                 .as_u64()
@@ -180,11 +185,6 @@ impl Report {
                     .unwrap_or("error")
             );
         }
-        if self.rows.len() > 22_000_000 {
-            self.rows.truncate(start);
-            self.incomplete = true;
-            return false;
-        }
         self.count += 1;
         true
     }
@@ -212,39 +212,37 @@ impl Report {
                 if n == 0 {
                     break;
                 }
-                if n > remaining || n > 65536 {
+                if n > remaining {
                     self.incomplete = true;
-                    if n > 65536 {
-                        // Skip exactly to the end of this oversized line so the
-                        // next valid event is still read, and charge its bytes.
-                        loop {
-                            let consumed = if reader.buffer().contains(&b'\n') {
-                                let buffer = reader.fill_buf().map_err(|e| e.to_string())?;
-                                buffer
-                                    .iter()
-                                    .position(|b| *b == b'\n')
-                                    .map(|i| i + 1)
-                                    .unwrap_or(buffer.len())
-                            } else {
-                                reader.fill_buf().map_err(|e| e.to_string())?.len()
-                            };
-                            if consumed == 0 {
-                                break;
-                            }
-                            reader.consume(consumed);
-                            remaining = remaining.saturating_sub(consumed);
-                            if remaining == 0 {
-                                return Ok(());
-                            }
-                            if reader.buffer().contains(&b'\n') {
-                                break;
-                            }
-                        }
-                        continue;
-                    }
                     return Ok(());
                 }
                 remaining -= n;
+                if n > 65536 {
+                    self.incomplete = true;
+                    if !line.ends_with(b"\n") {
+                        // Skip exactly to the end of this oversized line so the
+                        // next valid event is still read, and charge its bytes.
+                        loop {
+                            let buf = reader.fill_buf().map_err(|e| e.to_string())?;
+                            if buf.is_empty() {
+                                break;
+                            }
+                            let (consumed, found_nl) = match buf.iter().position(|b| *b == b'\n') {
+                                Some(pos) => (pos + 1, true),
+                                None => (buf.len(), false),
+                            };
+                            reader.consume(consumed);
+                            if consumed > remaining {
+                                return Ok(());
+                            }
+                            remaining -= consumed;
+                            if found_nl {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 match serde_json::from_slice(&line) {
                     Ok(e) => {
                         if !self.push(&e, i + 1) {
@@ -289,44 +287,26 @@ pub(crate) async fn export_debug_island(
     selection: Option<Vec<Value>>,
     missing: Option<u64>,
 ) -> Result<String, String> {
-    let filtered = match (window.label(), selection.is_some()) {
-        ("main", false) => false,
-        ("debug-overlay", true) => true,
+    let events = match (window.label(), selection) {
+        ("debug-overlay", Some(events)) => events,
         _ => return Err("Invalid island export scope".into()),
     };
-    tauri::async_runtime::spawn_blocking(move || build_export(filtered, selection, missing))
+    tauri::async_runtime::spawn_blocking(move || build_export(events, missing.unwrap_or_default()))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn build_export(
-    filtered: bool,
-    selection: Option<Vec<Value>>,
-    missing: Option<u64>,
-) -> Result<String, String> {
-    let (events, gaps) = match selection {
-        Some(events) => (events, missing.unwrap_or_default()),
-        None => {
-            let (events, gaps) = debug_trace::snapshot();
-            (events.into_iter().map(|event| (*event).clone()).collect(), gaps)
-        }
-    };
+fn build_export(events: Vec<Value>, gaps: u64) -> Result<String, String> {
     let mut report = Report::default();
     for e in &events {
         if !report.push(e, 0) {
             break;
         }
     }
-    if !filtered {
-        let dir = debug_incidents::directory().ok_or("Island archive unavailable")?;
-        report.incidents(dir, debug_incidents::now())?;
-    }
-    let manifest = format!("MaaPetit debug island v1\nclient={}\nfiltered={}\nevents={}\ngaps={}\nincomplete={}\nincident=0: current selection or live buffer; 1+: saved incidents, newest first. Times are Unix milliseconds. Instance numbers are local aliases. Raw text and images excluded.\n",
-            env!("CARGO_PKG_VERSION"),filtered,report.count,gaps,report.incomplete);
+    let manifest = format!("MaaPetit debug island v1\nclient={}\nfiltered=true\nevents={}\ngaps={}\nincomplete={}\nincident=0: current selection or live buffer; 1+: saved incidents, newest first. Times are Unix milliseconds. Instance numbers are local aliases. Raw text and images excluded.\n",
+            env!("CARGO_PKG_VERSION"), report.count, gaps, report.incomplete);
     let path = maapetit_core::export_island_report(&report.rows, &manifest)?;
-    if filtered {
-        let _ = tauri_plugin_opener::reveal_item_in_dir(&path);
-    }
+    let _ = tauri_plugin_opener::reveal_item_in_dir(&path);
     Ok(path)
 }
 
@@ -360,5 +340,31 @@ mod tests {
         let mut report = Report::default();
         report.incidents(dir.path(), 86_400_001).unwrap();
         assert_eq!(report.count, 1);
+    }
+    #[test]
+    fn oversized_line_skips_cleanly_to_next_valid_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let padding = "x".repeat(70_000);
+        let content = format!(
+            "{{\"cursor\":1,\"at\":1,\"detail\":\"{padding}\"}}\n{{\"cursor\":2,\"at\":2,\"source\":\"Core\",\"message\":\"StateChanged\"}}\n"
+        );
+        std::fs::write(dir.path().join("incident-9999-2-3.jsonl"), content).unwrap();
+        let mut report = Report::default();
+        report.incidents(dir.path(), 86_400_001).unwrap();
+        assert!(report.incomplete);
+        assert_eq!(report.count, 1);
+        let row: Value = serde_json::from_slice(&report.rows).unwrap();
+        assert_eq!(row["cursor"], 2);
+        assert_eq!(row["callback"], "StateChanged");
+    }
+
+    #[test]
+    fn saved_failures_summary_only_includes_saved_incidents() {
+        let mut report = Report::default();
+        let fail = json!({"cursor":1,"at":50,"instance":"a","source":"Maa","message":"Tasker.Task.Failed","error":"timeout"});
+        assert!(report.push(&fail, 0));
+        assert!(report.failures.is_empty());
+        assert!(report.push(&fail, 1));
+        assert!(report.failures.starts_with("#1  "));
     }
 }

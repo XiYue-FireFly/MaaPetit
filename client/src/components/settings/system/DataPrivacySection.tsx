@@ -46,7 +46,6 @@ export function DataPrivacySection() {
     downloadStatus,
     installStatus,
     downloadSavePath,
-    backendOS,
   } = useAppStore(
     useShallow((state) => ({
       instances: state.instances,
@@ -65,7 +64,6 @@ export function DataPrivacySection() {
       downloadStatus: state.downloadStatus,
       installStatus: state.installStatus,
       downloadSavePath: state.downloadSavePath,
-      backendOS: state.backendOS,
     })),
   );
   const explorationActive = useExplorationStore(
@@ -176,8 +174,7 @@ export function DataPrivacySection() {
     }
   };
 
-  const [islandReport, setIslandReport] = useState(false);
-  const { exportModal, handleExportLogs, handleExportIsland, closeExportModal, openExportedFile } = useExportLogs();
+  const { exportModal, handleExportLogs, closeExportModal, openExportedFile } = useExportLogs();
   const tauriRuntime = isTauri();
   // 调试 / 开发版本禁用遥测开关（不可开启）
   const telemetryBlocked = isTelemetryBlockedByBuild(projectInterface);
@@ -232,7 +229,7 @@ export function DataPrivacySection() {
           <div className="mp-set-row-right">
             <button
               type="button"
-              onClick={() => { setIslandReport(false); void handleExportLogs(); }}
+              onClick={() => void handleExportLogs()}
               disabled={exportModal.show && exportModal.status === 'exporting'}
               className="mp-btn mp-btn-sm disabled:opacity-45 disabled:cursor-not-allowed"
             >
@@ -249,25 +246,6 @@ export function DataPrivacySection() {
             </button>
           </div>
         </div>
-
-        {tauriRuntime && backendOS === 'windows' && (
-          <div className="mp-set-row">
-            <div className="mp-set-row-left">
-              <div className="mp-set-row-label">{t('debug.islandReport')}</div>
-              <p className="text-xs text-text-secondary">{t('debug.islandReportHint')}</p>
-            </div>
-            <div className="mp-set-row-right">
-              <button
-                type="button"
-                className="mp-btn mp-btn-sm disabled:opacity-45"
-                disabled={exportModal.status === 'exporting'}
-                onClick={() => { setIslandReport(true); void handleExportIsland(); }}
-              >
-                {t('debug.exportIsland')}
-              </button>
-            </div>
-          </div>
-        )}
 
         <>
           <div className="mp-set-row">
@@ -522,8 +500,7 @@ export function DataPrivacySection() {
         show={exportModal.show}
         status={exportModal.status === 'idle' ? 'exporting' : exportModal.status}
         zipPath={exportModal.zipPath}
-        hint={islandReport ? t('debug.islandReportHint') : undefined}
-        error={exportModal.error === 'NO_ISLAND_EVENTS' ? t('debug.emptyIsland') : exportModal.error}
+        error={exportModal.error}
         onClose={closeExportModal}
         onOpen={openExportedFile}
       />
