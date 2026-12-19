@@ -36,12 +36,14 @@
 }
 .fishing-glass:hover::after { opacity: .78; transition-duration: 140ms; }
 .fishing-glass:active::after { opacity: 1; --strength: .22; transition-duration: 60ms; }
-@media (prefers-reduced-motion: no-preference) {
-  .fishing-glass .fishing-detail { animation: fishing-reveal 200ms ease-out; }
-  @keyframes fishing-reveal {
-    from { opacity: 0; transform: translateY(-5px); }
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .fishing-glass::after { transition: none; --beam-x: 50%; --beam-y: 0%; }
+}
+
+.fishing-glass [aria-expanded="true"] > .island-chevron { transform: rotate(180deg); }
+.fishing-glass [data-island-body] { transform-origin: top center; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-mp-motion="off"]) .fishing-glass .island-chevron {
+    transition: transform 340ms cubic-bezier(.25, 1.5, .4, 1);
+  }
 }
