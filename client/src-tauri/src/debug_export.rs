@@ -157,39 +157,37 @@ impl Report {
                 if n == 0 {
                     break;
                 }
-                if n > remaining || n > 65536 {
+                if n > remaining {
                     self.incomplete = true;
-                    if n > 65536 {
-                        // Skip exactly to the end of this oversized line so the
-                        // next valid event is still read, and charge its bytes.
-                        loop {
-                            let consumed = if reader.buffer().contains(&b'\n') {
-                                let buffer = reader.fill_buf().map_err(|e| e.to_string())?;
-                                buffer
-                                    .iter()
-                                    .position(|b| *b == b'\n')
-                                    .map(|i| i + 1)
-                                    .unwrap_or(buffer.len())
-                            } else {
-                                reader.fill_buf().map_err(|e| e.to_string())?.len()
-                            };
-                            if consumed == 0 {
-                                break;
-                            }
-                            reader.consume(consumed);
-                            remaining = remaining.saturating_sub(consumed);
-                            if remaining == 0 {
-                                return Ok(());
-                            }
-                            if reader.buffer().contains(&b'\n') {
-                                break;
-                            }
-                        }
-                        continue;
-                    }
                     return Ok(());
                 }
                 remaining -= n;
+                if n > 65536 {
+                    self.incomplete = true;
+                    if !line.ends_with(b"\n") {
+                        // Skip exactly to the end of this oversized line so the
+                        // next valid event is still read, and charge its bytes.
+                        loop {
+                            let buf = reader.fill_buf().map_err(|e| e.to_string())?;
+                            if buf.is_empty() {
+                                break;
+                            }
+                            let (consumed, found_nl) = match buf.iter().position(|b| *b == b'\n') {
+                                Some(pos) => (pos + 1, true),
+                                None => (buf.len(), false),
+                            };
+                            reader.consume(consumed);
+                            if consumed > remaining {
+                                return Ok(());
+                            }
+                            remaining -= consumed;
+                            if found_nl {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 match serde_json::from_slice(&line) {
                     Ok(e) => {
                         if !self.push(&e, i + 1) {
@@ -278,5 +276,21 @@ mod tests {
         let mut report = Report::default();
         report.incidents(dir.path(), 86_400_001).unwrap();
         assert_eq!(report.count, 1);
+    }
+    #[test]
+    fn oversized_line_skips_cleanly_to_next_valid_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let padding = "x".repeat(70_000);
+        let content = format!(
+            "{{\"cursor\":1,\"at\":1,\"detail\":\"{padding}\"}}\n{{\"cursor\":2,\"at\":2,\"source\":\"Core\",\"message\":\"StateChanged\"}}\n"
+        );
+        std::fs::write(dir.path().join("incident-9999-2-3.jsonl"), content).unwrap();
+        let mut report = Report::default();
+        report.incidents(dir.path(), 86_400_001).unwrap();
+        assert!(report.incomplete);
+        assert_eq!(report.count, 1);
+        let row: Value = serde_json::from_slice(&report.rows).unwrap();
+        assert_eq!(row["cursor"], 2);
+        assert_eq!(row["callback"], "StateChanged");
     }
 }
