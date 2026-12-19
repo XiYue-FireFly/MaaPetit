@@ -1018,6 +1018,7 @@ export default {
     fishingIslandThemeAurora: 'Aurora Starlight',
     fishingIslandThemeSystem: 'Follow App Theme',
     fishingIslandCollapseMode: 'Collapse & Wake Behavior',
+    fishingIslandCollapsePinnedHeader: 'Keep summary visible (hover to show details)',
     fishingIslandCollapseAutoDot: 'Auto-shrink to orb after inactivity (hover to expand)',
     fishingIslandCollapseHoverOnly: 'Keep as orb by default (hover to reveal pill)',
     fishingIslandCollapseNever: 'Never shrink (always keep pill visible)',
