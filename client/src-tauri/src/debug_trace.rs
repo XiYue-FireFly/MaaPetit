@@ -89,12 +89,6 @@ pub(crate) fn enable(active: bool) {
     }
 }
 
-pub(crate) fn snapshot() -> (Vec<Value>, u64) {
-    let trace = TRACE.lock().unwrap();
-    (trace.entries.iter().map(|(_, event)| event.clone()).collect(),
-        trace.next.saturating_sub(trace.entries.len() as u64))
-}
-
 pub(crate) fn active() -> bool {
     ENABLED.load(Ordering::Acquire)
 }
