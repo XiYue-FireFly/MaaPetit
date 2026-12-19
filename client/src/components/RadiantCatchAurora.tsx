@@ -14,8 +14,8 @@ export function RadiantCatchAurora() {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return subscribeRadiantCatch(({ instance_id, data }) => {
-      if (document.visibilityState !== 'visible') return;
       const showFallback = () => {
+        if (document.visibilityState !== 'visible') return;
         setPulseKey(current => (current ?? 0) + 1);
         if (timerRef.current) clearTimeout(timerRef.current);
         timerRef.current = setTimeout(() => {

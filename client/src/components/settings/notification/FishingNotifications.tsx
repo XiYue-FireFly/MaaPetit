@@ -73,7 +73,7 @@ export function FishingNotifications({ language, enabled, whale, onStyleChange, 
           <div className="mp-segmented" role="group" aria-label={t('radiantCatch.style')}>
             {([false, true] as const).map(value => (
               <button key={String(value)} type="button" aria-pressed={whale === value}
-                disabled={!enabled} onClick={() => onStyleChange(value)}
+                onClick={() => onStyleChange(value)}
                 className={whale === value ? 'mp-segmented-item is-active' : 'mp-segmented-item'}>
                 {t(value ? 'radiantCatch.whale' : 'radiantCatch.glow')}
               </button>
@@ -86,7 +86,6 @@ export function FishingNotifications({ language, enabled, whale, onStyleChange, 
             <span className="text-text-muted">{t('notificationReport.previewTitle')}</span>
             <div className="font-medium text-text-primary">{t('radiantCatch.notificationTitle', sample)}</div>
             <div>{t('radiantCatch.notificationFallback', sample)}</div>
-            <div>{t('radiantCatch.fallbackFish', sample)} · {t('radiantCatch.pond', sample)}</div>
           </div>
         </div>
         <p className="px-4 py-3 text-xs font-semibold border-t border-border">

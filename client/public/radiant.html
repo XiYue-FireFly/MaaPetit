@@ -199,13 +199,8 @@
         function line(x, y, x1, y1, ...colors) {
           return stops(g.createLinearGradient(x, y, x1, y1), colors);
         }
-        const paths = new Map();
         function path(d, color, stroke, width = 1) {
-          let p = paths.get(d);
-          if (!p) {
-            p = new Path2D(d);
-            paths.set(d, p);
-          }
+          const p = new Path2D(d);
           if (color) {
             g.fillStyle = color;
             g.fill(p);

@@ -41,7 +41,7 @@ pub async fn show_radiant_catch(
     {
         use tokio::sync::Notify;
         let Some(target) = maapetit_maa::radiant_target(&state, &instance_id) else {
-            return Ok(false);
+            return Ok(maapetit_maa::is_radiant_stopped(&state, &instance_id));
         };
         let app = window.app_handle();
         let Some(rect) = native::foreground_rect(target.0) else {
@@ -184,9 +184,9 @@ mod native {
                 return Ok(true);
             }
             if !current() || !protected(window) {
-                return Ok(false);
+                return Ok(true);
             }
         }
-        Ok(false)
+        Ok(true)
     }
 }

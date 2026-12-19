@@ -1438,6 +1438,15 @@ fn radiant_instance_eligible(
     !stop_requested && has_controller && has_isolated_window && !competing_controller
 }
 
+pub fn is_radiant_stopped(state: &MaaState, id: &str) -> bool {
+    state
+        .instances
+        .try_lock()
+        .ok()
+        .and_then(|instances| instances.get(id).map(|instance| instance.stop.requested()))
+        .unwrap_or(false)
+}
+
 pub fn radiant_target(state: &MaaState, id: &str) -> Option<(u64, u64)> {
     let instances = state.instances.try_lock().ok()?;
     let instance = instances.get(id)?;
