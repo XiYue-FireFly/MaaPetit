@@ -2958,13 +2958,17 @@ export const useAppStore = create<AppState>()(
 
         forwardLogToStdout(log.message);
 
-        pushLogToBackend(instanceId, {
-          id: newLog.id,
-          timestamp: now.toISOString(),
-          type: newLog.type,
-          message: newLog.message,
-          html: newLog.html,
-        });
+        pushLogToBackend(
+          instanceId,
+          {
+            id: newLog.id,
+            timestamp: now.toISOString(),
+            type: newLog.type,
+            message: newLog.message,
+            html: newLog.html,
+          },
+          newLog.taskEvent?.taskId ?? newLog.feedbackOrigin?.taskId,
+        );
 
         const rawLimit = Number.isFinite(state.maxLogsPerInstance)
           ? state.maxLogsPerInstance

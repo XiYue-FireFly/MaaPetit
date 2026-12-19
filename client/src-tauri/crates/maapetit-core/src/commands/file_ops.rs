@@ -1109,7 +1109,8 @@ fn export_logs_blocking(
     let data_dir = get_app_data_dir()?;
     let debug_dir = data_dir.join(DEBUG_DIR);
 
-    if !debug_dir.exists() {
+    let (events, description) = diagnostics;
+    if !debug_dir.exists() && events.is_empty() {
         return Err("日志目录不存在".to_string());
     }
 
@@ -1139,9 +1140,13 @@ fn export_logs_blocking(
         .map_err(|e| format!("创建导出目录失败 [{}]: {}", out_dir.display(), e))?;
 
     let mut privacy = privacy::PublicExport::new(&data_dir)?;
-    let (maafw_logs, context) = privacy.collect(&data_dir)?;
+    let (maafw_logs, context) = if debug_dir.exists() {
+        privacy.collect(&data_dir)?
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let total_entries = context.len() + maafw_logs.len();
-    if total_entries == 0 {
+    if total_entries == 0 && events.is_empty() {
         return Err("没有可导出的日志文件".to_string());
     }
 
@@ -1152,10 +1157,13 @@ fn export_logs_blocking(
     // 64 KB 缓冲：deflate 输出的 chunk 经常几十到几百 KB，默认 8 KB 太小。
     let mut archive = BudgetedZip::new(BufWriter::with_capacity(64 * 1024, file));
 
-    let (events, description) = diagnostics;
     archive.add_diagnostics(&events, &description)?;
 
-    let mut omitted_context = archive.add_entries(context, CONTEXT_BUDGET_BYTES);
+    let context_limit = archive
+        .used_bytes()
+        .saturating_add(CONTEXT_BUDGET_BYTES)
+        .min(MAX_ARCHIVE_BYTES);
+    let mut omitted_context = archive.add_entries(context, context_limit);
 
     // 客户端与 Agent 各自最新一份 MaaFW 日志优先保留。
     let mut primary_maafw = Vec::with_capacity(2);
@@ -1760,5 +1768,18 @@ mod config_redaction_tests {
         assert!(!super::is_maafw_log_path(Path::new(
             "debug/agent/maafw.json"
         )));
+    }
+
+    #[test]
+    fn unified_export_includes_events_and_handles_empty_trace() {
+        let mut with_events = super::BudgetedZip::new(std::io::Cursor::new(Vec::new()));
+        with_events
+            .add_diagnostics(b"{\"cursor\":1,\"at\":1}\n", "Debug island: 1 events\n")
+            .unwrap();
+        assert_eq!(with_events.added, 2);
+
+        let mut empty_trace = super::BudgetedZip::new(std::io::Cursor::new(Vec::new()));
+        empty_trace.add_diagnostics(b"", "").unwrap();
+        assert_eq!(empty_trace.added, 0);
     }
 }

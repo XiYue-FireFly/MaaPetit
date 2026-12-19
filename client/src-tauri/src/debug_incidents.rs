@@ -336,7 +336,6 @@ pub(super) fn clear() -> Result<u64, String> {
         .map_err(|_| err())?
         .map_err(|_| err())
 }
-
 pub(super) fn start(dir: PathBuf) {
     if DIR.set(dir.clone()).is_err() {
         return;
@@ -365,7 +364,10 @@ pub(super) fn start(dir: PathBuf) {
                     }
                     Ok(Job::Append(batch)) => {
                         match write_batch(&dir, batch) {
-                            Ok(bytes) => written += bytes,
+                            Ok(bytes) => {
+                                written += bytes;
+                                FAILED.store(false, Ordering::Relaxed);
+                            }
                             Err(_) => FAILED.store(true, Ordering::Relaxed),
                         }
                         if written >= INCIDENT_BYTES as u64 {
