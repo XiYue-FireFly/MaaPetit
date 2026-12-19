@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useShallow } from 'zustand/react/shallow';
 
+import { isDebugMode } from '@/types/config';
+import { getInterfaceLangKey } from '@/i18n';
+import { resolveI18nText } from '@/services/contentResolver';
 import { useExplorationStore } from '@/services/explorationService';
 import { useAppStore } from '@/stores/appStore';
 import { isTauri } from '@/utils/paths';
@@ -23,13 +26,17 @@ function DebugOverlayActiveBridge() {
     let disposed = false;
     const unlisteners: Array<() => void> = [];
 
-    void listen<{ position?: string; customX?: number; customY?: number }>(
+    void listen<{ desktop?: boolean; position?: string; customX?: number; customY?: number }>(
       'debug-overlay-position-changed',
       (event) => {
         if (disposed || !event.payload) return;
         const { customX, customY } = event.payload;
         if (typeof customX === 'number' && typeof customY === 'number') {
-          setDebugOverlay({
+          setDebugOverlay(event.payload.desktop ? {
+            desktopPosition: 'custom',
+            desktopCustomX: Math.round(customX),
+            desktopCustomY: Math.round(customY),
+          } : {
             position: 'custom',
             customX: Math.round(customX),
             customY: Math.round(customY),
@@ -37,6 +44,13 @@ function DebugOverlayActiveBridge() {
         }
       },
     ).then((fn) => {
+      if (disposed) fn();
+      else unlisteners.push(fn);
+    });
+
+    void listen<string>('debug-island-mode', ({ payload }) => {
+      if (!disposed && isDebugMode(payload)) setDebugOverlay({ islandMode: payload, islandHover: true });
+    }).then(fn => {
       if (disposed) fn();
       else unlisteners.push(fn);
     });
@@ -71,7 +85,37 @@ function DebugOverlayActiveBridge() {
     };
   }, [setDebugOverlay]);
 
+  const islandTails = useRef(new Map<string, string>());
   const forwardLogsFromState = useCallback((state: ReturnType<typeof useAppStore.getState>) => {
+    if (state.debugOverlay.island) {
+      const tails = islandTails.current;
+      for (const key of tails.keys()) {
+        if (!state.instanceLogs[key]?.length) tails.delete(key);
+      }
+      for (const [instance, entries] of Object.entries(state.instanceLogs)) {
+        if (!entries.length) continue;
+        const tail = tails.get(instance);
+        let first = entries.length;
+        if (tail === undefined) {
+          // Do not replay the entire persisted log on every window open.
+          first = Math.max(0, entries.length - 12);
+        } else {
+          while (first > 0 && entries[first - 1].id !== tail) first--;
+        }
+        tails.set(instance, entries[entries.length - 1].id);
+        for (let i = first; i < entries.length; i++) {
+          const entry = entries[i];
+          // Agent stdout/stderr are already captured directly at the event sink.
+          if (entry.type === 'agent') continue;
+          void invoke('push_debug_overlay_ui_log', { entry: {
+            id: entry.id, instance, source: 'ui', level: entry.type,
+            ts: entry.timestamp, task_id: entry.taskEvent?.taskId ?? entry.feedbackOrigin?.taskId,
+            message: entry.message.slice(0, 1600), truncated: entry.message.length > 1600,
+          } }).catch(err => loggers.app.warn('Debug HUD', err));
+        }
+      }
+      return;
+    }
     const activeInst =
       state.instances.find((i) => i.isRunning) ??
       state.instances.find((i) => i.id === state.activeInstanceId) ??
@@ -90,6 +134,7 @@ function DebugOverlayActiveBridge() {
         if (idx >= seedStart) {
           void invoke('push_debug_overlay_ui_log', {
             entry: {
+              instance: activeInst.id,
               id: entry.id,
               ts:
                 entry.timestamp instanceof Date
@@ -115,6 +160,7 @@ function DebugOverlayActiveBridge() {
       }
       void invoke('push_debug_overlay_ui_log', {
         entry: {
+          instance: activeInst.id,
           id: entry.id,
           ts:
             entry.timestamp instanceof Date
@@ -169,15 +215,42 @@ function DebugOverlayActiveBridge() {
  * - 仅在 Windows 桌面端且调试悬浮窗开启时挂载 `DebugOverlayActiveBridge`。
  */
 export function DebugOverlaySyncBridge({ ready }: { ready: boolean }) {
-  const { debugOverlay, language, backendOS, anyInstanceRunning } = useAppStore(
+  const { debugOverlay, glassTheme, language, backendOS, anyInstanceRunning } = useAppStore(
     useShallow((state) => ({
       debugOverlay: state.debugOverlay,
+      glassTheme: state.fishingOverlay.enabled && state.fishingOverlay.islandTheme !== 'system'
+        ? state.fishingOverlay.islandTheme : state.theme,
       language: state.language,
       backendOS: state.backendOS,
       anyInstanceRunning: state.instances.some((inst) => inst.isRunning),
     })),
   );
 
+  const metadata = useAppStore(useShallow(state => state.debugOverlay.enabled && state.debugOverlay.island ? {
+    language: state.language, projectInterface: state.projectInterface, interfaceTranslations: state.interfaceTranslations,
+    instances: state.instances, maaTaskIdMapping: state.maaTaskIdMapping, taskIdToName: state.taskIdToName,
+  } : null));
+  const labels = useMemo(() => {
+    const state = metadata;
+    const result: Record<string, string> = {};
+    if (!state) return result;
+    const translations = state.interfaceTranslations[getInterfaceLangKey(state.language)];
+    for (const task of state.projectInterface?.task ?? []) {
+      const label = resolveI18nText(task.label, translations) || task.name;
+      result['name:' + task.name] = label;
+      if (task.entry) result['entry:' + task.entry] = label;
+    }
+    for (const inst of state.instances) {
+      result['instance:' + inst.id] = inst.name;
+      for (const [id, selectedId] of Object.entries(state.maaTaskIdMapping[inst.id] ?? {})) {
+        const task = inst.selectedTasks.find(item => item.id === selectedId);
+        if (task) result['task:' + inst.id + ':' + id] = task.customName ||
+          result['name:' + task.taskName] || state.taskIdToName[Number(id)] || task.taskName;
+      }
+    }
+    for (const [id, label] of Object.entries(state.taskIdToName)) result['id:' + id] = label;
+    return result;
+  }, [metadata]);
   const explorationEnabled = useExplorationStore((state) => state.enabled);
   const taskRunning = explorationEnabled || anyInstanceRunning;
 
@@ -196,13 +269,21 @@ export function DebugOverlaySyncBridge({ ready }: { ready: boolean }) {
     const visible =
       debugOverlay.enabled && (debugOverlay.showMode === 'always' || taskRunning);
 
+    const desktop = !!debugOverlay.island && debugOverlay.placementMode === 'desktop';
     void invoke('sync_debug_overlay', {
       options: {
         enabled: debugOverlay.enabled,
         visible,
-        position: debugOverlay.position,
-        customX: debugOverlay.customX ?? null,
-        customY: debugOverlay.customY ?? null,
+        island: !!debugOverlay.island,
+        glassTheme,
+        debugLabels: labels,
+        islandMode: debugOverlay.islandMode,
+        islandAutoHide: !!debugOverlay.islandAutoHide,
+        islandHover: debugOverlay.islandHover !== false,
+        desktop,
+        position: desktop ? debugOverlay.desktopPosition ?? 'top-center' : debugOverlay.position,
+        customX: (desktop ? debugOverlay.desktopCustomX : debugOverlay.customX) ?? null,
+        customY: (desktop ? debugOverlay.desktopCustomY : debugOverlay.customY) ?? null,
         collapsed: debugOverlay.collapsed,
         antiCapture: debugOverlay.antiCapture,
         clickThroughLocked: debugOverlay.clickThroughLocked,
@@ -216,7 +297,7 @@ export function DebugOverlaySyncBridge({ ready }: { ready: boolean }) {
     }).catch((err) => {
       loggers.app.warn('同步调试悬浮窗失败:', err);
     });
-  }, [isWindowsTauri, debugOverlay, taskRunning, language]);
+  }, [isWindowsTauri, debugOverlay, taskRunning, language, glassTheme, labels]);
 
-  return isWindowsTauri && debugOverlay.enabled ? <DebugOverlayActiveBridge /> : null;
+  return isWindowsTauri && debugOverlay.enabled ? <DebugOverlayActiveBridge key={debugOverlay.island ? 'island' : 'classic'} /> : null;
 }
