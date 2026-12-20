@@ -704,8 +704,8 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
       {/* 报告类型切换条：渔获报告 / 赶海报告 / 捕虫报告 */}
       <PageToolbar className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-[1_1_620px] flex-col items-start gap-2 sm:flex-row sm:items-center">
-          <div className={`min-w-0 max-w-full items-center gap-2 ${
-            sortedAccounts.length > 1 || activeAccount?.uid ? 'flex' : 'hidden lg:flex empty:!hidden'
+          <div className={`flex min-w-0 flex-nowrap items-center gap-2 max-w-full ${
+            sortedAccounts.length > 1 || activeAccount?.uid ? '' : 'max-lg:hidden empty:hidden'
           }`}>
             {sortedAccounts.length > 1 ? (
               <SelectDropdown
