@@ -198,3 +198,32 @@ Full migration is on hold. WebView remains the default and the debug island stay
 All entries are pending. Require repeatable same-machine resource comparisons, physical display changes and failure recovery evidence before resuming. For migration, capture production collapsed and expanded states, drawers, rare alerts, debug replay and empty data. Record submissions and resource curves during idle, number updates, expansion, hiding and restoration.
 
 Three isolated runs on Windows 10.0.26300 at `9905102c` used eight samples per phase per run. Median idle private memory was 2.926 MiB disabled, 273.012 MiB for WebView and 291.898 MiB for the hybrid. Median CPU was 0%, 62.660% and 6.758% of one core. Restore acknowledgement increased from 110 to 172 ms. The hybrid retains the WebView process tree. Its incremental private memory of about 289 MiB exceeds the 30 MiB goal. Investigate moving subscriptions and input out of the resident WebView before repeating the comparison.
+
+### Windows hardware and eight-hour validation
+
+Pin the build, OS, drivers, graphics, dimensions and input. Use a fresh output directory and record hardware and power mode. Set diagnostics first, then launch the desktop app from that terminal. For multiple processes select the correct PID and timeline in isolated data directories. The sampler reads only new events and reports initial, peak, final and missing values for the host and WebView2 descendants. Collect observations before the second script. Restart after clearing diagnostics.
+
+```powershell
+$env:MAAPETIT_ISLAND_DIAGNOSTICS = '1'
+# Start the desktop application after setting the variable.
+$hostPid = (Get-Process MaaPetit -ErrorAction Stop | Select-Object -First 1).Id
+uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_soak.py --pid $hostPid --seconds 28800 --interval 10 --out .build/soak-1 --timeline debug/island-timeline.jsonl
+uv run --no-project python scripts/island_acceptance.py .build/observations.json
+Remove-Item Env:MAAPETIT_ISLAND_DIAGNOSTICS
+```
+
+| Scope | Status and reason | Reproduction and evidence |
+| --- | --- | --- |
+| OS and GPU | Untested across Windows 10 and 11 machines | Repeat on integrated and discrete GPUs, record builds and drivers. Rotate disabled, WebView and prototype runs three times. |
+| Displays | Untested on physical mixed-DPI monitors | At 100%, 125%, 150% and 175%, drag to a negative-coordinate display, change resolution, disconnect and restore it. Check hit targets and work area recovery. |
+| Game and window | Untested without live gameplay | Start, minimize and exit the game, toggle rapidly, test lock, click-through, topmost, desktop placement and following. Record focus and visible business window count. |
+| Capture and recovery | Untested on real capture hardware and device failure | Reproduce the pond reticle case in #914 and verify safe hiding on protection failure. Exercise initial and subsequent draw faults. Record recovery and window count. Test actual device loss separately. |
+| Themes and input | Incomplete matrix, static samples only | Repeat collapse, hover, expansion, reversal, drawers, changing digits and rare alerts in each language and light, dark and aurora. Compare against identical production inputs. |
+| Ledger | Untested with two accounts and instances | Alternate fishing, insects and shore, corrections, reconnect and final harvest at stop. Compare video with committed records and then display. Check totals, revenue, discoveries, sessions and duplicates per instance. |
+| Latency | Actual presentation unverified | Use one clock for confirmation or scene request and first visible output. Check P95 against 100 and 150 ms respectively. Use timeline stages to locate writes, delivery and waits. |
+| Soak | Untested for eight continuous hours of gameplay | Repeat the command above. Alternate idle, sustained catches, expanded and hidden phases. Compare hourly resource curves at matching states and after recovery. Collect draws, wakes and active timers separately via ETW and debugger. |
+| Resources | Full client not measured by isolated replay | Subtract disabled values. Target at most 30 MiB incremental static private memory, at least 50% less incremental memory than WebView, no idle submissions, at most 0.5% of one core and 0.5 percentage points GPU increase. Skip ratios with missing or nonpositive denominators. |
+
+Observations are a JSON array. Each item contains only `kind` (`harvest` or `scene`), `start_us`, `shown_us` and `applications`. Use microseconds and nearest-rank P95. Match redacted video to the ledger and count actual applications. Filtered retries count once. For a visible harvest without confirmation use null timestamps and zero applications. For a confirmed delivery miss use the start, null end and zero applications. For incomplete evidence use null end and null applications. Require zero duplicate applications. Review missing final events, count mismatches, persistent growth, missing samples and trace gaps manually. Duration alone cannot establish acceptance.
+
+Run `diagnostics.diagnostic_image(frame, full_frame=True)` before saving game frames and inspect names, chat and UID. Keep raw logs, timelines and local paths out of the repository. Share only reviewed, redacted summaries and images.
