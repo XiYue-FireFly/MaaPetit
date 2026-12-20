@@ -89,7 +89,7 @@ jobs:
               - 'CHANGELOG.md'
               - 'LICENSE'
               - 'THIRD_PARTY_NOTICES.md'
-              - 'src/maapetit/mcp.py'
+              - 'src/maapetit/mcp/**'
               - 'tests/test_docs_and_mcp.py'
               - '.github/workflows/ci.yml'
             github_yaml:
