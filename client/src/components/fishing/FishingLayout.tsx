@@ -18,7 +18,7 @@ function LayoutRow({ id, name, visible, last, onToggle }: {
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
   return (
-    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, zIndex: isDragging ? 1 : undefined }}
+    <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform && { ...transform, x: 0, scaleX: 1, scaleY: 1 }), transition, zIndex: isDragging ? 1 : undefined }}
       className="relative flex items-center gap-2 rounded-lg border border-border bg-bg-canvas p-1">
       <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={name}
         className="mp-icon-btn cursor-grab touch-none">
@@ -43,7 +43,8 @@ export function FishingLayout({ modules }: { modules: Record<Section, ReactNode>
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  function save(next: Layout) {
+  function save(candidate: Layout) {
+    const next = normalizeLayout(candidate);
     setLayout(next);
     try { localStorage.setItem(storageKey, JSON.stringify(next)); }
     catch { /* Keep the in-memory layout when storage is unavailable. */ }

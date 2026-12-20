@@ -1,4 +1,4 @@
-import { sessionStrategies } from '../utils/fishingStrategy';
+import { sessionStrategies } from '@/utils/fishingStrategy';
 import { FishingLayout } from './fishing/FishingLayout';
 import { useStatsTab } from '@/hooks/useStatsTab';
 import {
