@@ -273,6 +273,7 @@ function dayRarityCounts(
 
 export function FishingReportPanel({
   data,
+  runId,
   expectedAccountKey,
   loading,
   error,
@@ -291,6 +292,7 @@ export function FishingReportPanel({
   onChangeProfitSettings: externalOnChangeProfitSettings,
 }: {
   data: FishingStatsResponse | null;
+  runId?: string;
   expectedAccountKey?: string;
   loading: boolean;
   error: string;
@@ -598,6 +600,7 @@ export function FishingReportPanel({
     () =>
       buildFishingScopeSnapshot({
         scope: timeScope,
+        runId,
         daysMap,
         totals: data?.stats?.totals,
         todayKey,
@@ -606,7 +609,7 @@ export function FishingReportPanel({
         fishFilter,
         profitSettings,
       }),
-    [data?.stats?.totals, daysMap, fishFilter, knownFishRarity, monthKey, profitSettings, timeScope, todayKey],
+    [data?.stats?.totals, daysMap, fishFilter, knownFishRarity, monthKey, profitSettings, runId, timeScope, todayKey],
   );
 
   const scopeBadgeCounts = useMemo(() => {

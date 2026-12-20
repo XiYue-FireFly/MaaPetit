@@ -1,3 +1,5 @@
+import { petitServerDayKey } from '@/stores/accountStateStore';
+import { commitCursor, findRunLedger, runSession, sameSnapshot, withReadTimeout, type SessionCommit } from './harvestSnapshot';
 import { resolvePreferredAccountKey } from './fishingAccounts';
 import type { FishingStatsResponse } from './fishingStats';
 
@@ -10,22 +12,11 @@ function preferredKey(response: FishingStatsResponse) {
   );
 }
 
-// 统计来自 JSON。更新时间可能相同，且 Rust 会按运行状态修正 session，不能只比较时间戳。
-// 逐项比较避免序列化或长期缓存第二份完整账本。
-function sameSnapshot(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  const keys = Object.keys(a);
-  if (keys.length !== Object.keys(b).length) return false;
-  return keys.every((key) => Object.prototype.hasOwnProperty.call(b, key)
-    && sameSnapshot(Reflect.get(a, key), Reflect.get(b, key)));
-}
-
 /** 串行刷新悬浮窗统计。慢请求期间跳过轮询，变更通知则合并为一次补读。 */
 export function createFishingOverlayLoader(
   read: (accountKey: string | null) => Promise<FishingStatsResponse>,
-  publish: (response: FishingStatsResponse) => void,
+  publish: (response: FishingStatsResponse, owner?: string) => void,
+  readCandidate: (key: string) => Promise<FishingStatsResponse> = read,
 ) {
   let hint: string | null = null;
   let inFlight = false;
@@ -34,6 +25,14 @@ export function createFishingOverlayLoader(
   let scope: string | undefined;
   let previous: FishingStatsResponse | null = null;
   let publishedHour = -1;
+  let runId: string | null = null;
+  let settled = false;
+  let pairedScope: string | undefined;
+  let journalTimer: ReturnType<typeof setTimeout> | undefined;
+  let target: SessionCommit['data'] | undefined;
+  const accept = commitCursor();
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
   let timer: ReturnType<typeof setInterval> | undefined;
   let intervalMs = 0;
 
@@ -49,9 +48,10 @@ export function createFishingOverlayLoader(
         pending = false;
         const current = generation;
         try {
-          let response = await read(hint);
-          if (current !== generation) continue;
-          const preferred = preferredKey(response);
+          const valid = () => current === generation;
+          let response = runId ? await withReadTimeout(scopedRead(runId, valid)) : await read(hint);
+          if (!valid() || !response) continue;
+          const preferred = runId ? response.selected_key : preferredKey(response);
           if (preferred !== response.selected_key) {
             response = await read(preferred);
             if (current !== generation) continue;
@@ -63,16 +63,60 @@ export function createFishingOverlayLoader(
           // 游戏日切换和小时图均发生在整点，跨小时须重算未变化的账本。
           const hour = Math.floor(Date.now() / 3_600_000);
           if (publishedHour === hour && sameSnapshot(previous, response)) continue;
-          publish(response);
+          if (runId) publish(response, runId);
+          else publish(response);
           previous = response;
           publishedHour = hour;
         } catch {
-          if (current === generation) hint = null;
+          if (current === generation) {
+            // A timeout cannot cancel IPC. Stop a late result from starting
+            // additional account reads after this refresh was abandoned.
+            generation++;
+            hint = null;
+          }
         }
       }
     } finally {
       inFlight = false;
     }
+  }
+
+  async function scopedRead(id: string, current: () => boolean) {
+    const day = petitServerDayKey();
+    const wanted = target?.day_key === day ? target : undefined;
+    const first = await read(hint);
+    if (!current()) return;
+    let fallback: FishingStatsResponse | undefined;
+    const matched = await findRunLedger(first, readCandidate, response => {
+      const entry = runSession(response.stats.days[day]?.sessions, id);
+      if (!entry) return false;
+      if (wanted && entry.session_id === wanted.session_id) {
+        if ((entry.revision ?? 0) < wanted.revision) return false;
+        if (settled || entry.status === 'running') return true;
+        // The final commit may already be on disk while the next account's
+        // first notification was lost. Prefer a running row from this run.
+        fallback ??= response;
+        return false;
+      }
+      if (entry.status === 'running') {
+        if (!wanted) return true;
+        fallback = response;
+      } else if (settled && !wanted) fallback ??= response;
+      return false;
+    }, current);
+    const found = matched ?? fallback;
+    if (!current() || day !== petitServerDayKey()) return;
+    if (!found) {
+      // No row for this run yet. Do not fall back to another run's history.
+      const stale = runSession(first.stats.days[day]?.sessions, id);
+      if (wanted && stale?.session_id === wanted.session_id && (stale.revision ?? 0) < wanted.revision) return;
+      return { ...first, stats: { ...first.stats, totals: undefined, days: {} } };
+    }
+    const entry = runSession(found.stats.days[day]?.sessions, id)!;
+    const old = runSession(previous?.stats.days[day]?.sessions, id);
+    if (old?.session_id === entry.session_id && previous?.selected_key === found.selected_key &&
+        (old.revision ?? 0) > (entry.revision ?? 0)) return;
+    return found === first ? found : { ...found, accounts: first.accounts };
   }
 
   function poll() {
@@ -93,12 +137,50 @@ export function createFishingOverlayLoader(
   return {
     refresh,
     poll,
-    notify,
-    start(fishingActive: boolean) {
+    notify(commitScope?: string) {
+      // A different run must not starve this window's in-flight read or poll.
+      if (commitScope && runId && !commitScope.startsWith(runId + ':')) return;
+      // The structured event and its legacy journal hint are delivered as a
+      // pair. Never suppress an unrelated scope, clear or settings change.
+      if (commitScope && pairedScope === commitScope) {
+        pairedScope = undefined;
+        return;
+      }
+      notify(commitScope);
+    },
+    committed(event: SessionCommit) {
+      if (settled || !runId || event?.data?.scene !== 'fish' || !accept(event, runId, petitServerDayKey())) return;
+      const data = event.data;
+      // Corrections/finish can update this session but cannot select a different one.
+      const shown = target?.session_id ?? runSession(previous?.stats.days[data.day_key]?.sessions, runId)?.session_id;
+      if (data.reason !== 'catch' && data.reason !== 'progress' && shown !== data.session_id) return;
+      target = data;
+      clearTimeout(journalTimer);
+      pairedScope = `${runId}:${data.account_ref}:${data.day_key}:${data.session_id}`;
+      journalTimer = setTimeout(() => { pairedScope = undefined; }, 16);
+      notify(pairedScope);
+    },
+    start(fishingActive: boolean, nextRun: string | null = null) {
+      clearTimeout(retry);
+      settled = !fishingActive && !!runId;
+      if (settled) {
+        retry = setTimeout(notify, 750);
+      } else if (runId !== nextRun) {
+        runId = nextRun;
+        target = undefined;
+        previous = null;
+        hint = null;
+      }
       intervalMs = fishingActive ? 2000 : 5000;
       notify();
     },
     invalidate() {
+      clearTimeout(retry);
+      clearTimeout(journalTimer);
+      pairedScope = undefined;
+      runId = null;
+      settled = false;
+      target = undefined;
       clearInterval(timer);
       intervalMs = 0;
       scope = undefined;
