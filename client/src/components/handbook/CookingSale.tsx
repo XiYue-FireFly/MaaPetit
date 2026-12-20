@@ -1,15 +1,15 @@
+import { cookingMaterialName } from '@/utils/cookingMaterialName';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perfectSale } from '@/utils/cookingSale';
 import { getMaterialSellPrice, type MaterialPriceEntry, type MaterialStar } from '@/utils/materialPrices';
-import { localizedItemName } from '@/utils/handbook';
 import { uiLanguage } from '@/i18n';
 
 export function CookingSale({ items }: { items: (MaterialPriceEntry | undefined)[] }) {
   const { t, i18n } = useTranslation();
-  const [stars, setStars] = useState<Record<number, MaterialStar>>({});
+  const [stars, setStars] = useState<Record<string, MaterialStar>>({});
   const lang = uiLanguage(i18n.resolvedLanguage ?? i18n.language);
-  const prices = items.map((item, i) => item && getMaterialSellPrice(item, stars[i] ?? 1));
+  const prices = items.map((item, i) => item && getMaterialSellPrice(item, stars[`${i}:${item.id}`] ?? 1));
   const total = prices.reduce<number>((sum, price) => sum + (price ?? 0), 0);
   const { tenths, sale, adjustment } = perfectSale(total);
   if (items.some(item => !item)) {
@@ -19,18 +19,18 @@ export function CookingSale({ items }: { items: (MaterialPriceEntry | undefined)
     <div className="space-y-2 pt-2 tabular-nums">
       {items.map((item, i) => {
         if (!item) return null;
-        const name = localizedItemName(item.name, undefined, lang);
+        const name = cookingMaterialName(item.id, item.name, lang);
         return (
           <div key={i} className="flex flex-wrap items-center gap-2">
             <span>{i + 1} · {name}</span>
             {item.sellPrices.length === 3 && (
               <div role="group" aria-label={`${i + 1} · ${name}`} className="mp-segmented">
                 {([1, 2, 3] as const).map(star => {
-                  const active = (stars[i] ?? 1) === star;
+                  const active = (stars[`${i}:${item.id}`] ?? 1) === star;
                   return (
                     <button key={star} type="button" aria-pressed={active}
                       className={active ? 'mp-seg-item active' : 'mp-seg-item'}
-                      onClick={() => setStars(prev => ({ ...prev, [i]: star }))}>
+                      onClick={() => setStars(prev => ({ ...prev, [`${i}:${item.id}`]: star }))}>
                       {star}★
                     </button>
                   );

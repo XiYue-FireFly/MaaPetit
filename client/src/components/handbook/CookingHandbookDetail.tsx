@@ -1,3 +1,4 @@
+import { cookingMaterialName } from '@/utils/cookingMaterialName';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,10 +14,8 @@ import {
   getSlotLabel,
   type CuisineRecipe,
 } from '@/utils/cuisineRecipes';
-import { EXTRA_COOKING_LOCALES, resolveExtraCookingLocale } from '@/utils/cuisineRecipesLocales';
-import { VI_MATERIAL_FALLBACK_NAMES } from '@/utils/cuisineRecipesVi';
 import { getSlotCandidateMaterials, type SlotSelections } from '@/utils/materialPrices';
-import { handbookName, handbookRecipeDescription, isVietnameseLanguage, localizedItemName } from '@/utils/handbook';
+import { handbookName, handbookRecipeDescription } from '@/utils/handbook';
 import { cookingDetails, cookingItems, relatedRecipes } from '@/utils/handbookCooking';
 import { neighborById, neighbors } from '@/utils/handbookNeighbors';
 import { CookingSale } from './CookingSale';
@@ -161,7 +160,7 @@ export function CookingHandbookDetail({
             </div>
             <details key={recipe.id} className="border-t border-border pt-2 text-xs text-text-secondary">
               <summary className="cursor-pointer font-semibold text-accent">{t('cookingWorkbench.salePreview')}</summary>
-              <CookingSale key={saleItems.map(item => item?.id).join(':')} items={saleItems} />
+              <CookingSale items={saleItems} />
             </details>
           </div>
         )}
@@ -186,18 +185,7 @@ export function CookingHandbookDetail({
                   return (
                     item && (
                       <HandbookLink key={id} icon={item.name} onClick={() => onIngredient(id)}>
-                        {localizedItemName(
-                          item.name,
-                          isVietnameseLanguage(language)
-                            ? (VI_MATERIAL_FALLBACK_NAMES[item.name] ?? item.enName)
-                            : (() => {
-                                const extra = resolveExtraCookingLocale(language);
-                                return extra
-                                  ? (EXTRA_COOKING_LOCALES[extra].materialFallbacks[item.name] ?? item.enName)
-                                  : item.enName;
-                              })(),
-                          language,
-                        )}{' '}
+                        {cookingMaterialName(id, item.name, language)}{' '}
                         · {item.price}
                       </HandbookLink>
                     )
