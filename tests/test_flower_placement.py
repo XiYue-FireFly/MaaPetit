@@ -2567,6 +2567,42 @@ def test_full_cell_pan_cancels_despite_matching_green_box():
     assert not camera_moved(ground, stationary)
 
 
+def test_resume_skips_confirmed_only_after_explicit_request(tmp_path, monkeypatch):
+    monkeypatch.setattr("maapetit.agent.runtime_paths.data_directory", lambda _: tmp_path)
+    params = dict(rows=1, cols=2, cells=["白百合", "白百合"], obstacles=[False, False])
+    targets = parse_targets(params, ["白百合"])
+    run = FlowerPlacement(Mock())
+    with pytest.raises(PlacementError, match="未找到"):
+        run.prepare_resume(dict(params, resume=True, track=True), targets)
+    assert run.prepare_resume(params, targets) == targets
+    run.confirmed.append(1)
+    run.save_progress()
+    with pytest.raises(PlacementError, match="已确认 1 株"):
+        FlowerPlacement(Mock()).prepare_resume(params, targets)
+    with pytest.raises(PlacementError, match="不符"):
+        FlowerPlacement(Mock()).prepare_resume(dict(params, resume=True, track=True, cols=3), targets)
+    resumed = FlowerPlacement(Mock())
+    assert resumed.prepare_resume(dict(params, resume=True, track=True), targets) == targets[:1]
+    resumed.save_progress(targets[0])
+    with pytest.raises(PlacementError, match="第 1 行第 1 列白百合落位结果未知"):
+        FlowerPlacement(Mock()).prepare_resume(dict(params, resume=True, track=True), targets)
+    assert FlowerPlacement(Mock()).prepare_resume(dict(params, restart=True, track=True), targets) == targets
+    saved = json.loads((tmp_path / "config" / "flower_progress.json").read_text(encoding="utf-8"))
+    assert saved["confirmed"] == [] and saved["pending"] is None
+
+
+def test_unknown_pending_cell_is_reported_before_resume_prompt(tmp_path, monkeypatch):
+    monkeypatch.setattr("maapetit.agent.runtime_paths.data_directory", lambda _: tmp_path)
+    params = dict(rows=1, cols=2, cells=["白百合", "白百合"], obstacles=[False, False])
+    targets = parse_targets(params, ["白百合"])
+    run = FlowerPlacement(Mock())
+    run.checkpoint = tmp_path / "config" / "flower_progress.json", {
+        key: params.get(key) for key in ("rows", "cols", "cells", "obstacles")}
+    run.save_progress(targets[0])
+    with pytest.raises(PlacementError, match="第 1 行第 1 列白百合落位结果未知"):
+        FlowerPlacement(Mock()).prepare_resume(dict(params, track=True), targets)
+
+
 def test_normal_drop_skips_highlight_scan_when_stack_is_visible():
     run = drop_fixture()
     run.park = Mock(side_effect=drop_frames())
