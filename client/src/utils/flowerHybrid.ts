@@ -3,11 +3,21 @@
  *
  * 排阵模型：
  * - 每株花可与周围 8 格（含斜角）的同花系亲本配对，每个符合配方的邻株对应一次判定。
- * - 仅上下左右 4 格可出苗。没有可用空位时，本株不发起判定，仍能作为邻株的配对亲本。
+ * - 出苗优先使用上下左右 4 格空位；当上下左右全部被占据或受阻时，兜底使用四个斜角空位。
+ *   仅当周围 8 格均无有效空位时，本株才记为受阻（不发起判定，但仍可作为邻株的配对亲本）。
  * - 浇水加成（核验自客户端官方配置表 BFlowerGuestWaterParticipCfg / BFlowerNpcWaterParticipCfg）：
  *   好友帮浇水 1~4 次：+10% / +25% / +35% / +45%
  *   友邻(NPC)帮浇水 1~4 次：+15% / +25% / +35% / +50%
  */
+
+import {
+  computeMutuallyExclusiveYieldDistribution,
+  type YieldDistributionOptions,
+  type YieldEstimationMethod,
+  type YieldPlantInput,
+} from './flowerYield';
+
+export type { YieldDistributionOptions, YieldEstimationMethod };
 
 export type FlowerCategoryId = 'permanent' | 'starsea' | 'seasonal';
 
@@ -100,8 +110,10 @@ export interface CellEvalResult {
   judgments: number;
   targetJudgments: number;
   byproductJudgments: number;
-  /** 上下左右可出苗的空位数（0～4）。 */
+  /** 实际生效的出苗空位数（优先上下左右 1～4 格；四向全堵时兜底统计斜角 1～4 格；全堵为 0）。 */
   openNeighborCount: number;
+  /** 是否因上下左右四向全被遮挡而启用了斜角出苗兜底。 */
+  diagonalFallback: boolean;
   blocked: boolean;
   producedColors: FlowerColorId[];
 }
@@ -158,6 +170,10 @@ export interface YieldEstimate {
   collisionLoss: number;
   atLeastOneProb: number;
   activeSpawnSlots: number;
+  maxPossibleYield: number;
+  estimationMethod: YieldEstimationMethod;
+  sampleCount?: number;
+  pmf: number[];
   distribution: YieldDistributionBin[];
   perTargetYields: PerTargetYield[];
 }
@@ -616,8 +632,9 @@ export function getRecipeByproductColors(
 }
 
 const SPAWN_DIRS = [[-1, 0], [0, -1], [0, 1], [1, 0]] as const;
-// 快速评分在一次遍历中检查配对和空位。前四个方向可出苗，斜角只参与配对。
-const PAIR_DIRS = [...SPAWN_DIRS, [-1, -1], [-1, 1], [1, -1], [1, 1]] as const;
+const DIAG_SPAWN_DIRS = [[-1, -1], [-1, 1], [1, -1], [1, 1]] as const;
+// 快速评分在一次遍历中检查配对和空位：前四个方向优先出苗，四向全堵时后四个斜角方向兜底出苗。
+const PAIR_DIRS = [...SPAWN_DIRS, ...DIAG_SPAWN_DIRS] as const;
 const NEIGHBOR_DR8 = new Int8Array(PAIR_DIRS.map(([dr]) => dr));
 const NEIGHBOR_DC8 = new Int8Array(PAIR_DIRS.map(([, dc]) => dc));
 
@@ -673,6 +690,7 @@ export function evaluateGarden(
         targetJudgments: 0,
         byproductJudgments: 0,
         openNeighborCount: 0,
+        diagonalFallback: false,
         blocked: false,
         producedColors: [],
       };
@@ -685,6 +703,7 @@ export function evaluateGarden(
         targetJudgments: 0,
         byproductJudgments: 0,
         openNeighborCount: 0,
+        diagonalFallback: false,
         blocked: false,
         producedColors: [],
       };
@@ -704,6 +723,15 @@ export function evaluateGarden(
       const ec = c + dc;
       if (isEmpty(er, ec)) openNeighborCoords.push([er, ec]);
     }
+    let diagonalFallback = false;
+    if (openNeighborCoords.length === 0) {
+      for (const [dr, dc] of DIAG_SPAWN_DIRS) {
+        const er = r + dr;
+        const ec = c + dc;
+        if (isEmpty(er, ec)) openNeighborCoords.push([er, ec]);
+      }
+      diagonalFallback = openNeighborCoords.length > 0;
+    }
 
     if (openNeighborCoords.length === 0) {
       blockedCount++;
@@ -712,6 +740,7 @@ export function evaluateGarden(
         targetJudgments: 0,
         byproductJudgments: 0,
         openNeighborCount: 0,
+        diagonalFallback: false,
         blocked: true,
         producedColors: [],
       };
@@ -775,6 +804,7 @@ export function evaluateGarden(
       targetJudgments: cellTarget,
       byproductJudgments: cellByproduct,
       openNeighborCount: openNeighborCoords.length,
+      diagonalFallback,
       blocked: false,
       producedColors: Array.from(produced),
     };
@@ -802,18 +832,19 @@ export function evaluateGarden(
 }
 
 /**
- * 基于空位碰撞模型 + 精确泊松二项分布（Poisson-Binomial DP），
+ * 基于互斥单次判定模型（连通分量 + 精确前沿 DP / 固定种子确定性蒙特卡洛抽样），
  * 估算当前阵型在给定参考概率与浇水加成下的次日目标花色产出期望与概率分布。
  */
 export function estimateYieldDistribution(
   rows: number,
   cols: number,
   cells: ReadonlyArray<FlowerPlantCell | null>,
-  options: GardenEvaluationOptions & {
-    baseRate: number;
-    guestWaterCount: number;
-    npcWaterCount: number;
-  },
+  options: GardenEvaluationOptions &
+    YieldDistributionOptions & {
+      baseRate: number;
+      guestWaterCount: number;
+      npcWaterCount: number;
+    },
 ): YieldEstimate {
   const boundaryMode: BoundaryMode = options.boundaryMode ?? 'walled';
   const obstacles = options.obstacles;
@@ -841,16 +872,14 @@ export function estimateYieldDistribution(
     return !obstacles?.[idx] && cells[idx] === null;
   };
 
-  // 为每个可出苗空位累积「落入任意新花概率」以及「各目标花色 vs 副产物到达强度」
-  const slotMap = new Map<
-    string,
-    {
-      noHit: number;
-      lambdaTarget: number;
-      lambdaByproduct: number;
-      lambdaByTarget: Map<string, { family: FlowerFamilyId; color: FlowerColorId; lambda: number }>;
-    }
-  >();
+  const targetOutcomes = evalResult.outcomeCounts.filter((o) => o.isTarget);
+  const targetKeyToIdx = new Map<string, number>();
+  for (let i = 0; i < targetOutcomes.length; i++) {
+    targetKeyToIdx.set(flowerKey(targetOutcomes[i].family, targetOutcomes[i].color), i);
+  }
+
+  const slotKeyToId = new Map<string, number>();
+  const yieldPlants: YieldPlantInput[] = [];
 
   for (let i = 0; i < rows * cols; i++) {
     const info = evalResult.perCell[i];
@@ -859,15 +888,26 @@ export function estimateYieldDistribution(
     if (!plant) continue;
     const r = Math.floor(i / cols);
     const c = i % cols;
-    const d = info.openNeighborCount;
-    const hitPerRoll = Math.min(0.9999, effectiveRate / d);
-    const negLogNoHit = -Math.log(1 - hitPerRoll);
-    const factorAll = Math.pow(1 - hitPerRoll, info.judgments);
-    const lTarget = info.targetJudgments * negLogNoHit;
-    const lByproduct = info.byproductJudgments * negLogNoHit;
 
-    // 按实际邻域配对细分每个目标花色的到达强度
-    const cellTargetCounts = new Map<string, { family: FlowerFamilyId; color: FlowerColorId; count: number }>();
+    // 优先收集上下左右空位；四向全堵时收集斜角兜底空位
+    const dirs = info.diagonalFallback ? DIAG_SPAWN_DIRS : SPAWN_DIRS;
+    const plantSlots: number[] = [];
+    for (const [dr, dc] of dirs) {
+      const er = r + dr;
+      const ec = c + dc;
+      if (!isEmpty(er, ec)) continue;
+      const key = `${er},${ec}`;
+      let slotId = slotKeyToId.get(key);
+      if (slotId === undefined) {
+        slotId = slotKeyToId.size;
+        slotKeyToId.set(key, slotId);
+      }
+      plantSlots.push(slotId);
+    }
+    if (plantSlots.length === 0) continue;
+
+    // 统计本株对各目标花色的判定次数
+    const targetCheckCounts = new Map<number, number>();
     if (info.targetJudgments > 0) {
       for (const [dr, dc] of PAIR_DIRS) {
         const nr = r + dr;
@@ -884,112 +924,67 @@ export function estimateYieldDistribution(
             (m.family === options.targetFamily && (targetColorSet?.has(m.result) ?? false));
           if (!isT) continue;
           const tk = flowerKey(m.family, m.result);
-          const curEntry = cellTargetCounts.get(tk);
-          if (curEntry) curEntry.count++;
-          else cellTargetCounts.set(tk, { family: m.family, color: m.result, count: 1 });
+          const idx = targetKeyToIdx.get(tk);
+          if (idx === undefined) continue;
+          targetCheckCounts.set(idx, (targetCheckCounts.get(idx) ?? 0) + 1);
         }
       }
     }
 
-    for (const [dr, dc] of SPAWN_DIRS) {
-      const er = r + dr;
-      const ec = c + dc;
-      if (!isEmpty(er, ec)) continue;
-      const key = `${er},${ec}`;
-      let slot = slotMap.get(key);
-      if (slot) {
-        slot.noHit *= factorAll;
-        slot.lambdaTarget += lTarget;
-        slot.lambdaByproduct += lByproduct;
-      } else {
-        slot = {
-          noHit: factorAll,
-          lambdaTarget: lTarget,
-          lambdaByproduct: lByproduct,
-          lambdaByTarget: new Map(),
-        };
-        slotMap.set(key, slot);
-      }
-      for (const [tk, entry] of cellTargetCounts) {
-        const addL = entry.count * negLogNoHit;
-        const prev = slot.lambdaByTarget.get(tk);
-        if (prev) prev.lambda += addL;
-        else slot.lambdaByTarget.set(tk, { family: entry.family, color: entry.color, lambda: addL });
-      }
+    const targetChecks: Array<{ targetIdx: number; count: number }> = [];
+    for (const [targetIdx, count] of targetCheckCounts) {
+      targetChecks.push({ targetIdx, count });
     }
+
+    yieldPlants.push({
+      slots: plantSlots,
+      targetChecks,
+      totalTargetChecks: info.targetJudgments,
+      byproductChecks: info.byproductJudgments,
+    });
   }
 
-  const slotTargetProbs: number[] = [];
-  const perTargetExpMap = new Map<string, { family: FlowerFamilyId; color: FlowerColorId; exp: number }>();
-  for (const slot of slotMap.values()) {
-    const totalLambda = slot.lambdaTarget + slot.lambdaByproduct;
-    if (totalLambda <= 0 || slot.lambdaTarget <= 0) continue;
-    const anyProb = 1 - slot.noHit;
-    const targetProb = anyProb * (slot.lambdaTarget / totalLambda);
-    if (targetProb > 1e-9) {
-      slotTargetProbs.push(Math.min(1, targetProb));
-    }
-    for (const [tk, entry] of slot.lambdaByTarget) {
-      const share = anyProb * (entry.lambda / totalLambda);
-      const prev = perTargetExpMap.get(tk);
-      if (prev) prev.exp += share;
-      else perTargetExpMap.set(tk, { family: entry.family, color: entry.color, exp: share });
-    }
-  }
+  const distRes = computeMutuallyExclusiveYieldDistribution(
+    yieldPlants,
+    slotKeyToId.size,
+    targetOutcomes.length,
+    effectiveRate,
+    { seed: options.seed, sampleCount: options.sampleCount },
+  );
 
-  // 精确泊松二项分布 DP：O(E^2)，E <= 60 时耗时 < 0.05ms
-  let dp = [1];
-  for (const pe of slotTargetProbs) {
-    const next = new Array<number>(dp.length + 1).fill(0);
-    const oneMinus = 1 - pe;
-    for (let k = 0; k < dp.length; k++) {
-      next[k] += dp[k] * oneMinus;
-      next[k + 1] += dp[k] * pe;
-    }
-    dp = next;
-  }
-
-  const expectedTargetYield = slotTargetProbs.reduce((s, p) => s + p, 0);
+  const expectedTargetYield = distRes.expectedTargetYield;
   const rawExpectedTarget = evalResult.targetJudgments * effectiveRate;
   const collisionLoss = Math.max(0, rawExpectedTarget - expectedTargetYield);
-  const atLeastOneProb = dp.length > 1 ? Math.max(0, Math.min(1, 1 - dp[0])) : 0;
+  const atLeastOneProb = distRes.atLeastOneProb;
+  const pmf = distRes.pmf;
 
-  // 合并展示柱状桶：0, 1, 2, ..., maxBin+
-  const maxExplicit = Math.min(5, Math.max(3, dp.length - 1));
+  // 合并展示柱状桶：0, 1, 2, ..., maxExplicit (超出时合并为 maxExplicit+)
+  const maxYield = Math.max(0, pmf.length - 1);
+  const maxExplicit = Math.min(5, maxYield);
   const distribution: YieldDistributionBin[] = [];
   for (let k = 0; k < maxExplicit; k++) {
     distribution.push({
       count: k,
       label: `${k}`,
-      prob: dp[k] ?? 0,
+      prob: pmf[k] ?? 0,
     });
   }
   let tailProb = 0;
-  for (let k = maxExplicit; k < dp.length; k++) {
-    tailProb += dp[k];
+  for (let k = maxExplicit; k < pmf.length; k++) {
+    tailProb += pmf[k];
   }
-  if (dp.length - 1 > maxExplicit) {
-    distribution.push({
-      count: maxExplicit,
-      label: `${maxExplicit}+`,
-      prob: tailProb,
-    });
-  } else if (maxExplicit < dp.length) {
-    distribution.push({
-      count: maxExplicit,
-      label: `${maxExplicit}`,
-      prob: tailProb,
-    });
-  }
+  distribution.push({
+    count: maxExplicit,
+    label: maxYield > maxExplicit ? `${maxExplicit}+` : `${maxExplicit}`,
+    prob: tailProb,
+  });
 
-  const perTargetYields: PerTargetYield[] = evalResult.outcomeCounts
-    .filter((o) => o.isTarget)
-    .map((o) => ({
-      family: o.family,
-      color: o.color,
-      judgments: o.judgments,
-      expectedYield: perTargetExpMap.get(flowerKey(o.family, o.color))?.exp ?? 0,
-    }));
+  const perTargetYields: PerTargetYield[] = targetOutcomes.map((o, idx) => ({
+    family: o.family,
+    color: o.color,
+    judgments: o.judgments,
+    expectedYield: distRes.perTargetExpected[idx] ?? 0,
+  }));
 
   return {
     baseRate: options.baseRate,
@@ -1000,7 +995,11 @@ export function estimateYieldDistribution(
     expectedTargetYield,
     collisionLoss,
     atLeastOneProb,
-    activeSpawnSlots: slotMap.size,
+    activeSpawnSlots: evalResult.activeSpawnSlots,
+    maxPossibleYield: distRes.maxPossibleYield,
+    estimationMethod: distRes.estimationMethod,
+    ...(distRes.sampleCount !== undefined ? { sampleCount: distRes.sampleCount } : {}),
+    pmf,
     distribution,
     perTargetYields,
   };
@@ -1109,12 +1108,12 @@ function createFastEvalContext(
   };
 }
 
-/** 填满模式只尝试清理没有出苗位的花。是否保留还要比较移除前后的配对收益。 */
+/** 填满模式只尝试清理周围八格均无出苗位的花。是否保留还要比较移除前后的配对收益。 */
 function hasSpawnSlot(grid: Int8Array, idx: number, ctx: FastEvalContext | FastMultiEvalContext): boolean {
   const { rows, cols, openGrass } = ctx;
   const r = Math.floor(idx / cols);
   const c = idx % cols;
-  return SPAWN_DIRS.some(([dr, dc]) => {
+  return PAIR_DIRS.some(([dr, dc]) => {
     const nr = r + dr;
     const nc = c + dc;
     if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) return openGrass;
@@ -1160,8 +1159,10 @@ function fastEvaluateGrid(grid: Int8Array, ctx: FastEvalContext): CandidateScore
       if (c < minC) minC = c;
       if (c > maxC) maxC = c;
 
-      let openCnt = 0;
-      let openMask = 0;
+      let orthoCnt = 0;
+      let orthoMask = 0;
+      let diagCnt = 0;
+      let diagMask = 0;
       let cellT = 0;
       let cellB = 0;
       const wantTarget = selfCross ? 1 : v === 1 ? 2 : 1;
@@ -1172,9 +1173,14 @@ function fastEvaluateGrid(grid: Int8Array, ctx: FastEvalContext): CandidateScore
         const nc = c + NEIGHBOR_DC8[di];
         const outside = nr < 0 || nr >= rows || nc < 0 || nc >= cols;
         const nv = outside ? (openGrass ? 0 : -1) : grid[nr * cols + nc];
-        if (nv === 0 && di < SPAWN_DIRS.length) {
-          openCnt++;
-          openMask |= 1 << di;
+        if (nv === 0) {
+          if (di < SPAWN_DIRS.length) {
+            orthoCnt++;
+            orthoMask |= 1 << di;
+          } else {
+            diagCnt++;
+            diagMask |= 1 << di;
+          }
         } else if (nv > 0) {
           if (nv === wantTarget) {
             cellT++;
@@ -1184,6 +1190,8 @@ function fastEvaluateGrid(grid: Int8Array, ctx: FastEvalContext): CandidateScore
         }
       }
 
+      const openCnt = orthoCnt > 0 ? orthoCnt : diagCnt;
+      const openMask = orthoCnt > 0 ? orthoMask : diagMask;
       if (openCnt === 0 || (cellT === 0 && cellB === 0)) continue;
       targetJudgments += cellT;
       byproductJudgments += cellB;
@@ -1198,7 +1206,9 @@ function fastEvaluateGrid(grid: Int8Array, ctx: FastEvalContext): CandidateScore
 
       const pr = r + 1;
       const pc = c + 1;
-      for (let di = 0; di < SPAWN_DIRS.length; di++) {
+      const dirStart = orthoCnt > 0 ? 0 : SPAWN_DIRS.length;
+      const dirEnd = orthoCnt > 0 ? SPAWN_DIRS.length : PAIR_DIRS.length;
+      for (let di = dirStart; di < dirEnd; di++) {
         if ((openMask & (1 << di)) === 0) continue;
         const si = (pr + NEIGHBOR_DR8[di]) * padCols + (pc + NEIGHBOR_DC8[di]);
         if (slotLambdaT[si] === 0 && slotLambdaB[si] === 0) touchedSlots[touchedCount++] = si;
@@ -2494,8 +2504,10 @@ export function fastEvaluateMultiGrid(
       if (c < minC) minC = c;
       if (c > maxC) maxC = c;
 
-      let openCnt = 0;
-      let openMask = 0;
+      let orthoCnt = 0;
+      let orthoMask = 0;
+      let diagCnt = 0;
+      let diagMask = 0;
       let cellT = 0;
       let cellB = 0;
       const vOff = v * stride;
@@ -2505,9 +2517,14 @@ export function fastEvaluateMultiGrid(
         const nc = c + NEIGHBOR_DC8[di];
         const outside = nr < 0 || nr >= rows || nc < 0 || nc >= cols;
         const nv = outside ? (openGrass ? 0 : -1) : grid[nr * cols + nc];
-        if (nv === 0 && di < SPAWN_DIRS.length) {
-          openCnt++;
-          openMask |= 1 << di;
+        if (nv === 0) {
+          if (di < SPAWN_DIRS.length) {
+            orthoCnt++;
+            orthoMask |= 1 << di;
+          } else {
+            diagCnt++;
+            diagMask |= 1 << di;
+          }
         } else if (nv > 0) {
           const rel = pairRel[vOff + nv];
           if (rel === 1) {
@@ -2517,6 +2534,8 @@ export function fastEvaluateMultiGrid(
         }
       }
 
+      const openCnt = orthoCnt > 0 ? orthoCnt : diagCnt;
+      const openMask = orthoCnt > 0 ? orthoMask : diagMask;
       if (openCnt === 0 || (cellT === 0 && cellB === 0)) continue;
       if (checksByRank) {
         for (let k = 0; k < cellT; k++) checksByRank[neighborRanks[k]]++;
@@ -2534,7 +2553,9 @@ export function fastEvaluateMultiGrid(
 
       const pr = r + 1;
       const pc = c + 1;
-      for (let di = 0; di < SPAWN_DIRS.length; di++) {
+      const dirStart = orthoCnt > 0 ? 0 : SPAWN_DIRS.length;
+      const dirEnd = orthoCnt > 0 ? SPAWN_DIRS.length : PAIR_DIRS.length;
+      for (let di = dirStart; di < dirEnd; di++) {
         if ((openMask & (1 << di)) === 0) continue;
         const si = (pr + NEIGHBOR_DR8[di]) * padCols + (pc + NEIGHBOR_DC8[di]);
         if (slotLambdaT[si] === 0 && slotLambdaB[si] === 0) touchedSlots[touchedCount++] = si;
