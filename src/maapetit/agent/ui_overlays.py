@@ -403,6 +403,10 @@ def _has_friendship_completion_cue(frame: Frame) -> bool:
     for label, (left, top, width, height, area) in enumerate(components[1:], start=1):
         if not (72 <= width <= 170 and 40 <= height <= 106 and 1800 <= area <= 9000):
             continue
+        # The paired stars are centered. Sloping banks can enter from two adjacent
+        # edges of this ROI without the dense, flat top of a horizontal bank.
+        if (left == 0 or left + width == w) and (top == 0 or top + height == h):
+            continue
         # A pond bank over dark water can look gold and dense like overlapping stars.
         # Unlike the star tips, its flat upper edge fills nearly the entire top fifth (#845).
         if area >= 0.75 * width * height:
