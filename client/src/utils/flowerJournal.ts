@@ -26,6 +26,17 @@ export function loadLedger(): Ledger {
   return notes;
 }
 
+// External stock edits supersede an explicit zero only for the affected colors.
+export function reconcileStockNotes(notes: Ledger, previous: FlowerInventory, next: FlowerInventory, clearAll: boolean): Ledger {
+  let result = notes;
+  for (const [key, note] of Object.entries(notes)) {
+    if (!note.zero || (!clearAll && previous[key] === next[key])) continue;
+    if (result === notes) result = { ...notes };
+    result[key] = { ...note, zero: false };
+  }
+  return result;
+}
+
 export function availableStock(stock: FlowerInventory, notes: Ledger): FlowerInventory {
   const result = { ...stock };
   for (const [key, note] of Object.entries(notes)) {

@@ -36,7 +36,7 @@ interface Props {
   available?: FlowerInventory;
   inventory: FlowerInventory;
   focusFamily: FlowerFamilyId | null;
-  onInventoryChange: (next: FlowerInventory) => void;
+  onInventoryChange: (next: FlowerInventory, clearAll?: boolean) => void;
   onSimulateRecipe: (recipe: FlowerRecipe) => void;
 }
 
@@ -151,7 +151,7 @@ export function FlowerBreedBoard({ inventory, available = inventory, focusFamily
             <button
               type="button"
               onClick={() => {
-                onInventoryChange({});
+                onInventoryChange({}, true);
                 setQtyDraft({});
               }}
               className="rounded-lg border border-border bg-bg-primary px-2.5 py-1 text-xs text-text-primary hover:border-accent/60"

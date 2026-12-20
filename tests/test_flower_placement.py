@@ -662,6 +662,21 @@ def layout_with_inventory(monkeypatch, pages):
     return run
 
 
+@pytest.mark.parametrize("reserve", [[], {"白百合": True}, {"白百合": -1}, {"白百合": 100}])
+def test_invalid_reserve_blocks_placement(monkeypatch, reserve):
+    run = layout_with_inventory(monkeypatch, [[stack(8)]])
+    with pytest.raises(PlacementError, match="预留母株数量无效"):
+        run.run(dict(mode="place", rows=1, cols=1, cells=["白百合"], reserve=reserve))
+    run.place.assert_not_called()
+
+
+def test_reserve_is_added_once_per_required_color(monkeypatch):
+    run = layout_with_inventory(monkeypatch, [[stack(4)]])
+    with pytest.raises(PlacementError, match="白百合需 5 株，识别到 4 株，缺 1 株"):
+        run.run(dict(mode="place", rows=1, cols=2, cells=["白百合"] * 2, reserve={"白百合": 3}))
+    run.place.assert_not_called()
+
+
 def test_shortage_in_later_cells_blocks_whole_layout_and_reports_each_color(monkeypatch):
     run = layout_with_inventory(monkeypatch, [
         [stack(8), stack(1, name="黄百合")], [stack(1, name="黄百合")],
@@ -1112,14 +1127,25 @@ def drop_fixture():
     return run
 
 
-def test_successful_drop_checks_correct_stack_without_hovering_back_on_flower():
+def test_successful_drop_checks_correct_stack_without_hovering_back_on_flower(tmp_path):
     run = drop_fixture()
     run.park = Mock(side_effect=drop_frames())
     run.check_bar = Mock()
     run.find_stack = Mock(return_value=stack(32, name="黄百合"))
     run.vision = Mock()
     run.vision.stacks.return_value = [stack(6, False, "黄百合"), stack(31, name="黄百合")]
+    path = tmp_path / "flower_progress.json"
+    run.checkpoint = path, {"cols": 2}
+
+    def drag(start, check, **kwargs):
+        before = json.loads(path.read_text(encoding="utf-8"))
+        assert before["pending"] == 1 and before["confirmed"] == []
+        return check()
+
+    run.rt.drag_with_preview.side_effect = drag
     run.place_next({Target("黄百合", 1, 0): (500, 140)})
+    after = json.loads(path.read_text(encoding="utf-8"))
+    assert after["pending"] is None and after["confirmed"] == [1]
     run.preview_tile.assert_called_once_with((500, 140), extra_frames=0)
     run.rt.drag_with_preview.assert_called_once()
     assert run.placed == 1

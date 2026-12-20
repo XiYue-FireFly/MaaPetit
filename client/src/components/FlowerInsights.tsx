@@ -82,35 +82,35 @@ export function FlowerInsights({ input, estimate, available, restore }: Props) {
   const renderGrade = (i: number) => t('handbook.labels.' + grades[i]);
   return <>
     <details className={panel}>
-      <summary className={heading}>{l('每日限额试算', 'Daily cap simulation')}</summary>
-      <p>{l('8% 为参考假设，好友与友邻加成相加后乘基础率。上方始终显示不限额理论值。', '8% is a model assumption. Guest and NPC bonuses add before multiplying the base rate. Above values remain uncapped.')}</p>
-      <select aria-label={l('限额', 'Caps')} className={field} value={mode} onChange={e => setMode(e.target.value)}>
-        <option value="off">{l('不限额（默认）', 'Uncapped (default)')}</option>
-        <option value="community">{l('TapTap 社区假设 · 蓝 10 / 紫 8 / 金 6', 'TapTap assumption · blue 10 / purple 8 / gold 6')}</option>
-        <option value="custom">{l('自定义各品质', 'Custom per quality')}</option>
+      <summary className={heading}>{l('daily_cap_simulation')}</summary>
+      <p>{l('8_is_a_model_assumption_guest_and_npc_bonuses_add_before_multiplying_the_base_rate_above_values_remain_uncapped')}</p>
+      <select aria-label={l('caps')} className={field} value={mode} onChange={e => setMode(e.target.value)}>
+        <option value="off">{l('uncapped_default')}</option>
+        <option value="community">{l('taptap_assumption_blue_10_purple_8_gold_6')}</option>
+        <option value="custom">{l('custom_per_quality')}</option>
       </select>
       {mode !== 'off' && <>
-        <p>{l('同品质目标共用额度，不假设花色优先级。其他花田占用手填。社区上限有争议，见 #1037。', 'Same-quality targets share a cap without color priority. Enter usage elsewhere. Presets are disputed, see #1037.')}</p>
+        <p>{l('same_quality_targets_share_a_cap_without_color_priority_enter_usage_elsewhere_presets_are_disputed_see_1037')}</p>
         {grouped.map(({ index, grade, dist }) => {
-          if (mode === 'community' && !index) return <p key={grade}>{renderGrade(index)} · {l('不限额', 'Uncapped')}</p>;
+          if (mode === 'community' && !index) return <p key={grade}>{renderGrade(index)} · {l('uncapped')}</p>;
           const cap = mode === 'community' ? [0, 10, 8, 6][index] : limits[index];
           const result = cappedYield(dist.pmf, cap, used[index]);
           return <div key={grade} className="space-y-2 rounded-xl bg-bg-tertiary p-3">
             <div className="grid grid-cols-2 gap-2">
-              <label>{renderGrade(index)} · {l('上限', 'Cap')}<input className={field} type="number" min={0}
+              <label>{renderGrade(index)} · {l('cap')}<input className={field} type="number" min={0}
                 disabled={mode === 'community'} value={cap} onChange={e => setLimits(limits.map((n, i) => i === index ? qty(e.target.value) : n))} /></label>
-              <label>{l('其他花田已占用', 'Used elsewhere')}<input className={field} type="number" min={0}
+              <label>{l('used_elsewhere')}<input className={field} type="number" min={0}
                 value={used[index]} onChange={e => setUsed(used.map((n, i) => i === index ? qty(e.target.value) : n))} /></label>
             </div>
-            <p>{l('理论 → 限额后', 'Uncapped → capped')} {dist.expectedTargetYield.toFixed(2)} → <b>{result.expected.toFixed(2)}</b>
-              {' · '}{l('触顶概率', 'Cap reached')} {(100 * result.hit).toFixed(1)}%</p>
+            <p>{l('uncapped_capped')} {dist.expectedTargetYield.toFixed(2)} → <b>{result.expected.toFixed(2)}</b>
+              {' · '}{l('cap_reached')} {(100 * result.hit).toFixed(1)}%</p>
           </div>;
         })}
       </>}
     </details>
     <details className={panel}>
-      <summary className={heading}>{l('本地实测与预测偏差', 'Local observations and forecast error')} · {history.length}</summary>
-      <p>{l('自愿记录当前阵型。填写目标花新增数，实测无产出请填 0。未记录、扫描失败及其他花田干扰不参与统计。', 'Optional local log. Enter new target flowers, including explicit zeros. Missing, failed and contaminated observations are excluded.')}</p>
+      <summary className={heading}>{l('local_observations_and_forecast_error')} · {history.length}</summary>
+      <p>{l('optional_local_log_enter_new_target_flowers_including_explicit_zeros_missing_failed_and_contaminated_observations_are_excluded')}</p>
       <form className="space-y-2" onSubmit={e => {
         e.preventDefault();
         const values = new FormData(e.currentTarget);
@@ -127,62 +127,62 @@ export function FlowerInsights({ input, estimate, available, restore }: Props) {
         e.currentTarget.reset();
       }}>
         <div className="grid grid-cols-2 gap-2">
-          <label>{l('日期', 'Date')}<input required className={field} name="day" type="date" defaultValue={today()} /></label>
-          <label>{l('游戏版本', 'Game version')}<input className={field} name="version" maxLength={40} /></label>
-          <label>{l('亲本阶段', 'Growth stage')}<input className={field} name="stage" maxLength={40} /></label>
-          <label>{l('天气 / 雨雪', 'Weather / rain / snow')}<input className={field} name="weather" maxLength={40} /></label>
+          <label>{l('date')}<input required className={field} name="day" type="date" defaultValue={today()} /></label>
+          <label>{l('game_version')}<input className={field} name="version" maxLength={40} /></label>
+          <label>{l('growth_stage')}<input className={field} name="stage" maxLength={40} /></label>
+          <label>{l('weather_rain_snow')}<input className={field} name="weather" maxLength={40} /></label>
         </div>
-        <label className="mr-4"><input type="checkbox" checked={bonus || watered} disabled={bonus} onChange={e => setWatered(e.target.checked)} /> {l('已浇水', 'Watered')}</label>
-        <label><input type="checkbox" name="interference" /> {l('有其他花田干扰', 'Other plot interference')}</label>
-        <select className={field} aria-label={l('状态', 'Status')} value={status} onChange={e => setStatus(e.target.value)}>
-          <option value="none">{l('未记录', 'Not recorded')}</option>
-          <option value="actual">{l('已实测', 'Observed')}</option>
-          <option value="failed">{l('扫描失败', 'Scan failed')}</option>
+        <label className="mr-4"><input type="checkbox" checked={bonus || watered} disabled={bonus} onChange={e => setWatered(e.target.checked)} /> {l('watered')}</label>
+        <label><input type="checkbox" name="interference" /> {l('other_plot_interference')}</label>
+        <select className={field} aria-label={l('status')} value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="none">{l('not_recorded')}</option>
+          <option value="actual">{l('observed')}</option>
+          <option value="failed">{l('scan_failed')}</option>
         </select>
         {status === 'actual' && <div className="grid grid-cols-3 gap-2">
           {grades.map((key, i) => <label key={key}>{renderGrade(i)}<input type="number" min={0} max={9999} required className={field}
             value={actual[i]} onChange={e => setActual(actual.map((n, j) => i === j ? e.target.value : n))} /></label>)}
-          <label>{l('副产物', 'Byproducts')}<input type="number" name="other" required min={0} max={9999} defaultValue={0} className={field} /></label>
+          <label>{l('byproducts')}<input type="number" name="other" required min={0} max={9999} defaultValue={0} className={field} /></label>
         </div>}
-        <button type="submit" disabled={status === 'none'} className={action}>{l('保存实测', 'Save observation')}</button>
+        <button type="submit" disabled={status === 'none'} className={action}>{l('save_observation')}</button>
       </form>
-      {failed && <p role="alert">{l('本地保存失败，请检查存储空间。', 'Local save failed. Check storage.')}</p>}
+      {failed && <p role="alert">{l('local_save_failed_check_storage')}</p>}
       {summary.days.length > 0 && <>
         <p>{summary.totals.map((n, i) => renderGrade(i)+' '+n).join(' · ')}</p>
         {summary.days.slice(-14).map(([day, count]) => <div className="flex items-center gap-2" key={day}>
           {day}<progress className="min-w-0 flex-1 accent-accent" value={count} max={peak} />{count}</div>)}
         {summary.groups.map(({ garden: g, n, delta }, i) => <p key={i}>#{i+1} {g.rows}×{g.cols} {g.targets.map(c => getFlowerDisplayName(g.family, c)).join('/')}
-          {' · n='}{n} · {l('平均实测 − 预测', 'Mean actual − forecast')} {(delta/n).toFixed(2)}</p>)}
+          {' · n='}{n} · {l('mean_actual_forecast')} {(delta/n).toFixed(2)}</p>)}
       </>}
       <div className="max-h-56 space-y-2 overflow-auto">
         {history.map((r, i) => <details key={r.id ?? `legacy-${i}`} className="rounded-lg bg-bg-tertiary p-2">
-          <summary className="cursor-pointer">{r.day} · {r.garden.rows}×{r.garden.cols} · {r.actual ? r.actual.reduce((a,b)=>a+b,0) : l('扫描失败','Scan failed')}
-            {r.interference && l(' · 干扰',' · interference')}</summary>
-          <p>{r.version} · {r.stage} · {r.weather} · {r.watered ? l('已浇水','Watered') : l('未浇水','Dry')} ({r.guest} + {r.npc}) · {Math.round(r.rate*100)}%</p>
-          <p>{l('预测','Forecast')} {r.predicted.toFixed(2)} · {r.actual?.map((n,j)=>renderGrade(j)+' '+n).join(' / ')} · {l('副产物','Byproducts')} {r.actual ? r.byproducts : '—'}</p>
-          <button className={action} type="button" onClick={() => restoreText(JSON.stringify(r.garden))}>{l('查看阵型', 'Load layout')}</button>
-          <button className={action} type="button" onClick={() => { if (window.confirm(l('删除此条实测？','Delete observation?'))) setHistory(history.filter((_,j) => i !== j)); }}>{l('删除','Delete')}</button>
+          <summary className="cursor-pointer">{r.day} · {r.garden.rows}×{r.garden.cols} · {r.actual ? r.actual.reduce((a,b)=>a+b,0) : l('scan_failed')}
+            {r.interference && l('interference')}</summary>
+          <p>{r.version} · {r.stage} · {r.weather} · {r.watered ? l('watered') : l('dry')} ({r.guest} + {r.npc}) · {Math.round(r.rate*100)}%</p>
+          <p>{l('forecast')} {r.predicted.toFixed(2)} · {r.actual?.map((n,j)=>renderGrade(j)+' '+n).join(' / ')} · {l('byproducts')} {r.actual ? r.byproducts : '—'}</p>
+          <button className={action} type="button" onClick={() => restoreText(JSON.stringify(r.garden))}>{l('load_layout')}</button>
+          <button className={action} type="button" onClick={() => { if (window.confirm(l('delete_observation'))) setHistory(history.filter((_,j) => i !== j)); }}>{l('delete')}</button>
         </details>)}
       </div>
     </details>
     <details className={panel}>
-      <summary className={heading}>{l('目标反推、全图鉴路线与分享', 'Goal planning, catalog and sharing')}</summary>
+      <summary className={heading}>{l('goal_planning_catalog_and_sharing')}</summary>
       <div className="grid grid-cols-3 gap-2">{[needed, days, area].map((n, i) => <label key={i}>
-        {[l('目标株数','Goal'),l('天数','Days'),l('可用格','Area')][i]}
+        {[l('goal'),l('days'),l('area')][i]}
         <input className={field} type="number" min={1} value={n || ''} onChange={e => [setNeeded,setDays,setArea][i](qty(e.target.value))} /></label>)}</div>
-      <p>{l('按当前阵型独立重复、不限额估算，不能保证达标。开放边界另留出苗空间。', 'Independent uncapped repeats, not guaranteed. Leave extra space for open edges.')}</p>
-      {copies > 0 ? <p>{copies} × {size} = {copies*size} {l('格','cells')} · {copies*size > area ? l('面积不足','Insufficient space') : l('面积足够','Fits')}
-        {' · '}{[...requirement].map(([name,n])=>name+' ×'+n).join(' / ')}</p> : <p>{l('需要正的目标、天数及预测产量','Enter a positive goal, days and yield')}</p>}
-      <p>{l('从可用库存推演，假设每阶段培育两株并保留亲本。未列出目标需补充亲本或配方。', 'From available stock. Retain parents and grow two of each result per stage. Unlisted targets need parents or recipes.')}</p>
+      <p>{l('independent_uncapped_repeats_not_guaranteed_leave_extra_space_for_open_edges')}</p>
+      {copies > 0 ? <p>{copies} × {size} = {copies*size} {l('cells')} · {copies*size > area ? l('insufficient_space') : l('fits')}
+        {' · '}{[...requirement].map(([name,n])=>name+' ×'+n).join(' / ')}</p> : <p>{l('enter_a_positive_goal_days_and_yield')}</p>}
+      <p>{l('from_available_stock_retain_parents_and_grow_two_of_each_result_per_stage_unlisted_targets_need_parents_or_recipes')}</p>
       {stages.map((stage, i) => <p key={i}>{i+1} · {stage.map(r => getFlowerDisplayName(r.family,r.result)).join(' / ')}</p>)}
       {(getFamilyDef(family).category === 'seasonal' || stages.flat().some(r => getFamilyDef(r.family).category === 'seasonal')) &&
-        <p className="text-warning">{l('冰凌花为季节限定，留意沐雪季种子获取。','Seasonal winter adonis • check winter seed availability.')}</p>}
+        <p className="text-warning">{l('seasonal_winter_adonis_check_winter_seed_availability')}</p>}
       {compact.rows * compact.cols < size && <button type="button" className={action}
-        onClick={() => setError(!restore(compact))}>{l('去掉外围空地', 'Trim empty borders')} → {compact.rows}×{compact.cols}</button>}
-      <button type="button" className={action} onClick={() => setShare(JSON.stringify(garden))}>{l('生成分享文本','Export layout')}</button>
-      <textarea className={field} aria-label={l('阵型文本','Layout JSON')} maxLength={100000} value={share} onChange={e => setShare(e.target.value)} onFocus={e => e.currentTarget.select()} />
-      <button type="button" className={action} disabled={!share} onClick={() => restoreText(share)}>{l('载入手动排阵','Load manual layout')}</button>
+        onClick={() => setError(!restore(compact))}>{l('trim_empty_borders')} → {compact.rows}×{compact.cols}</button>}
+      <button type="button" className={action} onClick={() => setShare(JSON.stringify(garden))}>{l('export_layout')}</button>
+      <textarea className={field} aria-label={l('layout_json')} maxLength={100000} value={share} onChange={e => setShare(e.target.value)} onFocus={e => e.currentTarget.select()} />
+      <button type="button" className={action} disabled={!share} onClick={() => restoreText(share)}>{l('load_manual_layout')}</button>
     </details>
-    {error && <p role="alert">{l('无效方案，手动阵型限 3–32 行列。','Invalid plan. Manual layouts require 3–32 rows and columns.')}</p>}
+    {error && <p role="alert">{l('invalid_plan_manual_layouts_require_3_32_rows_and_columns')}</p>}
   </>;
 }

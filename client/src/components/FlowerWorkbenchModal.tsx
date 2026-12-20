@@ -1,6 +1,6 @@
 import { FlowerInsights } from './FlowerInsights';
 import { FlowerStock, RouteDetails, useFlowerCopy } from './FlowerStock';
-import { availableStock, padSnapshotForManualLayout, parentNeeds, LEDGER_KEY, loadLedger, requirements, validSnapshot } from '@/utils/flowerJournal';
+import { reconcileStockNotes, availableStock, padSnapshotForManualLayout, parentNeeds, LEDGER_KEY, loadLedger, requirements, validSnapshot } from '@/utils/flowerJournal';
 import { Slider } from '@/components/ui/Slider';
 import { PageFrame, PageHeader, PageHeaderTabs } from '@/components/ui/PageFrame';
 import { useModalFocusTrap } from './ui/Modal';
@@ -836,7 +836,8 @@ export function FlowerWorkbenchModal({
     [baseRatePct, guestWaterCount, npcWaterCount],
   );
 
-  const changeInventory = (next: FlowerInventory, keepLayout = false, nextLedger = ledger) => {
+  const changeInventory = (next: FlowerInventory, keepLayout = false, nextLedger = reconcileStockNotes(ledger, inventory, next, false)) => {
+    if (nextLedger !== ledger) setLedger(nextLedger);
     setInventory(next);
     const previousAvailable = availableStock(inventory, ledger);
     const nextAvailable = availableStock(next, nextLedger);
@@ -1915,16 +1916,16 @@ export function FlowerWorkbenchModal({
                 <div className="mp-surface space-y-2 p-3 text-xs">
                   <label className="flex items-center gap-2"><input type="checkbox" checked={diagnose}
                     onChange={e => { setDiagnose(e.target.checked); inspect(null); }} />
-                    {l('诊断模式 · 点选格子查看详情，暂停绘制', 'Inspect cells · painting paused during inspection')}</label>
-                  {diagnose && <p>{l('✓ 有效亲本 · × 无出苗位 · ! 串色 · # 空位竞争判定数', '✓ Active · × Blocked · ! Byproduct · # Competing checks')}</p>}
+                    {l('inspect_cells_painting_paused_during_inspection')}</label>
+                  {diagnose && <p>{l('active_blocked_byproduct_competing_checks')}</p>}
                   {diagnose && inspected !== null && evaluation.perCell[inspected] && <p role="status">
                     ({Math.floor(inspected / displayCols)+1}, {inspected % displayCols+1}) ·
                     {displayObstacles[inspected] ? t('flowerWorkbench.obstacleBadge') : displayCells[inspected]
                       ? [t('flowerWorkbench.targetRecipeTitle')+' ×'+evaluation.perCell[inspected].targetJudgments,
-                        l('串色', 'Byproduct')+' ×'+evaluation.perCell[inspected].byproductJudgments,
-                        l('出苗位', 'Spawn slots')+' ×'+evaluation.perCell[inspected].openNeighborCount,
-                        evaluation.perCell[inspected].diagonalFallback ? l('斜角', 'Diagonal') : ''].filter(Boolean).join(' · ')
-                      : l('竞争判定 ', 'Competing checks ')+evaluation.spawnCompetition[inspected]}
+                        l('byproduct')+' ×'+evaluation.perCell[inspected].byproductJudgments,
+                        l('spawn_slots')+' ×'+evaluation.perCell[inspected].openNeighborCount,
+                        evaluation.perCell[inspected].diagonalFallback ? l('diagonal') : ''].filter(Boolean).join(' · ')
+                      : l('competing_checks')+evaluation.spawnCompetition[inspected]}
                   </p>}
                 </div>
                 {/* 交互式花田网格 */}
@@ -2578,8 +2579,8 @@ export function FlowerWorkbenchModal({
                   {activeRecipes.map(recipe => <RouteDetails key={recipe.id} recipe={recipe} stock={available} />)}
                   <FlowerStock family={simFamily} ledger={ledger} stock={inventory}
                     required={requirements(displayCells, displayObstacles)}
-                    edit={(notes, stock) => { setLedger(notes); changeInventory(stock, false, notes); }} />
-                  {ledgerFailed && <p role="alert">{l('库存备注保存失败', 'Stock notes could not be saved')}</p>}
+                    edit={(notes, stock) => changeInventory(stock, false, notes)} />
+                  {ledgerFailed && <p role="alert">{l('stock_notes_could_not_be_saved')}</p>}
                   {TRIAL_RECIPES.some(r => r.family === simFamily) && <div className="flex flex-wrap gap-2">
                     {flowerRoutes(simFamily).filter(r => TRIAL_RECIPES.some(c => c.family === r.family && c.result === r.result)).map(r =>
                       <button type="button" key={r.id} className="mp-btn mp-btn-sm"
@@ -3052,7 +3053,8 @@ export function FlowerWorkbenchModal({
             <FlowerBreedBoard available={available}
               inventory={inventory}
               focusFamily={boardTarget}
-              onInventoryChange={changeInventory}
+              onInventoryChange={(next, clearAll = false) =>
+                changeInventory(next, false, reconcileStockNotes(ledger, inventory, next, clearAll))}
               onSimulateRecipe={handleSimulateRecipe}
             />
           )}

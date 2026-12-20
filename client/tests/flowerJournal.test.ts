@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availableStock, cappedYield, compactGarden, padSnapshotForManualLayout, parentNeeds, requirements, summarizeJournal,
+import { reconcileStockNotes, availableStock, cappedYield, compactGarden, padSnapshotForManualLayout, parentNeeds, requirements, summarizeJournal,
   validSnapshot, unlockStages, type GardenSnapshot, type Observation } from '../src/utils/flowerJournal';
 import { estimateYieldDistribution, flowerRoutes, getFamilyRecipes, getNextUnlockableRecipes,
   TRIAL_RECIPES, FLOWER_RECIPES, getMultiRecipeByproductColors, evaluateGarden, createFastMultiEvalContext, fastEvaluateMultiGrid } from '../src/utils/flowerHybrid';
@@ -9,6 +9,16 @@ const garden: GardenSnapshot = { rows: 5, cols: 5, cells: Array(25).fill(null), 
   targets: ['lime'], boundaryMode: 'walled', family: 'daisy' };
 
 describe('flower route and stock', () => {
+  it('clears stale zero flags without losing unrelated stock notes', () => {
+    const note = { zero: true, planted: 2, reserve: 1, picked: 0, reminder: 5 };
+    const notes = { a: note, b: note };
+    const updated = reconcileStockNotes(notes, { a: 3, c: 2 }, { c: 2 }, false);
+    expect(availableStock({ c: 2 }, updated)).toEqual({ b: 0, c: 2 });
+    expect(updated.a).toEqual({ ...note, zero: false });
+    expect(updated.b).toBe(note);
+    expect(availableStock({}, reconcileStockNotes(notes, {}, {}, true))).toEqual({});
+  });
+
   it('uses the selected candidate recipe when checking byproducts', () => {
     const trial = TRIAL_RECIPES.find(candidate => FLOWER_RECIPES.some(known => known.family === candidate.family &&
       known.result !== candidate.result && ((known.parentA === candidate.parentA && known.parentB === candidate.parentB) ||
