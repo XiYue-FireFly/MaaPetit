@@ -182,3 +182,19 @@ uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_b
 ```
 
 For separate fault runs, set `MAAPETIT_CAPSULE_FAULT` to `init` or `device` before launching the experimental desktop host with the capsule enabled. The first fails on initialization. The second simulates subsequent draw failures after a successful paint. Switch scope to trigger an update. After three consecutive failures verify WebView recovery, window count, lock state, placement, session and focus. Remove both variables afterwards. The comparison script clears fault injection. Test physical device loss, capture protection, cross-monitor moves, game minimization and eight-hour runs separately.
+
+### Native island migration assessment
+
+Full migration is on hold. WebView remains the default and the debug island stays independent. The static prototype retains WebView for layout and interaction, so memory savings remain unproven. Independent raster samples differ from the production frontend in fish outline, text baselines, material highlights and status alignment. Offscreen dimensions do not verify cross-monitor behavior.
+
+| Pending scope | Reference and conditions for resuming |
+| --- | --- |
+| Fishing | Compare live activity, revenue, species, hourly trends, sessions, versions, paths, casts, suggestions, rare and radiant alerts. Replay identical inputs through every drawer and check final animation values. |
+| Insects and shore | Compare session totals, species, rarity, discoveries, latest catch and ranks per scene. Replay attempts, empty sessions, confirmations and corrections separately. Reject stale account data. |
+| Debug | Match monitoring, failure replay, comparison, freeze, filters and redacted export. Verify batched telemetry, incremental visible rows, bounded caches and the resume cursor. |
+| Interaction | Compare production light, dark and aurora themes, long text and four DPI settings. Cover hover, reverse collapse, drag, lock, click-through and keyboard focus. Check recognition when capture exclusion fails. |
+| Resources | Separate materials, glyphs, numbers and effects. Check dirty regions, idle suspension, bounded animation coalescing, hidden resource release, teardown and account isolation. Exercise identical actions under economy, balanced and full effects. |
+
+All entries are pending. Require repeatable same-machine resource comparisons, physical display changes and failure recovery evidence before resuming. For migration, capture production collapsed and expanded states, drawers, rare alerts, debug replay and empty data. Record submissions and resource curves during idle, number updates, expansion, hiding and restoration.
+
+Three isolated runs on Windows 10.0.26300 at `9905102c` used eight samples per phase per run. Median idle private memory was 2.926 MiB disabled, 273.012 MiB for WebView and 291.898 MiB for the hybrid. Median CPU was 0%, 62.660% and 6.758% of one core. Restore acknowledgement increased from 110 to 172 ms. The hybrid retains the WebView process tree. Its incremental private memory of about 289 MiB exceeds the 30 MiB goal. Investigate moving subscriptions and input out of the resident WebView before repeating the comparison.
