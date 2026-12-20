@@ -1,12 +1,13 @@
 import { Fragment, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { Check, PackageOpen, Pencil } from 'lucide-react';
+import { Check, Loader2, PackageOpen, Pencil, ScanLine, Square } from 'lucide-react';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { SearchInput } from './ui/SearchInput';
 import { Segmented } from './ui/Segmented';
 import { AddStockItem, StockItemEditor } from './CookingInventoryEdit';
 import type { CuisineInventory, UnresolvedStack } from '@/services/cuisineRecordService';
+import { cuisineScanAvailable, startInventoryScan, stopCuisineScan, useCuisineScan } from '@/services/cuisineScanService';
 import { isPartial, stockLevels, unresolvedStacks, type StockLevels } from '@/utils/cuisineInventory';
 import { getMaterialById, type MaterialCategory, type MaterialQuality } from '@/utils/materialPrices';
 import { cookingItems } from '@/utils/handbookCooking';
@@ -67,6 +68,45 @@ function compareRows(sort: StockSort) {
 /** 修改库存时卡片不按数量换位置，免得改完一格卡片跳走 */
 function compareWhileEditing(a: StockRow, b: StockRow) {
   return b.quality - a.quality || a.name.localeCompare(b.name);
+}
+
+/** 扫描库存：交给智能体在自由烹饪里逐屏读取，扫描中可以停止 */
+function ScanInventoryButton() {
+  const { t } = useTranslation();
+  const kind = useCuisineScan((state) => state.kind);
+  const stopping = useCuisineScan((state) => state.stopping);
+  const message = useCuisineScan((state) => (state.messageKind === 'inventory' ? state.message : ''));
+  const available = cuisineScanAvailable();
+  const note = !available ? t('cookingWorkbench.inventoryScanDesktopOnly') : message;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {kind === 'inventory' ? (
+        <button
+          type="button"
+          onClick={stopCuisineScan}
+          disabled={stopping}
+          className={clsx('mp-btn mp-btn-sm shrink-0', stopping ? 'mp-btn-warn' : 'mp-btn-danger')}
+          data-cooking-inventory-scan="running"
+        >
+          {stopping ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" /> : <Square className="w-3.5 h-3.5 shrink-0" />}
+          {stopping ? t('taskList.stoppingTasks') : t('cookingWorkbench.inventoryScanStop')}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void startInventoryScan()}
+          disabled={!available || kind !== null}
+          data-mp-tooltip={t('cookingWorkbench.inventoryScanHint')}
+          className="mp-btn mp-btn-sm shrink-0"
+          data-cooking-inventory-scan
+        >
+          <ScanLine className="w-3.5 h-3.5 shrink-0 text-accent" />
+          {t('cookingWorkbench.inventoryScan')}
+        </button>
+      )}
+      {note && <span className="text-caption text-text-muted" role="status">{note}</span>}
+    </span>
+  );
 }
 
 /**
@@ -183,6 +223,7 @@ export function CookingInventoryPanel({ inventory }: { inventory: CuisineInvento
         <h3 className="text-sm font-bold text-text-primary">{t('cookingWorkbench.inventoryEmptyTitle')}</h3>
         <p className="max-w-[520px] text-xs text-text-secondary">{t('cookingWorkbench.inventoryEmptyDesc')}</p>
         <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+          <ScanInventoryButton />
           <AddStockItem inventory={null} onAdded={() => setEditing(true)} />
         </div>
       </section>
@@ -207,6 +248,7 @@ export function CookingInventoryPanel({ inventory }: { inventory: CuisineInvento
           })}
         </span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <ScanInventoryButton />
           <button
             type="button"
             onClick={() => setEditing((value) => !value)}

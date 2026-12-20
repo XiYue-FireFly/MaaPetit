@@ -33,6 +33,7 @@ interface TriStateCheckboxProps {
   title?: string;
   ariaLabel?: string;
   onClick: () => void;
+  onToggleOnce?: () => void;
   onContextMenu?: (e: MouseEvent) => void;
 }
 
@@ -42,6 +43,7 @@ export function TriStateCheckbox({
   title,
   ariaLabel,
   onClick,
+  onToggleOnce,
   onContextMenu,
 }: TriStateCheckboxProps) {
   return (
@@ -49,6 +51,13 @@ export function TriStateCheckbox({
       type="button"
       role="checkbox"
       aria-label={ariaLabel ?? title}
+      aria-keyshortcuts={onToggleOnce ? 'Shift+Space' : undefined}
+      onKeyDown={(event) => {
+        if (!onToggleOnce || !event.shiftKey || event.key !== ' ') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) onToggleOnce();
+      }}
       aria-checked={state === 'on' ? true : state === 'once' ? 'mixed' : false}
       disabled={disabled}
       data-mp-tooltip={title}
