@@ -36,6 +36,7 @@ export function SidebarPopover({ anchorRef, collapsed, label, className, onClose
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (anchorRef.current && panelRef.current) {
+      if (anchorRef.current.matches(':focus-visible')) panelRef.current.focus({ preventScroll: true });
       return positionSidebarPopover(anchorRef.current, panelRef.current, collapsed);
     }
   }, [anchorRef, collapsed]);
@@ -46,7 +47,9 @@ export function SidebarPopover({ anchorRef, collapsed, label, className, onClose
       if (!anchorRef.current?.contains(target) && !panelRef.current?.contains(target)) onClose();
     };
     const escape = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') {
+        event.preventDefault();
         anchorRef.current?.focus();
         onClose();
       }
@@ -64,7 +67,7 @@ export function SidebarPopover({ anchorRef, collapsed, label, className, onClose
 
   return (
     <ModalPortal>
-      <div ref={panelRef} role="dialog" aria-label={label}
+      <div ref={panelRef} role="dialog" tabIndex={-1} aria-label={label}
         className={clsx(sidebarSurface, 'z-[300] max-w-[calc(100vw-16px)] max-h-[calc(100vh-16px)] overflow-y-auto', className)}>
         {children}
       </div>
