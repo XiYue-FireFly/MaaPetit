@@ -45,7 +45,7 @@ def summarize(path: Path, source: str = "island", *, pool: dict[str, list[float]
     ended = False
     sources = {"island", "stats", "resident", "host", "debug"}
     stages = {"receive", "duplicate", "gap", "read", "coalesced", "unchanged", "recovery", "timeout",
-              "commit", "frame", "scene", "create", "destroy", "fish", "insect", "shore", "show", "hide", "shutdown"}
+              "commit", "frame", "create", "destroy", "fish", "insect", "shore", "show", "hide", "shutdown"}
     with path.open(encoding="utf-8") as stream:
         for line in stream:
             ended = False
@@ -340,7 +340,7 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool) -> dict[str
             timeline = directory / 'island-timeline.jsonl'
             timeline.write_bytes((root / timeline.name).read_bytes())
             report['trace'] = summarize(timeline)
-            rows = [json.loads(line) for line in timeline.read_text().splitlines()]
+            rows = [json.loads(line) for line in timeline.read_text(encoding='utf-8').splitlines()]
             report['replay_commits'] = validate_replay(rows, report['trace'], seconds)
         elif (root / 'island-timeline.jsonl').exists():
             raise RuntimeError('unexpected trace with diagnostics disabled')

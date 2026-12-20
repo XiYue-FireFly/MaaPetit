@@ -16,6 +16,7 @@ use super::{
     },
     FishingOverlayDragResult, FishingOverlayOptions,
 };
+use maapetit_maa::island_trace::{self as trace, Source, Stage};
 #[cfg(windows)]
 use maapetit_storage::get_app_data_dir;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -99,6 +100,10 @@ fn create_overlay_window_for_coordinator(app: &AppHandle) {
     let _ = window.set_ignore_cursor_events(true);
 }
 
+fn trace_visibility(visible: bool) {
+    trace::mark(Source::Island, if visible { Stage::Show } else { Stage::Hide }, None, 0, 0);
+}
+
 fn apply_plan(mut plan: Plan<'_>, window: &WebviewWindow, applied_capture: &mut Option<bool>) {
     if !plan.is_current() {
         return;
@@ -134,6 +139,7 @@ fn apply_plan(mut plan: Plan<'_>, window: &WebviewWindow, applied_capture: &mut 
                         return;
                     }
                     plan.complete(
+                        trace_visibility,
                         |_| false,
                         |config| window.emit("fishing-overlay-config", config).is_ok(),
                     );
@@ -161,6 +167,7 @@ fn apply_plan(mut plan: Plan<'_>, window: &WebviewWindow, applied_capture: &mut 
         _ => return,
     }
     plan.complete(
+        trace_visibility,
         |event| window.emit(OVERLAY_LAYOUT_EVENT, event).is_ok(),
         |config| window.emit("fishing-overlay-config", config).is_ok(),
     );
