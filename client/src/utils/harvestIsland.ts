@@ -47,3 +47,16 @@ export function readActivity(raw: unknown, after: number, now: number) {
         typeof row[0] === 'string' && row[0].length <= 100 && count(row[1]))) return;
   return { at, activity: raw as HarvestActivity };
 }
+
+// 原生窗口可见时可能正在展示其他活动。仅暂停钓鱼订阅，保留窗口本身的可见性。
+export function resolveIslandPanels<T extends {
+  visible: boolean;
+  uiMode?: string;
+  preview?: boolean;
+  fishingActive: boolean;
+  harvest?: HarvestActivity | null;
+}>(windowConfig: T) {
+  const harvest = windowConfig.uiMode === 'dynamic-island' && !windowConfig.preview && !windowConfig.fishingActive
+    ? windowConfig.harvest ?? null : null;
+  return { harvest, fishing: harvest ? { ...windowConfig, visible: false } : windowConfig };
+}

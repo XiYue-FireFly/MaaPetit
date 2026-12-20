@@ -210,28 +210,29 @@ export function FishingDynamicIsland({
   useEffect(() => {
     if (!isTauri() || !visible || harvest) return;
     let disposed = false;
-    const unlisteners: Array<() => void> = [];
-
-    void invoke<{ latestState?: DebugTelemetryState | null }>('get_debug_overlay_snapshot')
-      .then((snap) => {
-        if (!disposed && snap?.latestState) {
-          syncLiveFromTelemetry(snap.latestState);
-        }
-      })
-      .catch(() => {});
-
+    let receivedLive = false;
+    let unlisten: (() => void) | undefined;
+    // 先订阅，再读取初始快照。实时事件优先，避免切回钓鱼后进度倒退。
     void listen<DebugTelemetryState>('debug-overlay-telemetry', (event) => {
       if (!disposed && event.payload) {
+        receivedLive = true;
         syncLiveFromTelemetry(event.payload);
       }
-    }).then((fn) => {
-      if (disposed) fn();
-      else unlisteners.push(fn);
+    }).then(async (off) => {
+      if (disposed) return off();
+      unlisten = off;
+      if (receivedLive) return;
+      const snap = await invoke<{ latestState?: DebugTelemetryState | null }>('get_debug_overlay_snapshot');
+      if (!disposed && !receivedLive && snap?.latestState) {
+        syncLiveFromTelemetry(snap.latestState);
+      }
+    }).catch(() => {
+      // 遥测不可用时保留账本视图。
     });
 
     return () => {
       disposed = true;
-      unlisteners.forEach((fn) => fn());
+      unlisten?.();
     };
   }, [visible, syncLiveFromTelemetry, harvest]);
 
