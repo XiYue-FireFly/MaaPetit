@@ -415,7 +415,13 @@ def _has_friendship_completion_cue(frame: Frame) -> bool:
 
 def has_fishing_social_popup(frame: Frame) -> bool:
     """Gate OCR for the two social popups that can cover the fishing HUD."""
-    return detect_friend_summary_popup(frame) is not None or _has_friendship_completion_cue(frame)
+    return _social_popup_cue(frame) is not None
+
+
+def _social_popup_cue(frame: Frame) -> str | None:
+    if detect_friend_summary_popup(frame) is not None:
+        return "友邻摘要"
+    return "好友完成星标" if _has_friendship_completion_cue(frame) else None
 
 
 def _guide_pill_box(bgr: Frame) -> tuple[int, int, int, int] | None:
@@ -515,7 +521,12 @@ def has_blocking_popup_cue(frame: Frame) -> bool:
     Used by the cast / bite-wait / reel loops to decide when the OCR-backed
     `dismiss_blocking_popup(...)` pass is worth its cost.
     """
-    return has_fishing_social_popup(frame) or has_fishing_guide_popup(frame)
+    return blocking_popup_cue(frame) is not None
+
+
+def blocking_popup_cue(frame: Frame) -> str | None:
+    """First matching visual cue, not an OCR-confirmed dialog."""
+    return _social_popup_cue(frame) or ("功能引导按钮" if has_fishing_guide_popup(frame) else None)
 
 
 def _matches_friendship_completion(runtime: RuntimeProtocol, frame: Frame) -> bool:

@@ -77,7 +77,8 @@ class TestFishingPreEatRecovery(unittest.TestCase):
         self.enterContext(patch.object(overlays, "is_map_overlay_frame", side_effect=lambda f: f == "map"))
         self.enterContext(patch.object(overlays, "_is_map_blocking", side_effect=lambda rt, f: f == "map"))
         self.enterContext(patch.object(overlays, "detect_incoming_call_popup", return_value=None))
-        self.enterContext(patch.object(overlays, "has_blocking_popup_cue", side_effect=lambda f: f == "popup"))
+        self.enterContext(patch.object(overlays, "blocking_popup_cue",
+                                       side_effect=lambda f: "好友完成星标" if f == "popup" else None))
         self.dismiss = self.enterContext(patch.object(overlays, "dismiss_blocking_popup", return_value=(True, "full")))
 
     def eat(self, *, toast=False):
@@ -137,8 +138,22 @@ class TestFishingPreEatRecovery(unittest.TestCase):
         self.rt.capture = lambda: "popup"
         self.assertFalse(self.eat()[0])
         self.assertEqual(times, [5.2])
+        first, final = [args[1] for args, _ in self.records]
+        self.assertIn("准备重试 1/2", first)
+        for text in (final, self.rt.logs[-1]):
+            for label in ("疑似弹窗（好友完成星标）", "体力归零", "已发进食键 0 次",
+                          "快捷栏可见", "食物已配置", "安全停止", "重试 2/2"):
+                self.assertIn(label, text)
+        self.assertLessEqual(len(final), 256)
         self.assertAlmostEqual(self.rt.now, 13.2)
         self.assertEqual(self.rt.keys, [])
+
+    def test_hidden_slot_does_not_report_missing_food(self) -> None:
+        self.rt.capture = lambda: "hidden"
+        self.assertFalse(self.eat()[0])
+        final = self.records[-1][0][1]
+        self.assertIn("食物和零值未知", final)
+        self.assertNotIn("食物未配置", final)
 
     def test_popup_replaced_by_map_is_not_clicked(self) -> None:
         self.rt.capture = lambda: "map" if self.records else "popup"
@@ -170,6 +185,7 @@ class TestFishingPreEatRecovery(unittest.TestCase):
         self.assertFalse(ok)
         self.assertAlmostEqual(self.rt.now, 13.2)
         self.assertEqual(self.metrics.failure, "eat_tool_busy")
+        self.assertIn("力气不足提示", self.records[-1][0][1])
         self.assertEqual(self.metrics.counts["precheck_timeouts"], 3)
         self.assertEqual(self.metrics.counts["precheck_retry_failures"], 1)
         self.assertIn("未确认工具空闲", reason)
@@ -604,7 +620,7 @@ class TestFishingFallbackEatAndWalkingReset(unittest.TestCase):
 
     def setUp(self):
         self.enterContext(patch.object(overlays, "detect_incoming_call_popup", return_value=None))
-        self.enterContext(patch.object(overlays, "has_blocking_popup_cue", return_value=False))
+        self.enterContext(patch.object(overlays, "blocking_popup_cue", return_value=None))
         self.enterContext(patch.object(overlays, "_is_map_blocking", return_value=False))
 
     def test_patrol_hidden_hud_does_not_eat_or_retract(self) -> None:
