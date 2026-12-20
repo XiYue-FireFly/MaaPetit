@@ -4296,6 +4296,14 @@ export default {
   confirm: {
     closeTabTitle: "フローを閉じる",
   },
+  harvestIsland: {
+    species: '種類',
+    session: '今回',
+    attempt: '捕獲を試行・未確認',
+    active: '活動中のみ',
+    title: '釣り・虫捕りオーバーレイ',
+    hint: '釣りタスクと常駐アシストの虫捕りで自動切替。収穫統計を有効にすると今回の収穫を表示します。',
+  },
   fishingOverlay: {
     headerHint: "ヘッダークリックで展開／折りたたみ、ドラッグで移動",
     title: "釣果日報",

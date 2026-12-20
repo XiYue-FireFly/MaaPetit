@@ -1,3 +1,5 @@
+import { HarvestIsland, HarvestIcon } from './HarvestIsland';
+import type { HarvestActivity } from '@/utils/harvestIsland';
 import { islandGlass } from '@/utils/islandGlass';
 import {
   useCallback,
@@ -61,6 +63,7 @@ export type IslandVisualState = 'dot' | 'pill' | 'expanded' | 'toast';
 export type IslandDrawerTab = 'realtime' | 'sessions' | 'versions' | 'strategy';
 
 export interface FishingDynamicIslandProps {
+  harvest?: HarvestActivity | null;
   rootRef: RefObject<HTMLDivElement | null>;
   headerRef: RefObject<HTMLDivElement | null>;
   fitTransformStyle?: CSSProperties;
@@ -112,6 +115,7 @@ function formatOneDecimal(n: number): string {
 }
 
 export function FishingDynamicIsland({
+  harvest,
   rootRef,
   headerRef,
   fitTransformStyle,
@@ -204,7 +208,7 @@ export function FishingDynamicIsland({
 
   // 订阅与调试浮窗同源的实时遥测事件（高频帧经浅比较去重，且折线图/鱼种抽屉已 memo 隔离）
   useEffect(() => {
-    if (!isTauri() || !visible) return;
+    if (!isTauri() || !visible || harvest) return;
     let disposed = false;
     const unlisteners: Array<() => void> = [];
 
@@ -229,7 +233,7 @@ export function FishingDynamicIsland({
       disposed = true;
       unlisteners.forEach((fn) => fn());
     };
-  }, [visible, syncLiveFromTelemetry]);
+  }, [visible, syncLiveFromTelemetry, harvest]);
 
   // 收缩模式变化时同步形态
   useEffect(() => {
@@ -525,7 +529,8 @@ export function FishingDynamicIsland({
       {isDot && (
         <IslandDotOrb
           headerRef={headerRef}
-          live={live}
+          icon={harvest ? <HarvestIcon scene={harvest.scene} className="size-4" /> : undefined}
+          live={harvest ? { ...live, danger: false, progressPct: 100, accentHex: isLight ? '#047857' : '#6ee7b7' } : live}
           resolvedTheme={resolvedTheme}
           alpha={alpha}
           onMouseEnter={handleMouseEnter}
@@ -543,7 +548,11 @@ export function FishingDynamicIsland({
         />
       )}
 
-      {!isDot && !isToast && (
+      {!isDot && !isToast && harvest && (
+        <HarvestIsland activity={harvest} headerRef={headerRef} onPointerDown={handlePointerDown}
+          expanded={isExpanded} light={isLight} locked={clickThroughLocked} onToggleLock={onToggleLock} />
+      )}
+      {!isDot && !isToast && !harvest && (
         <>
           <div
             data-island-header

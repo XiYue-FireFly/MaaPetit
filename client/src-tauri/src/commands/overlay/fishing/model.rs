@@ -529,7 +529,9 @@ impl OverlayState {
         };
 
         let is_dynamic_island = self.options.ui_mode == "dynamic-island";
-        let island_telemetry_active = visible_now && is_dynamic_island;
+        // Resident catches must be able to wake a hidden island without creating a WebView.
+        let island_telemetry_active = is_dynamic_island
+            && (visible_now || (self.options.enabled && self.options.watch_harvest));
         let island_orb_hit = if is_dynamic_island
             && self.geometry.has_measured_size
             && self.geometry.resolved.css_width <= 170.0
@@ -1173,6 +1175,9 @@ impl OverlayState {
         }
         if !self.options.enabled {
             return !window_exists;
+        }
+        if self.options.watch_harvest && self.options.ui_mode == "dynamic-island" {
+            return false;
         }
         if !self.options.visible {
             return !window_exists || (self.window_is_hidden && !self.needs_config_emit(false));

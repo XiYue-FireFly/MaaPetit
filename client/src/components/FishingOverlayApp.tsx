@@ -1,4 +1,5 @@
 import { DisclosureChevron } from '@/components/ui/Disclosure';
+import { resolveIslandPanels, type HarvestActivity } from '@/utils/harvestIsland';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
@@ -44,6 +45,7 @@ interface OverlayBackendConfig {
   opacity: number;
   headerHeight?: number;
   fishingActive: boolean;
+  harvest?: HarvestActivity | null;
   preview?: boolean;
   language?: string | null;
   uiMode?: FishingOverlayUiMode;
@@ -133,7 +135,7 @@ function SpeciesRow({ item }: { item: OverlaySpeciesItem }) {
 
 export function FishingOverlayApp() {
   const { t, i18n } = useTranslation();
-  const [config, setConfig] = useState<OverlayBackendConfig>(DEFAULT_CONFIG);
+  const [windowConfig, setConfig] = useState<OverlayBackendConfig>(DEFAULT_CONFIG);
   const [stats, setStats] = useState<FishingStatsResponse | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const [islandVisualState, setIslandVisualState] = useState<IslandVisualState>('pill');
@@ -143,6 +145,7 @@ export function FishingOverlayApp() {
   const headerRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
   const visibleRef = useRef(false);
+  const { harvest, fishing: config } = resolveIslandPanels(windowConfig);
   visibleRef.current = config.visible;
 
   useEffect(() => {
@@ -248,7 +251,7 @@ export function FishingOverlayApp() {
     layoutEvent: 'fishing-overlay-layout',
     fallbackHeaderHeight: isDynamicIsland ? 106 : 36,
     layoutKey: isDynamicIsland
-      ? `island:${islandVisualState}:${islandScope}:${islandDrawerTab}:${islandVm.speciesCount}:${islandVm.hourlySlots.length}`
+      ? `island:${harvest?.scene ?? 'fish'}:${islandVisualState}:${islandScope}:${islandDrawerTab}:${islandVm.speciesCount}:${islandVm.hourlySlots.length}`
       : `classic:${config.collapsed ? 'c' : 'e'}:${vm.speciesCount}:${vm.hourlySlots.length}`,
   });
 
@@ -366,6 +369,8 @@ export function FishingOverlayApp() {
   if (isDynamicIsland) {
     return (
       <FishingDynamicIsland
+        key={harvest?.scene ?? 'fish'}
+        harvest={harvest}
         rootRef={rootRef}
         headerRef={headerRef}
         fitTransformStyle={fitTransformStyle}
@@ -373,8 +378,8 @@ export function FishingOverlayApp() {
         stats={stats}
         dataScope={islandScope}
         onDataScopeChange={setIslandScope}
-        visible={config.visible}
-        hasStats={stats !== null}
+        visible={windowConfig.visible}
+        hasStats={!harvest && stats !== null}
         position={config.position}
         opacity={config.opacity}
         fishingActive={config.fishingActive}

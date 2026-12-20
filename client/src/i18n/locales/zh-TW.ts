@@ -4251,6 +4251,14 @@ export default {
   confirm: {
     closeTabTitle: "關閉自動流",
   },
+  harvestIsland: {
+    species: '種類',
+    session: '本次收穫',
+    attempt: '已嘗試捕捉，尚未確認收穫',
+    active: '僅在活動時顯示',
+    title: '釣魚與捕蟲資料懸浮窗',
+    hint: '動態島根據釣魚任務與常駐輔助的捕蟲活動自動切換。啟用常駐收穫統計以顯示本次收穫。',
+  },
   fishingOverlay: {
     headerHint: "單擊標題列展開／收合，按住拖曳位置",
     title: "釣魚日報",
