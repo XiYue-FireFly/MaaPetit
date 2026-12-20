@@ -1,4 +1,4 @@
-export type IslandScene = 'insect';
+export type IslandScene = 'insect' | 'shore';
 export type HarvestActivity = {
   at: number;
   scene: IslandScene;
@@ -39,7 +39,7 @@ export function readActivity(raw: unknown, after: number, now: number) {
   if (!count(at) || at <= after || at > now * 1000 + 1000 || now - at / 1000 >= activityLifetime) return;
   if (scene === 'fish') return { at, activity: { at, scene } as const };
   if (scene === 'idle') return { at, activity: null };
-  if (scene !== 'insect') return;
+  if (scene !== 'insect' && scene !== 'shore') return;
   if (caught === false) return { at, activity: { at, scene, caught } as HarvestActivity };
   if (caught !== true || typeof name !== 'string' || name.length > 100 ||
       ![data.catches, data.species, data.gold, data.purple, data.radiant, data.discoveries].every(count) ||

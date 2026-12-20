@@ -67,10 +67,10 @@ class ResidentHarvestCoordinator:
 
     def activity(self, scene: str, *, caught: bool = False) -> None:
         self._scene = scene
-        if scene != "insect":
+        if scene not in ("insect", "shore"):
             emit_harvest("fish" if scene == "fish" else "idle", root=self._root)
             return
-        tracker = self.insect_tracker
+        tracker = self.shore_tracker if scene == "shore" else self.insect_tracker
         if not caught or tracker is None:
             emit_harvest(scene, root=self._root, caught=False)
             return

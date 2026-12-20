@@ -4262,8 +4262,8 @@ export default {
     session: 'Phiên này',
     attempt: 'Đã thử bắt · chưa xác nhận',
     active: 'Khi hoạt động',
-    title: 'Lớp phủ câu cá và bắt côn trùng',
-    hint: 'Tự chuyển giữa câu cá và bắt côn trùng. Bật thống kê thu hoạch để xem số lượng trong phiên.',
+    title: 'Lớp phủ câu cá, bắt côn trùng và nhặt hải sản',
+    hint: 'Tự chuyển giữa câu cá, bắt côn trùng và nhặt hải sản. Bật thống kê thu hoạch để xem số lượng trong phiên.',
   },
   fishingOverlay: {
     headerHint: "Nhấp tiêu đề để mở rộng/thu gọn, giữ chuột để kéo vị trí",

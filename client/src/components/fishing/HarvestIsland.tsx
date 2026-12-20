@@ -1,11 +1,12 @@
-import { Bug, ChevronDown, Lock, Unlock } from 'lucide-react';
+import { Bug, ChevronDown, Lock, Shell, Unlock } from 'lucide-react';
 import type { PointerEventHandler, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { HarvestActivity, IslandScene } from '@/utils/harvestIsland';
 import { NumberRoller } from './NumberRoller';
 
-export function HarvestIcon({ className }: { scene: IslandScene; className: string }) {
-  return <Bug className={className} />;
+export function HarvestIcon({ scene, className }: { scene: IslandScene; className: string }) {
+  const Icon = scene === 'shore' ? Shell : Bug;
+  return <Icon className={className} />;
 }
 
 interface Props {
@@ -21,7 +22,9 @@ interface Props {
 export function HarvestIsland({ activity, headerRef, onPointerDown, expanded, light, locked, onToggleLock }: Props) {
   const { t } = useTranslation();
   const { scene } = activity;
-  const accent = light ? 'text-emerald-700' : 'text-emerald-300';
+  const accent = scene === 'shore'
+    ? (light ? 'text-sky-700' : 'text-sky-300')
+    : (light ? 'text-emerald-700' : 'text-emerald-300');
   const surface = light ? 'bg-slate-900/5' : 'bg-white/10';
   const metrics = activity.caught ? [
     [t('harvestIsland.session'), activity.catches, accent],

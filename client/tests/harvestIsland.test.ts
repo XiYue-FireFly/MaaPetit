@@ -27,6 +27,17 @@ describe('harvest island', () => {
     expect(nextActivity(caught, fish)?.scene).toBe('fish');
     expect(nextActivity(fish, attempt)).toEqual(attempt);
   });
+  it('switches scenes without carrying over another ledger or replaying earlier packets', () => {
+    const insect = readActivity(event, 0, now)!.activity;
+    const action = { scene: 'shore', at: at + 1, caught: false };
+    const shore = readActivity(action, at, now)!;
+    expect(nextActivity(insect, shore.activity)).toEqual(action);
+    const catchEvent = { ...event, scene: 'shore', at: at + 2, name: '海星', top: [['海星', 3]] };
+    const current = readActivity(catchEvent, shore.at, now)!;
+    expect(current.activity).toEqual(catchEvent);
+    expect(readActivity(event, current.at, now)).toBeUndefined();
+    expect(nextActivity(current.activity, { scene: 'fish', at: at + 3 })?.scene).toBe('fish');
+  });
   it('rejects expired, invalid and duplicate events', () => {
     expect(readActivity(event, at, now)).toBeUndefined();
     expect(readActivity(event, 0, now + activityLifetime)).toBeUndefined();

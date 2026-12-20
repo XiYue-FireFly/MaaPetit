@@ -4340,8 +4340,8 @@ export default {
     session: 'Session',
     attempt: 'Attempted · catch unconfirmed',
     active: 'During activities',
-    title: 'Fishing & bug overlay',
-    hint: 'The island switches between fishing tasks and resident insect catches. Enable harvest tracking for session counts.',
+    title: 'Fishing, insect & shore overlay',
+    hint: 'The island switches between fishing, bug catching and shore gathering. Enable harvest tracking for session counts.',
   },
   fishingOverlay: {
     headerHint: "Click header to expand/collapse, drag to move",

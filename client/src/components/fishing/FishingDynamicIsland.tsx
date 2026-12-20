@@ -530,7 +530,8 @@ export function FishingDynamicIsland({
         <IslandDotOrb
           headerRef={headerRef}
           icon={harvest ? <HarvestIcon scene={harvest.scene} className="size-4" /> : undefined}
-          live={harvest ? { ...live, danger: false, progressPct: 100, accentHex: isLight ? '#047857' : '#6ee7b7' } : live}
+          live={harvest ? { ...live, danger: false, progressPct: 100, accentHex:
+            harvest.scene === 'shore' ? (isLight ? '#0369a1' : '#7dd3fc') : (isLight ? '#047857' : '#6ee7b7') } : live}
           resolvedTheme={resolvedTheme}
           alpha={alpha}
           onMouseEnter={handleMouseEnter}
