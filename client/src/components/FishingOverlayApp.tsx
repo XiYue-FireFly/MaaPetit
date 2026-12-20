@@ -1,4 +1,5 @@
 import { DisclosureChevron } from '@/components/ui/Disclosure';
+import type { HarvestActivity } from '@/utils/harvestIsland';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
@@ -44,6 +45,7 @@ interface OverlayBackendConfig {
   opacity: number;
   headerHeight?: number;
   fishingActive: boolean;
+  harvest?: HarvestActivity | null;
   preview?: boolean;
   language?: string | null;
   uiMode?: FishingOverlayUiMode;
@@ -143,7 +145,10 @@ export function FishingOverlayApp() {
   const headerRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
   const visibleRef = useRef(false);
-  visibleRef.current = config.visible;
+  const harvest = config.uiMode === 'dynamic-island' && !config.preview && !config.fishingActive
+    ? config.harvest : null;
+  const showFishing = config.visible && !harvest;
+  visibleRef.current = showFishing;
 
   useEffect(() => {
     if (!config.language) return;
@@ -233,7 +238,7 @@ export function FishingOverlayApp() {
 
   // 挂机期间 2 秒轮询，空闲时 5 秒轮询；窗口隐藏时暂停轮询并使在途请求失效，重新显示时统一触发刷新
   useEffect(() => {
-    if (!config.visible) {
+    if (!showFishing) {
       statsReqSeqRef.current += 1;
       return;
     }
@@ -243,7 +248,7 @@ export function FishingOverlayApp() {
       void loadStats();
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [config.visible, config.fishingActive, loadStats]);
+  }, [showFishing, config.fishingActive, loadStats]);
 
   const vm = useMemo(
     () => buildFishingOverlayViewModel(stats, new Date(nowTick)),
@@ -264,7 +269,7 @@ export function FishingOverlayApp() {
     layoutEvent: 'fishing-overlay-layout',
     fallbackHeaderHeight: isDynamicIsland ? 106 : 36,
     layoutKey: isDynamicIsland
-      ? `island:${islandVisualState}:${islandScope}:${islandDrawerTab}:${islandVm.speciesCount}:${islandVm.hourlySlots.length}`
+      ? `island:${harvest?.scene ?? 'fish'}:${islandVisualState}:${islandScope}:${islandDrawerTab}:${islandVm.speciesCount}:${islandVm.hourlySlots.length}`
       : `classic:${config.collapsed ? 'c' : 'e'}:${vm.speciesCount}:${vm.hourlySlots.length}`,
   });
 
@@ -382,6 +387,8 @@ export function FishingOverlayApp() {
   if (isDynamicIsland) {
     return (
       <FishingDynamicIsland
+        key={harvest?.scene ?? 'fish'}
+        harvest={harvest}
         rootRef={rootRef}
         headerRef={headerRef}
         fitTransformStyle={fitTransformStyle}
@@ -390,7 +397,7 @@ export function FishingOverlayApp() {
         dataScope={islandScope}
         onDataScopeChange={setIslandScope}
         visible={config.visible}
-        hasStats={stats !== null}
+        hasStats={!harvest && stats !== null}
         position={config.position}
         opacity={config.opacity}
         fishingActive={config.fishingActive}

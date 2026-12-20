@@ -55,8 +55,8 @@ export function OverlaySection() {
               <div className="mp-set-row">
                 <div className="mp-set-row-left">
                   <div className="mp-set-row-label">
-                    <span>{t('settings.fishingOverlay')}</span>
-                    <HelpTip alwaysVisible content={t('settings.fishingOverlayHint')} />
+                    <span>{t(fishingOverlay.uiMode === 'dynamic-island' ? 'harvestIsland.title' : 'settings.fishingOverlay')}</span>
+                    <HelpTip alwaysVisible content={t(fishingOverlay.uiMode === 'dynamic-island' ? 'harvestIsland.hint' : 'settings.fishingOverlayHint')} />
                   </div>
                 </div>
                 <div className="mp-set-row-right">
@@ -286,7 +286,7 @@ export function OverlaySection() {
                           [
                             {
                               value: 'fishing',
-                              label: t('settings.fishingOverlayShowWhenFishing'),
+                              label: t(fishingOverlay.uiMode === 'dynamic-island' ? 'harvestIsland.active' : 'settings.fishingOverlayShowWhenFishing'),
                             },
                             { value: 'always', label: t('settings.fishingOverlayShowAlways') },
                           ] as const

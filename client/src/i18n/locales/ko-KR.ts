@@ -4181,6 +4181,14 @@ export default {
   confirm: {
     closeTabTitle: "플로우 닫기",
   },
+  harvestIsland: {
+    species: '종류',
+    session: '이번 수확',
+    attempt: '포획 시도 · 미확인',
+    active: '활동 중에만',
+    title: '낚시 및 곤충 채집 오버레이',
+    hint: '낚시와 상주 도우미의 곤충 채집에 따라 전환합니다. 수확 통계를 켜면 이번 수확을 표시합니다.',
+  },
   fishingOverlay: {
     headerHint: "헤더 클릭으로 펼치기/접기, 드래그하여 위치 이동",
     title: "낚시 일보",

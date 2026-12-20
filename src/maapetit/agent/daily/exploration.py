@@ -2777,6 +2777,7 @@ class Exploration(Runtime):
                         if c_hit is not None and not _check_auto_eat() and adapter.foreground() and not self.stopped:
                             catch_acted = adapter.click_mouse(0, seconds=0.05)
                             if catch_acted:
+                                harvest_coord.activity("shore")
                                 catches += 1
                                 if catches == 1 or catches % 15 == 0:
                                     self.log(
@@ -2802,6 +2803,7 @@ class Exploration(Runtime):
                         if b_hit is not None and not _check_auto_eat() and adapter.foreground() and not self.stopped:
                             bug_acted = adapter.click_mouse(0, seconds=0.05)
                             if bug_acted:
+                                harvest_coord.activity("insect")
                                 bugs += 1
                                 if bugs == 1 or bugs % 15 == 0:
                                     self.log(

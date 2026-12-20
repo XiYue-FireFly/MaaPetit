@@ -4232,6 +4232,14 @@ export default {
   confirm: {
     closeTabTitle: "Close workflow",
   },
+  harvestIsland: {
+    species: 'Species',
+    session: 'Session',
+    attempt: 'Attempted · catch unconfirmed',
+    active: 'During activities',
+    title: 'Fishing & bug overlay',
+    hint: 'The island switches between fishing tasks and resident insect catches. Enable harvest tracking for session counts.',
+  },
   fishingOverlay: {
     headerHint: "Click header to expand/collapse, drag to move",
     title: "Fishing Report",
