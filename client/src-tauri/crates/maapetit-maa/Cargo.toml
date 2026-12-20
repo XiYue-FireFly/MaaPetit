@@ -56,5 +56,5 @@ windows = { workspace = true, features = [
     "Win32_System_Variant",
 ] }
 
-[target.'cfg(windows)'.dev-dependencies]
+[dev-dependencies]
 tempfile = "3"
