@@ -744,6 +744,52 @@ class TestShopBulkBuy(unittest.TestCase):
         self.assertEqual(rt_slider.buy_clicks, 0)
         self.assertEqual(rt_slider.cancel_clicks, 1)
 
+    def test_inventory_recovery_never_resubmits_a_missing_reward(self) -> None:
+        grid = _build_shop_grid(self.item_templates)
+        reward = _build_reward_overlay(self.title_bgr, self.cont_bgr)
+        modals = {
+            ("meat", mx): _build_purchase_modal(self.item_templates["meat"], at_max=mx)
+            for mx in (False, True)
+        }
+        for readings, expected in (
+            ([110, 110], True),
+            ([105, 110, 110], True),
+            ([100, 100], False),
+            ([110, 100], False),
+            ([120], False),
+        ):
+            with self.subTest(readings=readings):
+                rt = self._make_runtime(grid, reward, modals, vanish_without_reward=True)
+                clock = iter(i * 0.25 for i in range(200))
+                samples = iter(readings)
+
+                def read_count(*args):
+                    return next(samples, 100)
+
+                with (
+                    patch.object(shop_bulk_buy_mod.task_time, "monotonic", side_effect=clock),
+                    patch.object(shop_bulk_buy_mod, "_stock_from_hits", return_value=100),
+                    patch.object(shop_bulk_buy_mod, "_stock_crop", side_effect=read_count),
+                ):
+                    result = run_shop_bulk_buy(
+                        rt, {"items": ["meat"], "loops": 1},
+                        vision=self.vision, cooking_vision=self.cooking_vision,
+                    )
+                self.assertEqual(result.succeeded, expected)
+                self.assertEqual(result.total_deals, int(expected))
+                self.assertEqual(rt.buy_clicks, 1)
+                self.assertEqual(rt.dismiss_clicks, 0)
+
+    def test_stock_reading_rejects_price_low_confidence_and_ambiguity(self) -> None:
+        modal = SimpleNamespace(bbox=(300, 200, 600, 350))
+        read = shop_bulk_buy_mod._stock_from_hits
+        stock = OCRHit("2000", (600, 255, 40, 20))
+        price = OCRHit("10", (820, 430, 30, 20))
+        self.assertEqual(read([stock, price], modal), 2000)
+        self.assertIsNone(read([price], modal))
+        self.assertIsNone(read([stock, stock], modal))
+        self.assertIsNone(read([OCRHit("2000", stock.box, score=0.5)], modal))
+
     def test_single_cooking_vision_reuse_and_action_foreground_wiring(self) -> None:
         grid = _build_shop_grid(self.item_templates)
         reward = _build_reward_overlay(self.title_bgr, self.cont_bgr)
