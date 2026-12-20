@@ -38,6 +38,11 @@ describe('harvest island', () => {
     expect(readActivity(event, current.at, now)).toBeUndefined();
     expect(nextActivity(current.activity, { scene: 'fish', at: at + 3 })?.scene).toBe('fish');
   });
+  it('allows bounded clock skew and forwards only validated fields', () => {
+    expect(readActivity({ ...event, kind: 'harvest', extra: true }, 0, now - 5000)?.activity).toEqual(event);
+    expect(readActivity(event, 0, now - 5001)).toBeUndefined();
+    expect(readActivity({ ...event, top: [['a', 2, 3]] }, 0, now)).toBeUndefined();
+  });
   it('rejects expired, invalid and duplicate events', () => {
     expect(readActivity(event, at, now)).toBeUndefined();
     expect(readActivity(event, 0, now + activityLifetime)).toBeUndefined();

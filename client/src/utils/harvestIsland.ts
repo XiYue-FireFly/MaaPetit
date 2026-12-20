@@ -25,6 +25,7 @@ export function nextActivity(previous: ResidentActivity | null, next: ResidentAc
   return next;
 }
 
+export const clockTolerance = 5_000;
 export const activityLifetime = 30_000;
 
 function count(n: unknown): n is number {
@@ -35,17 +36,22 @@ function count(n: unknown): n is number {
 export function readActivity(raw: unknown, after: number, now: number) {
   if (!raw || typeof raw !== 'object') return;
   const data = raw as Record<string, unknown>;
-  const { at, scene, caught, name, top } = data;
-  if (!count(at) || at <= after || at > now * 1000 + 1000 || now - at / 1000 >= activityLifetime) return;
+  const { at, scene, caught, name, top, catches, species, gold, purple, radiant, discoveries } = data;
+  if (!count(at) || at <= after || at > (now + clockTolerance) * 1000 || now - at / 1000 >= activityLifetime) return;
   if (scene === 'fish') return { at, activity: { at, scene } as const };
   if (scene === 'idle') return { at, activity: null };
   if (scene !== 'insect' && scene !== 'shore') return;
   if (caught === false) return { at, activity: { at, scene, caught } as HarvestActivity };
   if (caught !== true || typeof name !== 'string' || name.length > 100 ||
-      ![data.catches, data.species, data.gold, data.purple, data.radiant, data.discoveries].every(count) ||
-      !Array.isArray(top) || top.length > 4 || !top.every(row => Array.isArray(row) &&
+      !count(catches) || !count(species) || !count(gold) || !count(purple) ||
+      !count(radiant) || !count(discoveries) ||
+      !Array.isArray(top) || top.length > 4 || !top.every(row => Array.isArray(row) && row.length === 2 &&
         typeof row[0] === 'string' && row[0].length <= 100 && count(row[1]))) return;
-  return { at, activity: raw as HarvestActivity };
+  const activity: HarvestActivity = {
+    at, scene, caught, name, catches, species, gold, purple, radiant, discoveries,
+    top: top.map(([label, value]) => [label, value]),
+  };
+  return { at, activity };
 }
 
 // 原生窗口可见时可能正在展示其他活动。仅暂停钓鱼订阅，保留窗口本身的可见性。

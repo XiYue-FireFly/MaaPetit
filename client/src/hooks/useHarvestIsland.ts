@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { useExplorationStore } from '@/services/explorationService';
-import { activityLifetime, nextActivity, readActivity, type ResidentActivity } from '@/utils/harvestIsland';
+import { activityLifetime, clockTolerance, nextActivity, readActivity, type ResidentActivity } from '@/utils/harvestIsland';
 
 export function useHarvestIsland(eligible: boolean) {
   const running = useExplorationStore(state => state.enabled && state.status === 'running');
@@ -12,7 +12,7 @@ export function useHarvestIsland(eligible: boolean) {
     setActivity(null);
     if (!watchHarvest) return;
     let disposed = false;
-    let latest = Date.now() * 1000;
+    let latest = (Date.now() - clockTolerance) * 1000;
     let timer: number | undefined;
     const subscription = listen('harvest-island', ({ payload }) => {
       if (disposed) return;
@@ -23,7 +23,7 @@ export function useHarvestIsland(eligible: boolean) {
       window.clearTimeout(timer);
       setActivity(previous => nextActivity(previous, next.activity));
       if (next.activity) {
-        timer = window.setTimeout(() => setActivity(null), activityLifetime - (now - latest / 1000));
+        timer = window.setTimeout(() => setActivity(null), activityLifetime);
       }
     });
     return () => {

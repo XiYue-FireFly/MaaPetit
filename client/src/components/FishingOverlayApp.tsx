@@ -251,7 +251,7 @@ export function FishingOverlayApp() {
     layoutEvent: 'fishing-overlay-layout',
     fallbackHeaderHeight: isDynamicIsland ? 106 : 36,
     layoutKey: isDynamicIsland
-      ? `island:${harvest?.scene ?? 'fish'}:${islandVisualState}:${islandScope}:${islandDrawerTab}:${islandVm.speciesCount}:${islandVm.hourlySlots.length}`
+      ? `island:${harvest?.scene ?? 'fish'}:${harvest?.caught ? harvest.top.length : -1}:${islandVisualState}:${islandScope}:${islandDrawerTab}:${islandVm.speciesCount}:${islandVm.hourlySlots.length}`
       : `classic:${config.collapsed ? 'c' : 'e'}:${vm.speciesCount}:${vm.hourlySlots.length}`,
   });
 

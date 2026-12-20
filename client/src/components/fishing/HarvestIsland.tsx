@@ -1,5 +1,7 @@
 import { Bug, ChevronDown, Lock, Shell, Unlock } from 'lucide-react';
 import type { PointerEventHandler, RefObject } from 'react';
+import { uiLanguage } from '@/i18n';
+import { localizedCreatureName } from '@/utils/handbookCreatures';
 import { useTranslation } from 'react-i18next';
 import type { HarvestActivity, IslandScene } from '@/utils/harvestIsland';
 import { NumberRoller } from './NumberRoller';
@@ -20,7 +22,8 @@ interface Props {
 }
 
 export function HarvestIsland({ activity, headerRef, onPointerDown, expanded, light, locked, onToggleLock }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const displayName = (name: string) => localizedCreatureName(name.trim(), uiLanguage(i18n.language)) || '—';
   const { scene } = activity;
   const accent = scene === 'shore'
     ? (light ? 'text-sky-700' : 'text-sky-300')
@@ -44,7 +47,7 @@ export function HarvestIsland({ activity, headerRef, onPointerDown, expanded, li
             {t(`stats.harvest.kinds.${scene}.shortLabel`)}
           </span>
           <span className="min-w-0 flex-1 truncate font-semibold" aria-live="polite">
-            {activity.caught ? activity.name : t('harvestIsland.attempt')}
+            {activity.caught ? displayName(activity.name) : t('harvestIsland.attempt')}
           </span>
           {activity.caught && <span className={`rounded-full px-2 py-1 text-xs ${surface}`}>
             {t('stats.harvest.common.newCount', { n: activity.discoveries })}
@@ -66,9 +69,9 @@ export function HarvestIsland({ activity, headerRef, onPointerDown, expanded, li
         </div>}
       </div>
       {expanded && <div className={`space-y-2 px-5 py-3 text-xs ${surface}`}>
-        {activity.caught && activity.top.length ? activity.top.map(([name, count]) => (
-          <div key={name} className="flex items-center gap-3">
-            <span className="w-36 truncate">{name}</span>
+        {activity.caught && activity.top.length ? activity.top.map(([name, count], index) => (
+          <div key={`${index}:${name}`} className="flex items-center gap-3">
+            <span className="w-36 truncate">{displayName(name)}</span>
             <div className={`h-1.5 flex-1 overflow-hidden rounded-full ${surface}`}>
               <div className={`h-full rounded-full bg-current ${accent}`}
                 style={{ width: `${100 * count / Math.max(1, activity.catches)}%` }} />

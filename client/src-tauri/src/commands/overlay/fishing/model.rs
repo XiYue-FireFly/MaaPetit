@@ -491,6 +491,16 @@ impl OverlayState {
     }
 
     fn should_poll(&self, window_exists: bool, tick: u32) -> bool {
+        // 保留收获事件监听，待机时跳过窗口探测。唤醒、隐藏和销毁仍须完成。
+        if self.options.watch_harvest
+            && !self.options.visible
+            && (!window_exists || self.window_is_hidden)
+            && !self.wakeup_requested
+            && !self.shutdown
+            && self.destroying_since.is_none()
+        {
+            return false;
+        }
         // 隐藏/未建窗时本就按 220ms 休眠，每轮直接探测游戏窗口，避免 220ms*4=880ms 双重降频
         self.wakeup_requested
             || self.shutdown
