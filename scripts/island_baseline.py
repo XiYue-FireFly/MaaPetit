@@ -203,7 +203,20 @@ def sample_tree(root: Any, gpu: Gpu) -> dict[str, Any]:
             **{k: None if failed else v for k, v in metrics.items()}}
 
 
-def run(exe: Path, directory: Path, seconds: int, diagnostics: bool) -> dict[str, Any]:
+def check_state(state: dict[str, Any], expected: dict[str, Any], arm: str) -> bool:
+    react = dict(state)
+    painted = react.pop('nativePaint', False)
+    if react != expected:
+        return False
+    if not expected['visible'] and arm == 'native':
+        return state.get('nativePaint') is False
+    if expected['visible'] and painted is not (arm == 'native'):
+        raise RuntimeError(f'{arm} renderer mismatch or fallback, refusing sample')
+    return True
+
+
+def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 'webview',
+        *, compare: bool = False) -> dict[str, Any]:
     import psutil  # ty: ignore[import-not-found]
     from maapetit.agent import client_events, fishing_stats
 
@@ -219,7 +232,19 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool) -> dict[str
             for _ in range(100):
                 tracker.record_catch('蓝带荷包鱼', casts=tracker.catches + 1)
         env = dict(os.environ, MAAPETIT_ISLAND_DIAGNOSTICS='1' if diagnostics else '0')
+        env.pop('MAAPETIT_CAPSULE_FAULT', None)
+        env.pop('MAAPETIT_NATIVE_CAPSULE', None)
+        if arm == 'native':
+            env['MAAPETIT_NATIVE_CAPSULE'] = '1'
+        overlay = arm != 'off'
+        timings: dict[str, float | None] = {'host_ready_ms': None, 'cold_open_ms': None,
+                                          'show_recovery_ms': None, 'reopen_ms': None}
+
+        def elapsed_ms(start: float) -> float:
+            return round((time.monotonic() - start) * 1000, 3)
+
         gpu = Gpu()
+        launched = time.monotonic()
         host = subprocess.Popen([str(exe)], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 text=True, encoding='utf-8', env=env)
         assert host.stdin and host.stdout
@@ -243,6 +268,8 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool) -> dict[str
                 watchdog.cancel()
 
         def command(name: str):
+            if not overlay:
+                return
             send(name)
             if reply() != 'ok':
                 raise RuntimeError(f'benchmark command failed: {name}')
@@ -250,12 +277,15 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool) -> dict[str
         checks = []
 
         def check(revision: int, seq: int = 1):
+            if not overlay:
+                return
             expected = {'visible': seq != 2, 'active': seq != 4, 'revision': revision, 'seq': seq}
             deadline = time.monotonic() + 12
             while time.monotonic() < deadline:
                 send('check')
-                if json.loads(reply()) == expected:
-                    checks.append(expected)
+                state = json.loads(reply())
+                if check_state(state, expected, arm):
+                    checks.append(state)
                     return
                 time.sleep(.1)
             raise RuntimeError(f'production React state not confirmed: {expected}')
@@ -288,10 +318,17 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool) -> dict[str
         try:
             if reply() != 'host-ready':
                 raise RuntimeError('benchmark host startup failed')
-            phase('off')
+            timings['host_ready_ms'] = elapsed_ms(launched)
+            if not compare:
+                phase('off')
+            started = time.monotonic()
             command('open')
-            time.sleep(3)
+            time.sleep(.5 if compare else 3)
             check(100)
+            if compare:
+                if overlay:
+                    timings['cold_open_ms'] = elapsed_ms(started)
+                time.sleep(2)
             phase('idle')
             check(100)
             # Same active task, animation configuration and ledger on both sides.
@@ -299,8 +336,11 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool) -> dict[str
             check(0, 2)
             phase('hidden')
             check(0, 2)
+            started = time.monotonic()
             command('show')
             check(100, 3)
+            if overlay:
+                timings['show_recovery_ms'] = elapsed_ms(started)
             time.sleep(.5)
             send(capture())  # 101
             check(101, 3)
@@ -318,13 +358,20 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool) -> dict[str
             time.sleep(1)
             command('close')
             time.sleep(1)
+            started = time.monotonic()
             command('open')
-            time.sleep(2)
+            time.sleep(.5 if compare else 2)
             check(105)
+            if compare:
+                if overlay:
+                    timings['reopen_ms'] = elapsed_ms(started)
+                time.sleep(1.5)
             phase('active', True)
             check(105 + seconds)
             command('close')
             time.sleep(.5)
+            if compare:
+                phase('closed')
             send('quit')
             if host.wait(timeout=15) != 0:
                 raise RuntimeError('benchmark host exited abnormally')
@@ -334,18 +381,62 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool) -> dict[str
                 host.wait()
             gpu.pdh.CloseQuery(gpu.query)
         report: dict[str, Any] = {'windows': platform.version(), 'diagnostics': diagnostics, 'samples': samples, 'react_checks': checks}
-        if any(r['sampled'] < 2 for r in samples if r['phase'] != 'off'):
+        if compare:
+            report.update(arm=arm, timings=timings, idle_wakeups_per_s=None,
+                          phases=summarize_samples([report]))
+        if overlay and any(r['sampled'] < 2 for r in samples if r['phase'] in ('idle', 'hidden', 'active')):
             raise RuntimeError('WebView2 process tree missing')
         if diagnostics:
             timeline = directory / 'island-timeline.jsonl'
             timeline.write_bytes((root / timeline.name).read_bytes())
             report['trace'] = summarize(timeline)
             rows = [json.loads(line) for line in timeline.read_text(encoding='utf-8').splitlines()]
-            report['replay_commits'] = validate_replay(rows, report['trace'], seconds)
+            if overlay:
+                report['replay_commits'] = validate_replay(rows, report['trace'], seconds)
+            elif any(row['source'] == 'island' for row in rows) or not report['trace']['clean_shutdown']:
+                raise RuntimeError('unexpected overlay activity or incomplete off replay')
         elif (root / 'island-timeline.jsonl').exists():
             raise RuntimeError('unexpected trace with diagnostics disabled')
         (directory / 'samples.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         return report
+
+
+def summarize_samples(reports: list[dict[str, Any]]) -> dict[str, Any]:
+    samples = [row for report in reports for row in report['samples']]
+    summary = {}
+    for phase in dict.fromkeys(row['phase'] for row in samples):
+        rows = [row for row in samples if row['phase'] == phase]
+        summary[phase] = {metric: distribution([r[metric] for r in rows if r[metric] is not None])
+                          for metric in rows[0] if metric != 'phase'}
+    return summary
+
+
+def compare_arms(exe: Path, out: Path, seconds: int, repeat: int, diagnostics: bool) -> dict[str, Any]:
+    arms = ['off', 'webview', 'native']
+    groups: dict[str, list[dict[str, Any]]] = {arm: [] for arm in arms}
+    for index in range(repeat):
+        # Rotate first launch to distribute warm-cache and order effects.
+        start = index % len(arms)
+        for arm in arms[start:] + arms[:start]:
+            directory = out / arm / f'run-{index + 1}'
+            groups[arm].append(run(exe, directory, seconds, diagnostics, arm, compare=True))
+    summary: dict[str, Any] = {
+        'repeat': repeat, 'seconds': seconds, 'diagnostics': diagnostics,
+        'native_renderer': 'hybrid native capsule with WebView subscription and interaction',
+        'idle_wakeups_per_s': None,
+        'wakeups_note': 'Unavailable. Context switches are reported separately as switches_per_s.',
+        'timing_note': 'Open to confirmed state, including IPC and a 500 ms initial wait. Not display scanout.',
+    }
+    for arm, reports in groups.items():
+        summary[arm] = {
+            'phases': summarize_samples(reports),
+            'timings': {name: distribution([r['timings'][name] for r in reports if r['timings'][name] is not None])
+                        for name in reports[0]['timings']},
+        }
+        if diagnostics and arm != 'off':
+            summary[arm]['timeline'] = aggregate([out / arm / f'run-{i + 1}' / 'island-timeline.jsonl'
+                                                  for i in range(repeat)])
+    return summary
 
 
 def main():
@@ -356,6 +447,7 @@ def main():
     parser.add_argument('--out', type=Path, default=Path('.build/island-baseline'))
     parser.add_argument('--seconds', type=int, default=10)
     parser.add_argument('--repeat', type=int, default=3)
+    parser.add_argument('--compare', action='store_true', help='rotate off, WebView and hybrid native runs')
     parser.add_argument('--without-trace', action='store_true')
     args = parser.parse_args()
     if args.timeline:
@@ -367,15 +459,15 @@ def main():
     os.environ.update(PI_MAAPETIT_RUN_PLAN=json.dumps({'schema_version': 1, 'id': 'island-replay'}),
                       PI_MAAPETIT_ACCOUNT_REF_KEY='synthetic-only', PI_MAAPETIT_FISHING_STATS='1',
                       PI_MAAPETIT_ISLAND_TIMING='0' if args.without_trace else '1')
-    reports = [run(args.exe.resolve(), args.out / f'run-{i + 1}', args.seconds, not args.without_trace)
-               for i in range(args.repeat)]
-    summary = {}
-    for phase in ('off', 'idle', 'hidden', 'active'):
-        rows = [row for report in reports for row in report['samples'] if row['phase'] == phase]
-        summary[phase] = {metric: distribution([r[metric] for r in rows if r[metric] is not None])
-                          for metric in rows[0] if metric != 'phase'}
-    if not args.without_trace:
-        summary['timeline'] = aggregate(sorted(args.out.glob('run-*/island-timeline.jsonl')))
+    if args.compare:
+        summary = compare_arms(args.exe.resolve(), args.out, args.seconds, args.repeat, not args.without_trace)
+    else:
+        reports = [run(args.exe.resolve(), args.out / f'run-{i + 1}', args.seconds, not args.without_trace)
+                   for i in range(args.repeat)]
+        summary = summarize_samples(reports)
+        if not args.without_trace:
+            summary['timeline'] = aggregate([args.out / f'run-{i + 1}' / 'island-timeline.jsonl'
+                                             for i in range(args.repeat)])
     (args.out / 'summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
 
 

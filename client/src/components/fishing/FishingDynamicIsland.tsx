@@ -1,3 +1,4 @@
+import { nativeEnabled, useNativeCapsule } from '@/hooks/useNativeCapsule';
 import { scheduleIslandCollapse } from '@/utils/islandIdle';
 import { HarvestIsland, HarvestIcon } from './HarvestIsland';
 import type { HarvestActivity } from '@/utils/harvestIsland';
@@ -456,6 +457,20 @@ export function FishingDynamicIsland({
   const isExpanded = visualState === 'expanded';
   const stage = useIslandMotion(rootRef, visualState === 'dot' ? 'dot' : isExpanded ? 'card' : 'summary',
     position, 44, 484, isToast || !visible);
+  useNativeCapsule(rootRef, nativeEnabled && visible && !harvest && visualState === 'pill' && stage === 'summary' ? {
+    theme: resolvedTheme, opacity: alpha, today: dataScope === 'today', locked: clickThroughLocked,
+    show_dot: !pinnedHeader && collapseMode !== 'never', danger: live.danger,
+    session: dataScope !== 'session' ? `今日累计 · ${vm.sessionsCount}场` : activeSession
+      ? `${activeSession.modeLabel} · ${activeSession.startedAtLabel} · ${activeSession.durationLabel}` : '本次自动化待开始',
+    version: versionBadgeText, delta: deltaVsAvg === null ? '' : `较均${deltaVsAvg > 0 ? '+' : ''}${formatOneDecimal(deltaVsAvg)}%`,
+    labels: [t('fishingIsland.caughtLabel'), t('fishingIsland.actualEfficiency'),
+      t('fishingIsland.estimatedEfficiency'), t('fishingIsland.estimatedIncome')],
+    values: [formatNumber(vm.totalCatches) + t('fishingIsland.countUnit'),
+      ...[actualEfficiency, estEfficiency].map(n => (n > 0 ? formatOneDecimal(n) : '—') + t('fishingIsland.perHour')),
+      vm.hasAnyPricedFish ? '≈' + formatNumber(vm.estimatedRevenue) : '—'],
+    status: live.badge, detail: [live.detail, live.meta].filter(Boolean).join('  '),
+    progress: live.progressPct / 100, accent: parseInt(live.accentHex.slice(1), 16),
+  } : null);
   const isDot = stage === 'dot';
   const dotAlignClass =
     position === 'top-left' || position === 'bottom-left'

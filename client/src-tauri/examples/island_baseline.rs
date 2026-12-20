@@ -1,6 +1,9 @@
 //! Opt-in, isolated WebView2 reference host. No controller, game, user configuration or Web server.
 #[path = "../src/island_trace.rs"]
 mod island_trace;
+#[cfg(windows)]
+#[path = "../src/commands/overlay/fishing/native.rs"]
+mod native;
 
 use maapetit_maa::{island_trace as trace, CoreEvent, EventBus, EventSink, Replay};
 use serde_json::{json, Value};
@@ -63,6 +66,8 @@ fn main() {
     let _run = maapetit_account::track_fishing_run(RUN);
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            #[cfg(windows)]
+            native::native_capsule,
             replay_check,
             get_fishing_overlay_config,
             get_fishing_stats,
@@ -89,6 +94,8 @@ fn main() {
                             .resizable(false).skip_taskbar(true).shadow(false);
                             #[cfg(windows)]
                             { builder = builder.transparent(true).data_directory(root.join("webview")); }
+                            #[cfg(windows)]
+                            if native::enabled() { builder = builder.initialization_script(native::INIT); }
                             if trace::enabled() { builder = builder.initialization_script(island_trace::INIT); }
                             let window = builder.build()?;
                             island_trace::track(&window, trace::Source::Island);
@@ -98,7 +105,19 @@ fn main() {
                             let window = handle.get_webview_window(LABEL).ok_or("overlay is missing")?;
                             if line == "check" {
                                 // No continuous IPC in the untraced group. Only query React at boundaries.
-                                window.eval("window.__TAURI_INTERNALS__?.invoke('replay_check', {state: window.__MAAPETIT_REPLAY__})")?;
+                                window.eval(r#"(() => {
+                                    const deadline = performance.now() + 3000;
+                                    function check() {
+                                        const state = window.__MAAPETIT_REPLAY__;
+                                        if (performance.now() < deadline && (!state?.seq ||
+                                            (window.__MAAPETIT_NATIVE_CAPSULE__ && state.nativePaint == null))) {
+                                            setTimeout(check, 25);
+                                            return;
+                                        }
+                                        window.__TAURI_INTERNALS__?.invoke('replay_check', {state: state ?? {}});
+                                    }
+                                    check();
+                                })()"#)?;
                             } else if line == "close" {
                                 window.destroy()?;
                             } else {

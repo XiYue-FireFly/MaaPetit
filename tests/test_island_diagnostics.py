@@ -33,6 +33,7 @@ def test_only_successful_commits_carry_private_timing(scene, tmp_path, monkeypat
         assert json.loads(send.call_args.args[0].removeprefix(events.HARVEST_SESSION_EVENT_PREFIX))['timing']['confirmed_us'] is None
         monkeypatch.setattr(events, 'ISLAND_TIMING', False)
         assert tracker.finish()
+        assert tracker.committed is not None
         assert 'timing' not in send.call_args.args[0] and 'timing' not in tracker.committed
 
 
@@ -55,7 +56,8 @@ def test_report_does_not_cross_sessions_or_conflate_unobserved_frames(tmp_path):
     assert report['timings_ms']['confirmed_to_commit']['p95'] == 3
     assert report['timings_ms']['recognition_to_confirmed']['p95'] == 1
     assert report['timings_ms']['confirmed_to_frame'] is None
-    assert distribution(list(range(1, 21)))['p95'] == 19
+    metrics = distribution(list(range(1, 21)))
+    assert metrics is not None and metrics['p95'] == 19
 
 
 @pytest.mark.parametrize('mode', ['coastal', 'bazaar_bridge'])
@@ -160,3 +162,46 @@ def test_partial_process_tree_does_not_look_like_a_valid_total(monkeypatch):
     sample = sample_tree(root, gpu)
     assert (sample['processes'], sample['sampled'], sample['failed']) == (2, 1, 1)
     assert sample['private_mib'] is sample['handles'] is sample['dedicated_mib'] is None
+
+
+def test_renderer_check_rejects_missing_native_paint_and_fallback():
+    from island_baseline import check_state
+
+    state = dict(visible=True, active=True, revision=100, seq=1)
+    assert check_state(state, state, 'webview')
+    assert check_state(dict(state, nativePaint=True), state, 'native')
+    assert not check_state(dict(state, revision=99), state, 'native')
+    hidden = dict(state, visible=False)
+    assert not check_state(hidden, hidden, 'native')
+    assert not check_state(dict(hidden, nativePaint=True), hidden, 'native')
+    assert check_state(dict(hidden, nativePaint=False), hidden, 'native')
+    for response in [state, dict(state, nativePaint=False), dict(state, nativePaint=1)]:
+        with pytest.raises(RuntimeError, match='fallback'):
+            check_state(response, state, 'native')
+    with pytest.raises(RuntimeError, match='mismatch'):
+        check_state(dict(state, nativePaint=True), state, 'webview')
+
+
+def test_compare_rotates_fresh_hosts_and_excludes_unavailable_metrics(tmp_path, monkeypatch):
+    import island_baseline
+
+    order = []
+
+    def replay(exe, directory, seconds, diagnostics, arm, *, compare):
+        assert compare and not diagnostics and directory.parent == tmp_path / arm
+        order.append(arm)
+        return dict(samples=[dict(phase='idle', switches_per_s=15, dedicated_mib=None,
+                                  private_mib=None if directory.name == 'run-1' else 100)],
+                    timings=dict(cold_open_ms=None if arm == 'off' else 750))
+
+    monkeypatch.setattr(island_baseline, 'run', replay)
+    report = island_baseline.compare_arms(tmp_path / 'example.exe', tmp_path, 1, 3, False)
+    assert order == ['off', 'webview', 'native', 'webview', 'native', 'off', 'native', 'off', 'webview']
+    assert report['idle_wakeups_per_s'] is None
+    assert report['off']['timings']['cold_open_ms'] is None
+    assert report['native']['timings']['cold_open_ms']['n'] == 3
+    for arm in ('off', 'webview', 'native'):
+        idle = report[arm]['phases']['idle']
+        assert idle['switches_per_s']['n'] == 3
+        assert idle['private_mib']['n'] == 2
+        assert idle['dedicated_mib'] is None

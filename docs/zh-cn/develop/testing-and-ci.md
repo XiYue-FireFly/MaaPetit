@@ -163,3 +163,20 @@ GitHub Release 公开后，可通过独立的 `Sync update mirrors` 工作流（
 1. 在 SourceForge 创建项目并登记上传专用 SSH 公钥，将项目标识填入 `build/update-mirrors.json` 的 `sourceforge_project` 字段（尚未开通镜像时保持为 `null`，工作流会自动跳过）。
 2. 在 GitHub 仓库 Settings 中配置变量 `SOURCEFORGE_USERNAME`（保存上传用户名），并配置两个 Actions Secrets：`SOURCEFORGE_SSH_KEY`（SSH 私钥）与 `SOURCEFORGE_KNOWN_HOSTS`（核对过官方指纹的 `frs.sourceforge.net` 主机密钥）。
 3. 首次启用时，先在本地或工作流运行 `python scripts/sync_update_mirrors.py sourceforge --tag v<当前版本>` 完成存量版本附件同步，核对公开可访问的 `releases.json` 与附件哈希无误后，再发布内嵌了新 `build/update-mirrors.json` 的新版客户端。托管端的历史旧版本目录可按需清理，只需保留当前活跃版本目录和根目录的 `releases.json`。
+
+### Windows 钓鱼胶囊原型对照
+
+实验构建使用 `native-capsule` 功能。仅在启动前显式设置 `$env:MAAPETIT_NATIVE_CAPSULE = '1'` 时请求原生绘制。退出后移除该变量并重启即可回滚。非 Windows 及默认构建继续使用 WebView。实验仅替换静态钓鱼胶囊，Direct2D 在 WIC 位图上绘制，DirectWrite 排版，透明子窗口随原窗口显示和销毁。悬停、键盘聚焦、展开、其他场景和动效由原界面处理。WebView 仍承担布局、交互和数据订阅，须计入资源总量。
+
+每次指定新目录。关闭其他编译和负载，在同一台机器上交替测量关闭、WebView 和原生胶囊。每轮检查可见状态和隐藏回执，回退不计原生样本。打开与重建时间含首次状态查询前的 500 毫秒及 IPC 往返，不能用来判定屏幕呈现延迟。采样按阶段保留原始值，精确空闲唤醒需另采 ETW 线程唤醒事件。若未采集则为 `null`，不以线程切换率替代。
+
+```powershell
+pnpm --dir client install --frozen-lockfile
+pnpm --dir client run build
+cargo build --manifest-path client/src-tauri/Cargo.toml --release --locked --example island_baseline --features island-replay
+$target = (cargo metadata --manifest-path client/src-tauri/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json).target_directory
+$exe = Join-Path $target 'release/examples/island_baseline.exe'
+uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --compare --without-trace --seconds 8 --repeat 3 --out .build/island-compare
+```
+
+单独做故障试验时，以启用实验功能的桌面宿主启动钓鱼胶囊，分别在启动前设置 `MAAPETIT_CAPSULE_FAULT` 为 `init` 或 `device`。前者在首帧失败，后者在首次绘制成功后模拟后续绘制失败，可通过切换统计范围触发。检查连续三次失败后恢复原界面，核对窗口、锁定、位置、场次和焦点。完成后移除两个环境变量。对照脚本会清除故障注入。实际设备丢失、截图保护、跨屏、游戏最小化和八小时运行须单独复测。

@@ -165,3 +165,20 @@ When `build/update-mirrors.json` sets `"sourceforge_project"` to a non-null proj
 1. Create the SourceForge project, register an upload SSH public key, and configure repository variable `SOURCEFORGE_USERNAME` plus secrets `SOURCEFORGE_SSH_KEY` and `SOURCEFORGE_KNOWN_HOSTS` (verified against official `frs.sourceforge.net` host key fingerprints).
 2. Before shipping a client with `"sourceforge_project"` enabled, seed the current release manually with `python scripts/sync_update_mirrors.py sourceforge --tag v{version}` and verify public `releases.json` and asset downloads.
 3. If mirror upload fails after a GitHub Release succeeds, re-run `Sync update mirrors` independently without rebuilding binaries. Older historical folders on SourceForge can be pruned as needed while keeping the current version directory and root `releases.json`.
+
+### Windows fishing capsule prototype comparison
+
+Build with the experimental `native-capsule` feature and set `$env:MAAPETIT_NATIVE_CAPSULE = '1'` before launch to request native painting. Remove the variable and restart to roll back. Default builds and non-Windows platforms retain WebView. Only the static fishing capsule changes. Direct2D paints a WIC bitmap with DirectWrite text. A transparent child follows the existing window lifetime. Hover, keyboard focus, expansion, other scenes and transitions use the existing interface. Include the retained WebView for layout, input and data subscriptions in all resource totals.
+
+Use a fresh directory and stop other workloads. The driver rotates disabled, WebView and native runs on the same machine. It verifies visible and hidden acknowledgements and rejects fallback samples. Opening and rebuilding include a 500 ms initial wait and IPC round trips. They cannot establish display latency. Samples are grouped by phase. Collect ETW thread wake events separately for actual idle wakeups. Missing wakeup measurements remain `null`. Context switching is a separate metric.
+
+```powershell
+pnpm --dir client install --frozen-lockfile
+pnpm --dir client run build
+cargo build --manifest-path client/src-tauri/Cargo.toml --release --locked --example island_baseline --features island-replay
+$target = (cargo metadata --manifest-path client/src-tauri/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json).target_directory
+$exe = Join-Path $target 'release/examples/island_baseline.exe'
+uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --compare --without-trace --seconds 8 --repeat 3 --out .build/island-compare
+```
+
+For separate fault runs, set `MAAPETIT_CAPSULE_FAULT` to `init` or `device` before launching the experimental desktop host with the capsule enabled. The first fails on initialization. The second simulates subsequent draw failures after a successful paint. Switch scope to trigger an update. After three consecutive failures verify WebView recovery, window count, lock state, placement, session and focus. Remove both variables afterwards. The comparison script clears fault injection. Test physical device loss, capture protection, cross-monitor moves, game minimization and eight-hour runs separately.

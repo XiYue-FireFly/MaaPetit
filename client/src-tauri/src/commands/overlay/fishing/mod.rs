@@ -15,6 +15,8 @@
 //!    同代次更新不丢失、冷启动先订阅后拉快照永不漏终态。
 
 mod model;
+#[cfg(windows)]
+pub(crate) mod native;
 pub(in crate::commands) mod window;
 
 use serde::{Deserialize, Serialize};

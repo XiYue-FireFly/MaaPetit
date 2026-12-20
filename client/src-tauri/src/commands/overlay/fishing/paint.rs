@@ -1,0 +1,442 @@
+//! Native counterpart of the collapsed FishingDynamicIsland header.
+//! Layout uses the same 484 CSS pixel grid at every monitor DPI.
+use super::Capsule;
+use windows::{
+    core::{w, Result},
+    Win32::{
+        Foundation::{E_INVALIDARG, RPC_E_CHANGED_MODE},
+        Graphics::{
+            Direct2D::{Common::*, *},
+            DirectWrite::*,
+            Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+            Imaging::*,
+        },
+        System::Com::*,
+    },
+};
+
+fn color(rgb: u32, a: f32) -> D2D1_COLOR_F {
+    let channel = |shift: u32| ((rgb >> shift) & 255) as f32 / 255.;
+    D2D1_COLOR_F {
+        r: channel(16),
+        g: channel(8),
+        b: channel(0),
+        a,
+    }
+}
+fn rect(x: f32, y: f32, width: f32, height: f32) -> D2D_RECT_F {
+    D2D_RECT_F {
+        left: x,
+        top: y,
+        right: x + width,
+        bottom: y + height,
+    }
+}
+
+struct Apartment;
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize() }
+    }
+}
+
+pub fn paint(frame: &Capsule) -> Result<Vec<u8>> {
+    let (width, height) = (frame.width, frame.height);
+    if !(1..=8192).contains(&width) || !(1..=2048).contains(&height) {
+        return Err(E_INVALIDARG.into());
+    }
+    // All COM objects stay on this thread. Balance both S_OK and S_FALSE;
+    // an existing apartment of another type is usable without owning it.
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _apartment = if hr == RPC_E_CHANGED_MODE {
+            None
+        } else {
+            hr.ok()?;
+            Some(Apartment)
+        };
+        let wic: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let bitmap = wic.CreateBitmap(
+            width,
+            height,
+            &GUID_WICPixelFormat32bppPBGRA,
+            WICBitmapCacheOnLoad,
+        )?;
+        let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+        let dpi = 96. * width as f32 / 484.;
+        let target = d2d.CreateWicBitmapRenderTarget(
+            &bitmap,
+            &D2D1_RENDER_TARGET_PROPERTIES {
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                },
+                dpiX: dpi,
+                dpiY: dpi,
+                ..Default::default()
+            },
+        )?;
+        let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+        target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        target.BeginDraw();
+        target.Clear(None);
+        let result = header(&target, &write, frame, height as f32 * 96. / dpi);
+        target.EndDraw(None, None)?;
+        result?;
+        drop(target);
+        let mut pixels = vec![0; (4 * width * height) as usize];
+        bitmap.CopyPixels(std::ptr::null(), width * 4, &mut pixels)?;
+        Ok(pixels)
+    }
+}
+
+fn glass(target: &ID2D1RenderTarget, f: &Capsule, h: f32) -> Result<()> {
+    let a = f.opacity.clamp(0.45, 0.95);
+    let (angle, base, end, edge) = match f.theme.as_str() {
+        "light" => (
+            25_f32,
+            0xf7faff,
+            color(0xebf3fd, a * 0.96),
+            color(0xffffff, 0.86),
+        ),
+        "aurora" => (35., 0x141a36, color(0x0c2436, a), color(0xa5b4fc, 0.34)),
+        _ => (
+            25.,
+            0x101828,
+            color(0x0b121f, a * 0.97),
+            color(0xffffff, 0.22),
+        ),
+    };
+    let edge = if f.danger {
+        color(
+            if f.theme == "light" {
+                0xf43f5e
+            } else {
+                0xfb7185
+            },
+            0.78,
+        )
+    } else {
+        edge
+    };
+    let mut stops = vec![D2D1_GRADIENT_STOP {
+        position: 0.,
+        color: color(base, a),
+    }];
+    if f.theme == "aurora" {
+        stops.push(D2D1_GRADIENT_STOP {
+            position: 0.5,
+            color: color(0x1a1438, a * 0.96),
+        })
+    }
+    stops.push(D2D1_GRADIENT_STOP {
+        position: 1.,
+        color: end,
+    });
+    let (x, y) = angle.to_radians().sin_cos();
+    let length = 242. * x + h * 0.5 * y;
+    let mut axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default();
+    axis.startPoint.X = 242. - length * x;
+    axis.startPoint.Y = h * 0.5 - length * y;
+    axis.endPoint.X = 242. + length * x;
+    axis.endPoint.Y = h * 0.5 + length * y;
+    let shell = D2D1_ROUNDED_RECT {
+        rect: rect(0.5, 0.5, 483., h - 1.),
+        radiusX: 26.,
+        radiusY: 26.,
+    };
+    unsafe {
+        let stops =
+            target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+        let brush = target.CreateLinearGradientBrush(&axis, None, &stops)?;
+        target.FillRoundedRectangle(&shell, &brush);
+        target.DrawRoundedRectangle(
+            &shell,
+            &target.CreateSolidColorBrush(&edge, None)?,
+            1.,
+            None,
+        );
+    }
+    Ok(())
+}
+
+fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f32) -> Result<()> {
+    glass(target, f, h)?;
+    let light = f.theme == "light";
+    let pick = |day, night| if light { day } else { night };
+    let ink = pick(0x0f172a, 0xf1f5f9);
+    let muted = pick(0x64748b, 0x94a3b8);
+    let sky = pick(0x0284c7, 0x7dd3fc);
+    let green = pick(0x059669, 0x6ee7b7);
+    let amber = pick(0xd97706, 0xfcd34d);
+    let brush = unsafe { target.CreateSolidColorBrush(&color(ink, 1.), None)? };
+    let panel = |rect, r, fill: D2D1_COLOR_F, edge: D2D1_COLOR_F| unsafe {
+        let shape = D2D1_ROUNDED_RECT {
+            rect,
+            radiusX: r,
+            radiusY: r,
+        };
+        brush.SetColor(&fill);
+        target.FillRoundedRectangle(&shape, &brush);
+        if edge.a > 0. {
+            brush.SetColor(&edge);
+            target.DrawRoundedRectangle(&shape, &brush, 1., None);
+        }
+    };
+    let solid = |area, r, rgb| panel(area, r, color(rgb, 1.), color(0, 0.));
+    let text = |s: &str, area: D2D_RECT_F, size, weight, rgb, center: bool| -> Result<()> {
+        if s.is_empty() {
+            return Ok(());
+        }
+        unsafe {
+            let format = write.CreateTextFormat(
+                w!("Microsoft YaHei UI"),
+                None,
+                weight,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size,
+                w!("zh-CN"),
+            )?;
+            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            let ellipsis = write.CreateEllipsisTrimmingSign(&format)?;
+            format.SetTrimming(
+                &DWRITE_TRIMMING {
+                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                    ..Default::default()
+                },
+                &ellipsis,
+            )?;
+            if center {
+                format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            }
+            brush.SetColor(&color(rgb, 1.));
+            target.DrawText(
+                &s.encode_utf16().collect::<Vec<_>>(),
+                &format,
+                &area,
+                &brush,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                DWRITE_MEASURING_MODE_NATURAL,
+            );
+        }
+        Ok(())
+    };
+    let line = |points: &[(f32, f32)], rgb| unsafe {
+        brush.SetColor(&color(rgb, 1.));
+        for pair in points.windows(2) {
+            let mut segment = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default();
+            (segment.startPoint.X, segment.startPoint.Y) = pair[0];
+            (segment.endPoint.X, segment.endPoint.Y) = pair[1];
+            target.DrawLine(segment.startPoint, segment.endPoint, &brush, 1.35, None);
+        }
+    };
+    let bold = DWRITE_FONT_WEIGHT_BOLD;
+    let medium = DWRITE_FONT_WEIGHT_MEDIUM;
+    let tint = pick(0x0f172a, 0xffffff);
+    panel(
+        rect(15., 9., 76., 19.),
+        9.5,
+        color(tint, 0.06),
+        color(pick(0xcbd5e1, 0xffffff), if light { 0.8 } else { 0.14 }),
+    );
+    for (today, label, x) in [(false, "本次", 17.), (true, "今日", 53.)] {
+        let area = rect(x, 11., 36., 15.);
+        let selected = f.today == today;
+        if selected {
+            solid(area, 7.5, pick(0x0ea5e9, 0x38bdf8))
+        }
+        text(
+            label,
+            area,
+            9.5,
+            bold,
+            if selected {
+                pick(0xffffff, 0x020617)
+            } else {
+                pick(0x475569, 0xcbd5e1)
+            },
+            true,
+        )?;
+    }
+    let mut right = 469.;
+    for (s, rgb) in [
+        (
+            &f.delta,
+            if f.delta.contains('-') {
+                pick(0xbe123c, 0xfda4af)
+            } else {
+                green
+            },
+        ),
+        (&f.version, pick(0x4338ca, 0xc7d2fe)),
+    ] {
+        if s.is_empty() {
+            continue;
+        }
+        let w = (s
+            .chars()
+            .map(|c| if c.is_ascii() { 5.2 } else { 9. })
+            .sum::<f32>()
+            + 13.)
+            .min(104.);
+        let area = rect(right - w, 11., w, 15.);
+        panel(area, 7.5, color(rgb, 0.14), color(rgb, 0.25));
+        text(s, area, 8.5, bold, rgb, true)?;
+        right -= w + 6.;
+    }
+    text(
+        &f.session,
+        rect(
+            (right - 9.5 * f.session.chars().count() as f32).max(98.),
+            9.,
+            (right - 98.).min(9.5 * f.session.chars().count() as f32 + 1.),
+            19.,
+        ),
+        9.5,
+        medium,
+        pick(0x475569, 0xcbd5e1),
+        true,
+    )?;
+
+    panel(
+        rect(15., 34., 32., 32.),
+        11.,
+        color(sky, 0.15),
+        color(sky, 0.35),
+    );
+    line(
+        &[
+            (27., 50.),
+            (30., 47.),
+            (33., 46.),
+            (36., 47.5),
+            (38., 50.),
+            (36., 52.5),
+            (33., 54.),
+            (30., 53.),
+            (27., 50.),
+            (24., 47.),
+            (24., 53.),
+            (27., 50.),
+        ],
+        sky,
+    );
+    line(&[(33., 46.), (32., 50.), (33., 54.)], sky);
+    solid(rect(34.5, 48.5, 1.5, 1.5), 0.75, sky);
+    panel(
+        rect(41., 60., 8., 8.),
+        4.,
+        color(f.accent, 1.),
+        color(0xffffff, 0.55),
+    );
+    let lock_x = if f.show_dot { 405. } else { 431. };
+    let col = (lock_x - 12. - 55.) / 4.;
+    for (i, rgb) in [ink, green, sky, amber].into_iter().enumerate() {
+        let x = 55. + col * i as f32;
+        text(
+            &f.labels[i],
+            rect(x, 34., col - 3., 14.),
+            9.5,
+            medium,
+            muted,
+            false,
+        )?;
+        text(
+            &f.values[i],
+            rect(x, 48., col - 3., 19.),
+            if i == 3 { 13.5 } else { 14. },
+            DWRITE_FONT_WEIGHT_EXTRA_BOLD,
+            rgb,
+            false,
+        )?;
+    }
+    let x = lock_x;
+    let lock = if f.locked { amber } else { muted };
+    if f.locked {
+        panel(
+            rect(x - 12., 38., 24., 24.),
+            8.,
+            color(amber, 0.2),
+            color(0, 0.),
+        )
+    }
+    panel(
+        rect(x - 4.5, 49., 9., 6.),
+        1.,
+        color(0, 0.),
+        color(lock, 1.),
+    );
+    line(
+        &[
+            (x - 2.5, 49.),
+            (x - 2.5, 46.),
+            (x - 1., 44.8),
+            (x + 1., 44.8),
+            (x + 2.5, 46.),
+            (x + 2.5, if f.locked { 49. } else { 46.8 }),
+        ],
+        lock,
+    );
+    if f.show_dot {
+        panel(
+            rect(426., 45., 10., 10.),
+            5.,
+            color(0, 0.),
+            color(muted, 1.),
+        );
+        solid(rect(429.5, 48.5, 3., 3.), 1.5, muted);
+    }
+    line(&[(453., 48.), (457., 52.), (461., 48.)], muted);
+    let y = 72.;
+    let bar_h = (h - y - 11.).max(22.);
+    let mid = y + bar_h * 0.5;
+    let (bg, border) = if f.danger {
+        (color(0xf43f5e, 0.18), color(0xfb7185, 0.6))
+    } else if light {
+        (color(0xffffff, 0.55), color(muted, 0.25))
+    } else {
+        (color(0xffffff, 0.06), color(0xffffff, 0.12))
+    };
+    panel(rect(15., y, 454., bar_h), 8., bg, border);
+    let badge = (f
+        .status
+        .chars()
+        .map(|c| if c.is_ascii() { 6. } else { 10. })
+        .sum::<f32>()
+        + 28.)
+        .clamp(42., 160.);
+    panel(
+        rect(26., mid - 9., badge, 18.),
+        9.,
+        color(f.accent, 0.14),
+        color(f.accent, 0.33),
+    );
+    solid(rect(35., mid - 3., 6., 6.), 3., f.accent);
+    text(
+        &f.status,
+        rect(45., mid - 9., badge - 24., 18.),
+        10.,
+        bold,
+        if light && !f.danger { ink } else { f.accent },
+        false,
+    )?;
+    text(
+        &f.detail,
+        rect(34. + badge, mid - 10., 424. - badge, 20.),
+        11.,
+        medium,
+        pick(0x334155, 0xe2e8f0),
+        false,
+    )?;
+    if f.progress > 0. {
+        solid(
+            rect(21., y + bar_h - 2., 442. * f.progress.min(1.), 2.),
+            1.,
+            f.accent,
+        )
+    }
+    Ok(())
+}

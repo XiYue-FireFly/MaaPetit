@@ -71,6 +71,10 @@ fn create_overlay_window_for_coordinator(app: &AppHandle) {
         }
     }
 
+    #[cfg(windows)]
+    if super::native::enabled() {
+        builder = builder.initialization_script(super::native::INIT);
+    }
     if maapetit_maa::island_trace::enabled() {
         builder = builder.initialization_script(crate::island_trace::INIT);
     }
