@@ -442,6 +442,8 @@ class TestFishingHarvestAndRodEquip(unittest.TestCase):
         root = Path(__file__).resolve().parents[1] / "src" / "maapetit" / "agent" / "action"
         for rel in ("inland_lake_fishing.py", "coastal_fishing.py", "bazaar_bridge_fishing.py"):
             src = (root / rel).read_text(encoding="utf-8")
+            if rel == "inland_lake_fishing.py":
+                src += "\n" + (root / "inland" / "overlays.py").read_text(encoding="utf-8")
             matches = re.findall(r"find_text\(\s*MULTIPLAYER_VITALITY_EXHAUSTED_KEYWORDS[^)]*\)", src)
             self.assertTrue(matches, f"{rel} missing MULTIPLAYER_VITALITY_EXHAUSTED_KEYWORDS find_text call")
             for call in matches:
