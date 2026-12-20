@@ -496,7 +496,7 @@ export default {
         "notificationNoListings": "現在販売中の出品はありません。",
         "notificationNoStarCodes": "出品は見つかりましたが、星空コードがありません。",
         "notificationStarCodes": "星空コード",
-        "notificationSetupNotice": "リマインダーを送るには、通知設定で外部通知を有効にし、WeChat、QQ Bot または Webhook を設定してください。",
+        "notificationSetupNotice": "リマインダーを送るには、通知設定で外部通知を有効にし、WeChat、QQ Bot、ServerChan Max または Webhook を設定してください。",
         "openNotificationSettings": "通知設定を開く"
     },
     "priceSubscriptions": {
@@ -3720,6 +3720,8 @@ export default {
         removeUid: 'UID を削除',
         removeUidHint: 'この UID のローカル統計ファイルを削除して認識記録をリセットします。次回実行時に正しい UID を再認識します',
         singleAccountMode: '単一アカウント',
+        showUid: 'UID をすべて表示',
+        hideUid: 'UID の中央を隠す',
       },
       export: {
         fish: 'ローカルの釣り統計を JSON でエクスポート',

@@ -496,7 +496,7 @@ export default {
         "notificationNoListings": "目前沒有找到在售紀錄。",
         "notificationNoStarCodes": "找到在售紀錄，但沒有可用的星空碼。",
         "notificationStarCodes": "星空碼",
-        "notificationSetupNotice": "請在通知設定中啟用外部通知，並設定 微信、QQ 機器人或 Webhook，提醒才會傳送。",
+        "notificationSetupNotice": "請在通知設定中啟用外部通知，並設定 微信、QQ 機器人、Server醬 Max 或 Webhook，提醒才會傳送。",
         "openNotificationSettings": "前往通知設定"
     },
     "priceSubscriptions": {
@@ -3675,6 +3675,8 @@ export default {
         removeUid: '移除 UID',
         removeUidHint: '刪除該 UID 的本機統計檔案並重設識別紀錄，下次執行時將重新識別正確 UID',
         singleAccountMode: '單帳號模式',
+        showUid: '顯示完整 UID',
+        hideUid: '隱藏 UID 中間位數',
       },
       export: {
         fish: '匯出本機釣魚統計 JSON',

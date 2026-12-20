@@ -319,6 +319,62 @@ describe('TaskStatsPage localization', () => {
     expect(rows.some((row) => row.includes(UNKNOWN_FISH))).toBe(false);
   });
 
+  it('masks the UID middle digits by default and reveals the full UID from the eye toggle', async () => {
+    const dom = await renderPage('zh-CN');
+    expect(allCopy(dom)).toContain('UID 100***001（2 天）');
+    const show = buttonByName(dom, '显示完整 UID');
+    expect(show).toBeDefined();
+    await React.act(async () => show!.click());
+    expect(allCopy(dom)).toContain('UID 100000001（2 天）');
+    const hide = buttonByName(dom, '隐藏 UID 中间位');
+    expect(hide).toBeDefined();
+    await React.act(async () => hide!.click());
+    expect(allCopy(dom)).toContain('UID 100***001（2 天）');
+    expect(allCopy(dom)).not.toContain('UID 100000001');
+  });
+
+  it('hides the eye toggle when the single-account default record has no UID', async () => {
+    fixture.multiAccountStats = false;
+    fixture.backendMultiAccountEnabled = false;
+    fixture.accounts = [
+      { key: 'default', uid: null, label: '默认记录', days_count: 5, updated_at: '2026-12-10T12:00:00+08:00' },
+    ];
+
+    const dom = await renderPage('zh-CN');
+    // 单账号默认记录下没有渲染 UID 标签（既无下拉也无徽标），不能只留一个孤立的眼睛按钮。
+    expect(allCopy(dom)).toContain('单账号模式');
+    expect(buttonByName(dom, '显示完整 UID')).toBeUndefined();
+    expect(allCopy(dom)).not.toContain('显示完整 UID');
+  });
+
+  it('hides the eye toggle when the single-account selection is not in the account list', async () => {
+    fixture.multiAccountStats = false;
+    fixture.backendMultiAccountEnabled = false;
+    // 单账号模式下选中 default 但返回列表里只有历史 UID 账号：无下拉、无徽标。
+    fixture.accounts = [
+      { key: 'CN:100000001', uid: '100000001', label: 'UID 100000001', days_count: 2, updated_at: '2026-12-10T12:00:00+08:00' },
+    ];
+
+    const dom = await renderPage('zh-CN');
+    expect(allCopy(dom)).toContain('单账号模式');
+    expect(buttonByName(dom, '显示完整 UID')).toBeUndefined();
+    expect(allCopy(dom)).not.toContain('显示完整 UID');
+  });
+
+  it('keeps the eye toggle for a single UID account shown as a badge', async () => {
+    fixture.accounts = [
+      { key: 'CN:100000001', uid: '100000001', label: 'UID 100000001', days_count: 2, updated_at: '2026-12-10T12:00:00+08:00' },
+    ];
+
+    const dom = await renderPage('zh-CN');
+    // 只有一个 UID 账号时不下拉，改渲染单账号徽标，眼睛按钮应随之出现。
+    expect(allCopy(dom)).toContain('UID 100***001');
+    const show = buttonByName(dom, '显示完整 UID');
+    expect(show).toBeDefined();
+    await React.act(async () => show!.click());
+    expect(allCopy(dom)).toContain('UID 100000001');
+  });
+
   it('keeps the original Chinese copy in zh-CN', async () => {
     const dom = await renderPage('zh-CN');
     const daily = allCopy(dom);

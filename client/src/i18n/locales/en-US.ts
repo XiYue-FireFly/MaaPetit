@@ -496,7 +496,7 @@ export default {
         "notificationNoListings": "No listings are currently available.",
         "notificationNoStarCodes": "Listings were found, but no star codes are available.",
         "notificationStarCodes": "Star codes",
-        "notificationSetupNotice": "Enable external notifications and configure a WeChat, QQ Bot or Webhook in Notification Settings to receive reminders.",
+        "notificationSetupNotice": "Enable external notifications and configure a WeChat, QQ Bot, ServerChan Max or Webhook in Notification Settings to receive reminders.",
         "openNotificationSettings": "Open Notification Settings"
     },
     "priceSubscriptions": {
@@ -3759,6 +3759,8 @@ export default {
         removeUid: 'Remove UID',
         removeUidHint: 'Delete local stats files for this UID and reset UID detection so the next run detects the real UID',
         singleAccountMode: 'Single-account',
+        showUid: 'Show full UID',
+        hideUid: 'Mask UID middle digits',
       },
       export: {
         fish: 'Export local fishing stats (JSON)',
