@@ -50,7 +50,7 @@ export function buildFishingStatsApiPath(
   return `${basePath}?accountKey=${encodeURIComponent(key)}`;
 }
 
-/** 账号显示名：后端为默认账本固定返回中文「默认记录」，按界面语言替换；UID 账号保持原样。 */
+/** 账号显示名：后端为默认账本固定返回中文「默认记录」，按界面语言替换；UID 账号显示脱敏后的标识。 */
 export function localizeFishingAccountLabel(key: string, label: string | null | undefined): string {
   if (key === 'default') return i18n.t('stats.page.account.default');
   return maskUidInText(label ?? key);

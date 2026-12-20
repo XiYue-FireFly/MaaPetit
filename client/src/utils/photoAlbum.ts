@@ -1,3 +1,4 @@
+import { maskUid } from './uid';
 /**
  * Pure utilities for read-only decoding & organizing of Petit Planet's local album (`PhData/<UID>`).
  *
@@ -292,7 +293,6 @@ export function buildExportFileName(entry: PhotoAlbumEntry, ext: string): string
   return `${safeStem}${safeExt}`;
 }
 
-import { maskUid } from './uid';
 
 /** Mask middle digits of a UID for screenshot/stream privacy (`102***275`). */
 export { maskUid } from './uid';
