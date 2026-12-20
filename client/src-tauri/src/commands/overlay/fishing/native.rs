@@ -264,9 +264,11 @@ mod tests {
                 assert_eq!(pixels.len(), (4 * f.width * f.height) as usize);
                 assert_eq!(pixels[3], 0);
                 assert!(pixels
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .all(|p| p[0] <= p[3] && p[1] <= p[3] && p[2] <= p[3]));
-                assert!(pixels.chunks_exact(4).any(|p| p[3] > 200));
+                assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 200));
             }
         }
     }
