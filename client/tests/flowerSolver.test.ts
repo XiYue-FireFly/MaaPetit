@@ -93,7 +93,7 @@ describe('flower solver candidate selection', () => {
     expect(deep).toMatchObject({ rows: 6, cols: 8, obstacles: input.obstacles, boundaryMode: 'walled' });
     expect(deep.cells.every((cell, i) => !cell || !input.obstacles![i])).toBe(true);
     const { checks } = stats(input, quick);
-    expect(checks[0]).toBeGreaterThanOrEqual(10);
+    expect([...checks]).toEqual([10, 14, 38, 20]);
     expect(stats(input, deep).checks.every((n, i) => n >= checks[i])).toBe(true);
     expect(deep.totalUsed).toBeLessThanOrEqual(22);
   });
@@ -127,11 +127,11 @@ describe('flower solver candidate selection', () => {
     const input = { ...pair, spaceMode: 'custom', rows: 15, cols: 15 } as const;
     const quick = solveFlowerPlan(input, 'quick');
     const deep = solveFlowerPlan(input, 'deep', quick);
-    expect(stats(input, deep).expected).toBeGreaterThanOrEqual(stats(input, quick).expected - 1e-6);
+    expect(stats(input, deep).expected).toBeCloseTo(stats(input, quick).expected, 10);
     expect(solveFlowerPlan(input, 'deep', quick)).toEqual(deep);
   });
 
-  it('saves isolated plants missed by sampling a large five-color chain', () => {
+  it('uses all available plants without isolating any on a large five-color chain', () => {
     const input: SolveMultiRecipeParams = {
       ...pair, family: 'portulaca', recipes: getFamilyRecipes('portulaca'),
       targetRanks: { fuchsia: 5, tangerine: 4, blush: 3, sunset: 2, pink_sunset: 1 },
@@ -143,6 +143,7 @@ describe('flower solver candidate selection', () => {
     const quick = solveFlowerPlan(input, 'quick');
     const deep = solveFlowerPlan(input, 'deep', quick);
     const prior = stats(input, quick);
+    expect(deep.totalUnused).toBe(0);
     expect(stats(input, deep).checks.every((n, i) => n >= prior.checks[i])).toBe(true);
     expect(deep.cells.every((cell, i) => !cell || deep.cells.some((other, j) =>
       other && j !== i && Math.abs(i % deep.cols - j % deep.cols) <= 1 &&

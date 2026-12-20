@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   computeEffectiveBreedingRate,
   createFastMultiEvalContext,
+  createFastEvalContext,
+  fastEvaluateGrid,
   estimateYieldDistribution,
   evaluateGarden,
   fastEvaluateMultiGrid,
@@ -480,5 +482,46 @@ describe('flowerYield mutually exclusive distribution model (Issue #1037)', () =
     for (let k = 0; k < brute.length; k++) {
       expect(exact.pmf[k]).toBeCloseTo(brute[k], 10);
     }
+  });
+});
+
+describe('flower yield handoff regressions', () => {
+  it.each([0.005, 0.08, 0.25, 0.5])('scores mixed-degree portulaca competition exactly at %f', rate => {
+    const single = createFastEvalContext(3, 3, false, false, true, false, rate);
+    const multi = createFastMultiEvalContext(3, 3, false, 'portulaca', ['blush', 'yellow'],
+      new Set(['sunset']), rate, undefined);
+    for (const layout of ['110020000', '011020100', '110020000']) {
+      const grid = Int8Array.from(layout, Number);
+      const cells = Array.from(grid, v => v ? plant(v === 1 ? 'blush' : 'yellow', 'portulaca') : null);
+      const exact = estimateYieldDistribution(3, 3, cells, {
+        boundaryMode: 'walled', targetFamily: 'portulaca', targetColor: 'sunset',
+        baseRate: rate, guestWaterCount: 0, npcWaterCount: 0,
+      });
+      expect(exact.estimationMethod).toBe('exact');
+      expect(fastEvaluateGrid(grid, single).expectedYield).toBeCloseTo(exact.expectedTargetYield, 12);
+      expect(fastEvaluateMultiGrid(grid, multi).expectedYield).toBeCloseTo(exact.expectedTargetYield, 12);
+    }
+  });
+
+  it.each([0.0001, 0.002])('preserves analytic zero mass and rare buckets at %f', p => {
+    // One trial per plant, four adjacent slots. Collisions can only reduce the binomial yield.
+    const plants: YieldPlantInput[] = [];
+    for (let r = 1; r <= 14; r++) {
+      for (let c = 1; c <= 14; c++) {
+        if ((r + c) % 2) continue;
+        const i = r * 16 + c;
+        plants.push({ slots: [i - 16, i - 1, i + 1, i + 16], targetChecks: [{ targetIdx: 0, count: 1 }],
+          totalTargetChecks: 1, byproductChecks: 0 });
+      }
+    }
+    const result = computeMutuallyExclusiveYieldDistribution(plants, 256, 1, p, { sampleCount: 256 });
+    const n = plants.length;
+    expect(result.estimationMethod).toBe('monte_carlo');
+    expect(result.atLeastOneProb).toBeCloseTo(1 - (1 - p) ** n, 13);
+    expect(result.pmf.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12);
+    expect(result.pmf.reduce((a, b, i) => a + i * b, 0)).toBeCloseTo(result.expectedTargetYield, 11);
+    const tolerance = p < 0.001 ? 0.00001 : 0.005;
+    expect(Math.abs(result.pmf[1] - n * p * (1 - p) ** (n - 1))).toBeLessThan(tolerance);
+    expect(Math.abs(result.pmf[2] - n * (n - 1) / 2 * p ** 2 * (1 - p) ** (n - 2))).toBeLessThan(tolerance);
   });
 });

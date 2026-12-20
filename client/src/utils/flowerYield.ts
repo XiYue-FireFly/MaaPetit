@@ -393,7 +393,20 @@ function buildRareEventFallbackPmf(
   for (let k = 1; k <= maxYield; k++) {
     out[k] = pAtLeast1 * (condWeights[k] / sumCond);
   }
-  return tiltPmfToMean(normalizePmf(out), exactMean);
+  return alignPositiveYield(out, p0, exactMean);
+}
+
+// 只校准 X > 0 的条件分布。切片后下标对应 X - 1，零产量的解析概率始终不参与倾斜。
+function alignPositiveYield(weights: Float64Array, p0: number, mean: number): Float64Array {
+  const positive = 1 - p0;
+  const out = new Float64Array(weights.length);
+  out[0] = p0;
+  if (positive <= 0) return out;
+  const tail = weights.slice(1);
+  if (!tail.some(w => w > 0)) tail[0] = 1;
+  const conditional = tiltPmfToMean(normalizePmf(tail), Math.max(0, mean / positive - 1));
+  for (let i = 0; i < conditional.length; i++) out[i + 1] = positive * conditional[i];
+  return out;
 }
 
 interface ComponentPlant {
@@ -866,17 +879,7 @@ function solveComponentMonteCarlo(
     let totalTargetChecks = 0;
     for (const pl of plants) totalTargetChecks += pl.targetChecks;
     const exactP0 = Math.pow(1 - p, totalTargetChecks);
-    const posSum = 1 - counts[0];
-    if (exactP0 >= 1 - 1e-12) {
-      const out = new Float64Array(maxYield + 1);
-      out[0] = 1;
-      return out;
-    }
-    if (posSum > 0 && exactP0 > 0) {
-      const scale = (1 - exactP0) / posSum;
-      counts[0] = exactP0;
-      for (let k = 1; k <= maxYield; k++) counts[k] *= scale;
-    }
+    return alignPositiveYield(counts, exactP0, exactMean);
   }
   return tiltPmfToMean(counts, exactMean);
 }

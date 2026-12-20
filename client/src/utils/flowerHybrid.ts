@@ -11,6 +11,7 @@
  */
 
 import {
+  computeExactSlotTargetProb,
   computeMutuallyExclusiveYieldDistribution,
   type YieldDistributionOptions,
   type YieldEstimationMethod,
@@ -717,20 +718,11 @@ export function evaluateGarden(
     if (c < minC) minC = c;
     if (c > maxC) maxC = c;
 
+    const mask = resolveSpawnMask(r, c, isEmpty);
+    const diagonalFallback = mask > 15;
     const openNeighborCoords: Array<[number, number]> = [];
-    for (const [dr, dc] of SPAWN_DIRS) {
-      const er = r + dr;
-      const ec = c + dc;
-      if (isEmpty(er, ec)) openNeighborCoords.push([er, ec]);
-    }
-    let diagonalFallback = false;
-    if (openNeighborCoords.length === 0) {
-      for (const [dr, dc] of DIAG_SPAWN_DIRS) {
-        const er = r + dr;
-        const ec = c + dc;
-        if (isEmpty(er, ec)) openNeighborCoords.push([er, ec]);
-      }
-      diagonalFallback = openNeighborCoords.length > 0;
+    for (let di = 0; di < PAIR_DIRS.length; di++) {
+      if (mask & (1 << di)) openNeighborCoords.push([r + NEIGHBOR_DR8[di], c + NEIGHBOR_DC8[di]]);
     }
 
     if (openNeighborCoords.length === 0) {
@@ -890,12 +882,12 @@ export function estimateYieldDistribution(
     const c = i % cols;
 
     // 优先收集上下左右空位；四向全堵时收集斜角兜底空位
-    const dirs = info.diagonalFallback ? DIAG_SPAWN_DIRS : SPAWN_DIRS;
+    const mask = resolveSpawnMask(r, c, isEmpty);
     const plantSlots: number[] = [];
-    for (const [dr, dc] of dirs) {
-      const er = r + dr;
-      const ec = c + dc;
-      if (!isEmpty(er, ec)) continue;
+    for (let di = 0; di < PAIR_DIRS.length; di++) {
+      if (!(mask & (1 << di))) continue;
+      const er = r + NEIGHBOR_DR8[di];
+      const ec = c + NEIGHBOR_DC8[di];
       const key = `${er},${ec}`;
       let slotId = slotKeyToId.get(key);
       if (slotId === undefined) {
@@ -1051,6 +1043,77 @@ export function isBetterScore(
   return false;
 }
 
+// PAIR_DIRS 的低四位为正交方向，高四位为斜角。快速评估在扫描配对时同时收集空位。
+function preferredSpawnMask(empty: number): number {
+  return (empty & 15) || empty;
+}
+
+function resolveSpawnMask(r: number, c: number, isEmpty: (r: number, c: number) => boolean): number {
+  let mask = 0;
+  for (let di = 0; di < PAIR_DIRS.length; di++) {
+    if (isEmpty(r + NEIGHBOR_DR8[di], c + NEIGHBOR_DC8[di])) mask |= 1 << di;
+  }
+  return preferredSpawnMask(mask);
+}
+
+const SPAWN_COUNT = new Uint8Array(256);
+for (let mask = 1; mask < 256; mask++) SPAWN_COUNT[mask] = SPAWN_COUNT[mask >> 1] + (mask & 1);
+
+function createSlotBuffer(size: number, rate: number) {
+  return {
+    rate: Math.max(0.005, Math.min(0.95, rate)),
+    total: new Uint32Array(size),
+    target: new Uint32Array(size),
+    touched: new Int32Array(size),
+    totalByDegree: new Int32Array(5),
+    targetByDegree: new Int32Array(5),
+    dp: new Float64Array(57),
+    reduced: new Int32Array(5),
+    cache: new Map<number, number>(),
+  };
+}
+
+type SlotBuffer = ReturnType<typeof createSlotBuffer>;
+
+// 一个空位至多被 8 株邻花各判定 7 次。每种出苗度数用 6 位计数，四组共 24 位。
+function addSlotChecks(buf: SlotBuffer, count: number, r: number, c: number, stride: number,
+  mask: number, degree: number, targets: number, others: number): number {
+  const shift = (degree - 1) * 6;
+  while (mask) {
+    const di = 31 - Math.clz32(mask & -mask);
+    mask &= mask - 1;
+    const index = (r + 1 + NEIGHBOR_DR8[di]) * stride + c + 1 + NEIGHBOR_DC8[di];
+    if (!buf.total[index]) buf.touched[count++] = index;
+    buf.total[index] += (targets + others) << shift;
+    buf.target[index] += targets << shift;
+  }
+  return count;
+}
+
+function sumSlotProbabilities(buf: SlotBuffer, count: number): number {
+  let expected = 0;
+  for (let i = 0; i < count; i++) {
+    const index = buf.touched[i];
+    const total = buf.total[index];
+    const target = buf.target[index];
+    buf.total[index] = buf.target[index] = 0;
+    if (!target) continue;
+    // 同一求解上下文的成功率固定，相同竞争组合只需计算一次。
+    const key = total * 2 ** 24 + target;
+    let prob = buf.cache.get(key);
+    if (prob === undefined) {
+      for (let d = 1; d <= 4; d++) {
+        buf.totalByDegree[d] = (total >>> (6 * (d - 1))) & 63;
+        buf.targetByDegree[d] = (target >>> (6 * (d - 1))) & 63;
+      }
+      prob = computeExactSlotTargetProb(buf.totalByDegree, buf.targetByDegree, buf.rate, buf.dp, buf.reduced);
+      if (buf.cache.size < 8192) buf.cache.set(key, prob);
+    }
+    expected += prob;
+  }
+  return expected;
+}
+
 interface FastEvalContext {
   rows: number;
   cols: number;
@@ -1059,16 +1122,11 @@ interface FastEvalContext {
   aByproduct: boolean;
   bByproduct: boolean;
   effectiveRate: number;
-  oneMinusHitByOpen: Float64Array;
-  negLogByOpen: Float64Array;
   padCols: number;
-  slotNoHit: Float64Array;
-  slotLambdaT: Float64Array;
-  slotLambdaB: Float64Array;
-  touchedSlots: Int32Array;
+  slots: ReturnType<typeof createSlotBuffer>;
 }
 
-function createFastEvalContext(
+export function createFastEvalContext(
   rows: number,
   cols: number,
   openGrass: boolean,
@@ -1080,16 +1138,6 @@ function createFastEvalContext(
   const padRows = rows + 2;
   const padCols = cols + 2;
   const padTotal = padRows * padCols;
-  const slotNoHit = new Float64Array(padTotal);
-  slotNoHit.fill(1);
-  const clampedRate = Math.max(0.005, Math.min(0.95, effectiveRate));
-  const oneMinusHitByOpen = new Float64Array(SPAWN_DIRS.length + 1);
-  const negLogByOpen = new Float64Array(SPAWN_DIRS.length + 1);
-  for (let d = 1; d <= SPAWN_DIRS.length; d++) {
-    const h = Math.min(0.9999, clampedRate / d);
-    oneMinusHitByOpen[d] = 1 - h;
-    negLogByOpen[d] = -Math.log(1 - h);
-  }
   return {
     rows,
     cols,
@@ -1097,14 +1145,9 @@ function createFastEvalContext(
     selfCross,
     aByproduct,
     bByproduct,
-    effectiveRate: clampedRate,
-    oneMinusHitByOpen,
-    negLogByOpen,
+    effectiveRate: Math.max(0.005, Math.min(0.95, effectiveRate)),
     padCols,
-    slotNoHit,
-    slotLambdaT: new Float64Array(padTotal),
-    slotLambdaB: new Float64Array(padTotal),
-    touchedSlots: new Int32Array(padTotal),
+    slots: createSlotBuffer(padTotal, effectiveRate),
   };
 }
 
@@ -1113,16 +1156,14 @@ function hasSpawnSlot(grid: Int8Array, idx: number, ctx: FastEvalContext | FastM
   const { rows, cols, openGrass } = ctx;
   const r = Math.floor(idx / cols);
   const c = idx % cols;
-  return PAIR_DIRS.some(([dr, dc]) => {
-    const nr = r + dr;
-    const nc = c + dc;
+  return resolveSpawnMask(r, c, (nr, nc) => {
     if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) return openGrass;
     return grid[nr * cols + nc] === 0;
-  });
+  }) !== 0;
 }
 
 /** 高速零分配评估函数（grid: -1=障碍, 0=空位, 1=A, 2=B） */
-function fastEvaluateGrid(grid: Int8Array, ctx: FastEvalContext): CandidateScore {
+export function fastEvaluateGrid(grid: Int8Array, ctx: FastEvalContext): CandidateScore {
   const {
     rows,
     cols,
@@ -1130,13 +1171,8 @@ function fastEvaluateGrid(grid: Int8Array, ctx: FastEvalContext): CandidateScore
     selfCross,
     aByproduct,
     bByproduct,
-    oneMinusHitByOpen,
-    negLogByOpen,
     padCols,
-    slotNoHit,
-    slotLambdaT,
-    slotLambdaB,
-    touchedSlots,
+    slots,
   } = ctx;
 
   let targetJudgments = 0;
@@ -1159,10 +1195,7 @@ function fastEvaluateGrid(grid: Int8Array, ctx: FastEvalContext): CandidateScore
       if (c < minC) minC = c;
       if (c > maxC) maxC = c;
 
-      let orthoCnt = 0;
-      let orthoMask = 0;
-      let diagCnt = 0;
-      let diagMask = 0;
+      let emptyMask = 0;
       let cellT = 0;
       let cellB = 0;
       const wantTarget = selfCross ? 1 : v === 1 ? 2 : 1;
@@ -1174,13 +1207,7 @@ function fastEvaluateGrid(grid: Int8Array, ctx: FastEvalContext): CandidateScore
         const outside = nr < 0 || nr >= rows || nc < 0 || nc >= cols;
         const nv = outside ? (openGrass ? 0 : -1) : grid[nr * cols + nc];
         if (nv === 0) {
-          if (di < SPAWN_DIRS.length) {
-            orthoCnt++;
-            orthoMask |= 1 << di;
-          } else {
-            diagCnt++;
-            diagMask |= 1 << di;
-          }
+          emptyMask |= 1 << di;
         } else if (nv > 0) {
           if (nv === wantTarget) {
             cellT++;
@@ -1190,46 +1217,17 @@ function fastEvaluateGrid(grid: Int8Array, ctx: FastEvalContext): CandidateScore
         }
       }
 
-      const openCnt = orthoCnt > 0 ? orthoCnt : diagCnt;
-      const openMask = orthoCnt > 0 ? orthoMask : diagMask;
+      const openMask = preferredSpawnMask(emptyMask);
+      const openCnt = SPAWN_COUNT[openMask];
       if (openCnt === 0 || (cellT === 0 && cellB === 0)) continue;
       targetJudgments += cellT;
       byproductJudgments += cellB;
 
-      const negLogNoHit = negLogByOpen[openCnt];
-      const baseNoHit = oneMinusHitByOpen[openCnt];
-      const rolls = cellT + cellB;
-      let factorAll = baseNoHit;
-      for (let k = 1; k < rolls; k++) factorAll *= baseNoHit;
-      const lT = cellT * negLogNoHit;
-      const lB = cellB * negLogNoHit;
-
-      const pr = r + 1;
-      const pc = c + 1;
-      const dirStart = orthoCnt > 0 ? 0 : SPAWN_DIRS.length;
-      const dirEnd = orthoCnt > 0 ? SPAWN_DIRS.length : PAIR_DIRS.length;
-      for (let di = dirStart; di < dirEnd; di++) {
-        if ((openMask & (1 << di)) === 0) continue;
-        const si = (pr + NEIGHBOR_DR8[di]) * padCols + (pc + NEIGHBOR_DC8[di]);
-        if (slotLambdaT[si] === 0 && slotLambdaB[si] === 0) touchedSlots[touchedCount++] = si;
-        slotNoHit[si] *= factorAll;
-        slotLambdaT[si] += lT;
-        slotLambdaB[si] += lB;
-      }
+      touchedCount = addSlotChecks(slots, touchedCount, r, c, padCols, openMask, openCnt, cellT, cellB);
     }
   }
 
-  let expectedYield = 0;
-  for (let t = 0; t < touchedCount; t++) {
-    const si = touchedSlots[t];
-    const totalL = slotLambdaT[si] + slotLambdaB[si];
-    if (totalL > 0 && slotLambdaT[si] > 0) {
-      expectedYield += (1 - slotNoHit[si]) * (slotLambdaT[si] / totalL);
-    }
-    slotNoHit[si] = 1;
-    slotLambdaT[si] = 0;
-    slotLambdaB[si] = 0;
-  }
+  const expectedYield = sumSlotProbabilities(slots, touchedCount);
 
   const bboxRows = maxR >= minR ? maxR - minR + 1 : 0;
   const bboxCols = maxC >= minC ? maxC - minC + 1 : 0;
@@ -2380,13 +2378,8 @@ export interface FastMultiEvalContext {
   pairRanks: Uint8Array;
   rankCount: number;
   neighborRanks: Uint8Array;
-  oneMinusHitByOpen: Float64Array;
-  negLogByOpen: Float64Array;
   padCols: number;
-  slotNoHit: Float64Array;
-  slotLambdaT: Float64Array;
-  slotLambdaB: Float64Array;
-  touchedSlots: Int32Array;
+  slots: ReturnType<typeof createSlotBuffer>;
 }
 
 export function createFastMultiEvalContext(
@@ -2430,16 +2423,6 @@ export function createFastMultiEvalContext(
   const padRows = rows + 2;
   const padCols = cols + 2;
   const padTotal = padRows * padCols;
-  const slotNoHit = new Float64Array(padTotal);
-  slotNoHit.fill(1);
-  const clampedRate = Math.max(0.005, Math.min(0.95, effectiveRate));
-  const oneMinusHitByOpen = new Float64Array(SPAWN_DIRS.length + 1);
-  const negLogByOpen = new Float64Array(SPAWN_DIRS.length + 1);
-  for (let d = 1; d <= SPAWN_DIRS.length; d++) {
-    const h = Math.min(0.9999, clampedRate / d);
-    oneMinusHitByOpen[d] = 1 - h;
-    negLogByOpen[d] = -Math.log(1 - h);
-  }
   return {
     rows,
     cols,
@@ -2450,13 +2433,8 @@ export function createFastMultiEvalContext(
     pairRanks,
     rankCount: levels.length,
     neighborRanks: new Uint8Array(PAIR_DIRS.length),
-    oneMinusHitByOpen,
-    negLogByOpen,
     padCols,
-    slotNoHit,
-    slotLambdaT: new Float64Array(padTotal),
-    slotLambdaB: new Float64Array(padTotal),
-    touchedSlots: new Int32Array(padTotal),
+    slots: createSlotBuffer(padTotal, effectiveRate),
   };
 }
 
@@ -2474,13 +2452,8 @@ export function fastEvaluateMultiGrid(
     pairRel,
     pairRanks,
     neighborRanks,
-    oneMinusHitByOpen,
-    negLogByOpen,
     padCols,
-    slotNoHit,
-    slotLambdaT,
-    slotLambdaB,
-    touchedSlots,
+    slots,
   } = ctx;
 
   checksByRank?.fill(0);
@@ -2504,10 +2477,7 @@ export function fastEvaluateMultiGrid(
       if (c < minC) minC = c;
       if (c > maxC) maxC = c;
 
-      let orthoCnt = 0;
-      let orthoMask = 0;
-      let diagCnt = 0;
-      let diagMask = 0;
+      let emptyMask = 0;
       let cellT = 0;
       let cellB = 0;
       const vOff = v * stride;
@@ -2518,13 +2488,7 @@ export function fastEvaluateMultiGrid(
         const outside = nr < 0 || nr >= rows || nc < 0 || nc >= cols;
         const nv = outside ? (openGrass ? 0 : -1) : grid[nr * cols + nc];
         if (nv === 0) {
-          if (di < SPAWN_DIRS.length) {
-            orthoCnt++;
-            orthoMask |= 1 << di;
-          } else {
-            diagCnt++;
-            diagMask |= 1 << di;
-          }
+          emptyMask |= 1 << di;
         } else if (nv > 0) {
           const rel = pairRel[vOff + nv];
           if (rel === 1) {
@@ -2534,8 +2498,8 @@ export function fastEvaluateMultiGrid(
         }
       }
 
-      const openCnt = orthoCnt > 0 ? orthoCnt : diagCnt;
-      const openMask = orthoCnt > 0 ? orthoMask : diagMask;
+      const openMask = preferredSpawnMask(emptyMask);
+      const openCnt = SPAWN_COUNT[openMask];
       if (openCnt === 0 || (cellT === 0 && cellB === 0)) continue;
       if (checksByRank) {
         for (let k = 0; k < cellT; k++) checksByRank[neighborRanks[k]]++;
@@ -2543,40 +2507,11 @@ export function fastEvaluateMultiGrid(
       targetJudgments += cellT;
       byproductJudgments += cellB;
 
-      const negLogNoHit = negLogByOpen[openCnt];
-      const baseNoHit = oneMinusHitByOpen[openCnt];
-      const rolls = cellT + cellB;
-      let factorAll = baseNoHit;
-      for (let k = 1; k < rolls; k++) factorAll *= baseNoHit;
-      const lT = cellT * negLogNoHit;
-      const lB = cellB * negLogNoHit;
-
-      const pr = r + 1;
-      const pc = c + 1;
-      const dirStart = orthoCnt > 0 ? 0 : SPAWN_DIRS.length;
-      const dirEnd = orthoCnt > 0 ? SPAWN_DIRS.length : PAIR_DIRS.length;
-      for (let di = dirStart; di < dirEnd; di++) {
-        if ((openMask & (1 << di)) === 0) continue;
-        const si = (pr + NEIGHBOR_DR8[di]) * padCols + (pc + NEIGHBOR_DC8[di]);
-        if (slotLambdaT[si] === 0 && slotLambdaB[si] === 0) touchedSlots[touchedCount++] = si;
-        slotNoHit[si] *= factorAll;
-        slotLambdaT[si] += lT;
-        slotLambdaB[si] += lB;
-      }
+      touchedCount = addSlotChecks(slots, touchedCount, r, c, padCols, openMask, openCnt, cellT, cellB);
     }
   }
 
-  let expectedYield = 0;
-  for (let t = 0; t < touchedCount; t++) {
-    const si = touchedSlots[t];
-    const totalL = slotLambdaT[si] + slotLambdaB[si];
-    if (totalL > 0 && slotLambdaT[si] > 0) {
-      expectedYield += (1 - slotNoHit[si]) * (slotLambdaT[si] / totalL);
-    }
-    slotNoHit[si] = 1;
-    slotLambdaT[si] = 0;
-    slotLambdaB[si] = 0;
-  }
+  const expectedYield = sumSlotProbabilities(slots, touchedCount);
 
   const bboxRows = maxR >= minR ? maxR - minR + 1 : 0;
   const bboxCols = maxC >= minC ? maxC - minC + 1 : 0;

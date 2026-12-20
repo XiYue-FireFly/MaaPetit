@@ -115,10 +115,8 @@ describe('flower layout target priority', () => {
     };
     const blush = run(params, 'custom', ['blush', 'cream']);
     const cream = run(params, 'custom', ['cream', 'blush']);
-    expect(blush.checks.blush).toBeGreaterThanOrEqual(blush.checks.cream);
-    expect(cream.checks.cream).toBeGreaterThanOrEqual(cream.checks.blush);
-    expect(blush.checks.blush).toBe(cream.checks.cream);
-    expect(blush.checks.cream).toBe(cream.checks.blush);
+    expect(blush.checks).toEqual({ blush: 8, cream: 6 });
+    expect(cream.checks).toEqual({ cream: 8, blush: 6 });
   });
 
   it('reserves scarce spots before filling the highest-priority parent budget', () => {
@@ -128,14 +126,10 @@ describe('flower layout target priority', () => {
       colorCounts: { white: 8, orange: 50, cream: 2, sky_blue: 3 },
     };
     const quality = run(limited, 'quality');
-    expect(quality.layout.usedByColor.sky_blue).toBeGreaterThanOrEqual(2);
-    expect(quality.layout.usedByColor.cream).toBeGreaterThanOrEqual(1);
-    expect(quality.layout.usedByColor.orange).toBeGreaterThanOrEqual(1);
+    expect(quality.layout.usedByColor).toEqual({ white: 3, orange: 1, cream: 1, sky_blue: 2 });
     expect(quality.checks.sky_blue).toBeGreaterThan(0);
     const custom = run(limited, 'custom', ['sky_blue', 'frostwhite', 'cream']);
-    expect(custom.layout.usedByColor.cream).toBe(2);
-    expect(custom.layout.usedByColor.sky_blue).toBeGreaterThanOrEqual(1);
-    expect(custom.layout.usedByColor.orange).toBeGreaterThanOrEqual(1);
+    expect(custom.layout.usedByColor).toEqual({ white: 3, orange: 1, cream: 2, sky_blue: 1 });
     const balanced = run(limited, 'balanced');
     expect(balanced.layout).toEqual(solveMultiRecipeFlowerLayout(limited));
     expect(quality.result.targetJudgments).toBe(balanced.result.targetJudgments);
@@ -178,7 +172,8 @@ describe('flower layout target priority', () => {
     const balanced = run(params, 'balanced');
     const custom = run(params, 'custom', ['twilight', 'fuchsia', 'primrose']);
     expect(custom.result.targetJudgments).toBeGreaterThanOrEqual(balanced.result.targetJudgments);
-    expect(custom.checks.twilight).toBeGreaterThanOrEqual(balanced.checks.twilight);
+    expect(custom.checks.twilight).toBe(36);
+    expect(custom.checks).toEqual(balanced.checks);
 
     const expected = (mode: TargetPriority) => {
       const { layout } = run({ ...params, objective: 'max_expected' }, mode, ['primrose', 'twilight', 'fuchsia']);

@@ -955,7 +955,7 @@ export function FlowerWorkbenchModal({
     [displayRows, displayCols, displayCells, displayObstacles, displayBoundary, activeRecipe, targetColors],
   );
 
-  const deferredYieldInput = useDeferredValue({
+  const yieldInput = useMemo(() => ({
     rows: displayRows,
     cols: displayCols,
     cells: displayCells,
@@ -966,7 +966,9 @@ export function FlowerWorkbenchModal({
     baseRate: baseRatePct / 100,
     guestWaterCount,
     npcWaterCount,
-  });
+  }), [displayRows, displayCols, displayCells, displayObstacles, displayBoundary,
+    activeRecipe?.family, targetColors, baseRatePct, guestWaterCount, npcWaterCount]);
+  const deferredYieldInput = useDeferredValue(yieldInput);
 
   const yieldEstimate = useMemo(
     () =>
