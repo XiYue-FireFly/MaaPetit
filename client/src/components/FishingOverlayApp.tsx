@@ -1,6 +1,7 @@
+import { useIslandTrace } from '@/utils/islandTrace';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { resolveIslandPanels, type HarvestActivity } from '@/utils/harvestIsland';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -262,6 +263,19 @@ export function FishingOverlayApp() {
     () => buildFishingOverlayViewModelForScope(stats, islandScope, new Date(nowTick), sessionRun),
     [stats, islandScope, nowTick, i18n.language, sessionRun],
   );
+
+  const shown = harvest ? (harvest.caught ? harvest : null) : islandVm.activeSession;
+  useIslandTrace('island', windowConfig.visible ? (harvest?.scene ?? 'fish') : undefined,
+    shown?.sessionId, shown?.revision);
+
+  // The isolated replay host reads this only between measurement intervals.
+  useLayoutEffect(() => {
+    const probe = (globalThis as { __MAAPETIT_REPLAY__?: object }).__MAAPETIT_REPLAY__;
+    if (probe) Object.assign(probe, {
+      visible: windowConfig.visible, active: config.fishingActive,
+      revision: shown?.revision ?? 0, seq: windowConfig.configSeq,
+    });
+  }, [windowConfig.visible, config.fishingActive, windowConfig.configSeq, shown?.revision]);
 
   const isDynamicIsland = config.uiMode === 'dynamic-island';
 

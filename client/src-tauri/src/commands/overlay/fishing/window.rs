@@ -70,6 +70,9 @@ fn create_overlay_window_for_coordinator(app: &AppHandle) {
         }
     }
 
+    if maapetit_maa::island_trace::enabled() {
+        builder = builder.initialization_script(crate::island_trace::INIT);
+    }
     let window = match builder.build() {
         Ok(w) => w,
         Err(err) => {
@@ -82,6 +85,7 @@ fn create_overlay_window_for_coordinator(app: &AppHandle) {
         }
     };
 
+    crate::island_trace::track(&window, maapetit_maa::island_trace::Source::Island);
     let Some(id) = created() else {
         let _ = window.destroy();
         return;
