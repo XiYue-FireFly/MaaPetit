@@ -42,3 +42,12 @@ it('resumes once after switching away and back before the first read settles', a
   expect(read.mock.calls).toEqual([[null], [null]]);
   expect(publish).toHaveBeenCalledExactlyOnceWith(snapshot('CN:2'));
 });
+
+it('keeps polling paused across shore and insect until fishing resumes', () => {
+  const shore = { scene: 'shore', at: 2, caught: false } as const;
+  const panels = [windowConfig.harvest, shore, windowConfig.harvest, null].map(harvest =>
+    resolveIslandPanels({ ...windowConfig, harvest }),
+  );
+  expect(panels.map(panel => panel.harvest?.scene)).toEqual(['insect', 'shore', 'insect', undefined]);
+  expect(panels.map(panel => panel.fishing.visible)).toEqual([false, false, false, true]);
+});
