@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Lock } from 'lucide-react';
+import { ChefHat, ChevronDown, Loader2, Lock, Square } from 'lucide-react';
 import { SelectDropdown, type SelectDropdownOption } from './ui/SelectDropdown';
 import { HandbookFilterRow } from './handbook/HandbookUI';
 import { DisclosureChevron } from './ui/Disclosure';
 import type { ProficiencyLevel, RecipeStateChange } from '@/services/cuisineRecordService';
 import { useCuisineRecordStore } from '@/stores/cuisineRecordStore';
+import { cuisineScanAvailable, startRecipeScan, stopCuisineScan, useCuisineScan } from '@/services/cuisineScanService';
 import {
   PROFICIENCY_LEVELS,
   isCookableNow,
@@ -436,5 +437,44 @@ export function CookingCollectionPanel({
         })}
       </div>
     </section>
+  );
+}
+
+/** 同步烹饪台：交给智能体读取游戏里烹饪台的菜谱列表，更新解锁状态和熟练度；同步中可以停止 */
+export function SyncCookingStationButton() {
+  const { t } = useTranslation();
+  const kind = useCuisineScan((state) => state.kind);
+  const stopping = useCuisineScan((state) => state.stopping);
+  const message = useCuisineScan((state) => (state.messageKind === 'recipes' ? state.message : ''));
+  const available = cuisineScanAvailable();
+  const note = !available ? t('cookingWorkbench.inventoryScanDesktopOnly') : message;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {note && <span className="text-caption text-text-muted" role="status">{note}</span>}
+      {kind === 'recipes' ? (
+        <button
+          type="button"
+          onClick={stopCuisineScan}
+          disabled={stopping}
+          className={clsx('mp-btn mp-btn-sm shrink-0', stopping ? 'mp-btn-warn' : 'mp-btn-danger')}
+          data-cooking-sync-station="running"
+        >
+          {stopping ? <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" /> : <Square className="w-3.5 h-3.5 shrink-0" />}
+          {stopping ? t('taskList.stoppingTasks') : t('cookingWorkbench.syncStationStop')}
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void startRecipeScan()}
+          disabled={!available || kind !== null}
+          data-mp-tooltip={t('cookingWorkbench.syncStationTooltip')}
+          className="mp-btn mp-btn-sm shrink-0"
+          data-cooking-sync-station
+        >
+          <ChefHat className="w-3.5 h-3.5 shrink-0 text-accent" />
+          <span className="hidden sm:inline">{t('cookingWorkbench.syncStation')}</span>
+        </button>
+      )}
+    </span>
   );
 }
