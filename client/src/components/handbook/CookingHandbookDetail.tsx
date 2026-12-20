@@ -19,6 +19,8 @@ import { getSlotCandidateMaterials, type SlotSelections } from '@/utils/material
 import { handbookName, handbookRecipeDescription, isVietnameseLanguage, localizedItemName } from '@/utils/handbook';
 import { cookingDetails, cookingItems, relatedRecipes } from '@/utils/handbookCooking';
 import { neighborById, neighbors } from '@/utils/handbookNeighbors';
+import { CookingSale } from './CookingSale';
+import { saleIngredients } from '@/utils/cookingSale';
 import { CookingSlotPicker } from '../CookingSlotPicker';
 import { HandbookHero, HandbookLink, HandbookSection, handbookControl } from './HandbookUI';
 
@@ -59,6 +61,7 @@ export function CookingHandbookDetail({
     () => recipe.ingredients.map((slot) => getSlotCandidateMaterials(slot)),
     [recipe.ingredients],
   );
+  const saleItems = saleIngredients(recipe, slotSelections);
   const hasCustomSlots = Boolean(slotSelections && Object.keys(slotSelections).length > 0);
   const learned = owned.has(recipe.id);
   const category = getCategoryLabel(recipe.category);
@@ -156,6 +159,10 @@ export function CookingHandbookDetail({
                 </div>
               ))}
             </div>
+            <details key={recipe.id} className="border-t border-border pt-2 text-xs text-text-secondary">
+              <summary className="cursor-pointer font-semibold text-accent">{t('cookingWorkbench.salePreview')}</summary>
+              <CookingSale key={saleItems.map(item => item?.id).join(':')} items={saleItems} />
+            </details>
           </div>
         )}
 
