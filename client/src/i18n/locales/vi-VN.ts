@@ -3012,6 +3012,8 @@ export default {
     rankGold: "Vàng",
     recommendationSafetyNote: 'Mỗi mẻ ủ phân chứa tối đa 50 nguyên liệu. Công thức gợi ý đã chừa thêm biên điểm; ngưỡng và ước tính hiển thị vẫn theo quy tắc bậc hiện có, sản lượng thực tế trong game là chuẩn.',
     inputCountBadge: 'Đã cho {{count}} / {{max}} món',
+    increaseCount: 'Tăng số lượng {{name}}',
+    decreaseCount: 'Giảm số lượng {{name}}',
     inputLimitReached: 'Đã đạt giới hạn ủ phân một lần (tối đa {{max}} nguyên liệu)',
     inputLimitExceeded: 'Hiện đã cho {{count}} nguyên liệu, vượt giới hạn ủ phân một lần (tối đa {{max}} món). Hãy bỏ bớt trước khi ủ.',
     comboItemsCount: '{{count}}/{{max}} món',

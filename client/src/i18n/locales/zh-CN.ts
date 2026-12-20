@@ -2981,6 +2981,8 @@ export default {
     rankGold: "特等(金)",
     recommendationSafetyNote: '单次堆肥最多投入 50 个材料；推荐配方额外预留分数余量，下拉门槛与估算仍沿用现有分档规则，请以游戏实际产出为准。',
     inputCountBadge: '已放 {{count}} / {{max}} 个',
+    increaseCount: '增加{{name}}数量',
+    decreaseCount: '减少{{name}}数量',
     inputLimitReached: '已达单次堆肥上限（最多 {{max}} 个材料）',
     inputLimitExceeded: '当前已放入 {{count}} 个材料，超出单次堆肥上限（最多 {{max}} 个），请先删减后再投料。',
     comboItemsCount: '{{count}}/{{max}} 个',

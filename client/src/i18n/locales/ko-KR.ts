@@ -2998,6 +2998,8 @@ export default {
     rankGold: "특등(골드)",
     recommendationSafetyNote: '한 번의 퇴비화에는 재료를 최대 50개까지 넣을 수 있습니다. 추천 배합에는 점수 여유분이 포함되며, 표시 기준과 예상치는 기존 등급 규칙을 유지하므로 실제 게임 내 결과를 우선해 주세요.',
     inputCountBadge: '투입 {{count}} / {{max}}개',
+    increaseCount: '{{name}} 수량 늘리기',
+    decreaseCount: '{{name}} 수량 줄이기',
     inputLimitReached: '1회 투입 한도(최대 {{max}}개)에 도달했습니다',
     inputLimitExceeded: '현재 {{count}}개의 재료가 들어가 1회 투입 한도(최대 {{max}}개)를 초과했습니다. 여분 재료를 먼저 빼 주세요.',
     comboItemsCount: '{{count}}/{{max}}개',

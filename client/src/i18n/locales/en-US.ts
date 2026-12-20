@@ -3043,6 +3043,8 @@ export default {
     rankGold: "Gold",
     recommendationSafetyNote: 'Each compost batch holds up to 50 items. Presets include extra score headroom; displayed thresholds and estimates keep the existing tier rules, and actual in-game output takes precedence.',
     inputCountBadge: '{{count}} / {{max}} items',
+    increaseCount: 'Increase {{name}} quantity',
+    decreaseCount: 'Decrease {{name}} quantity',
     inputLimitReached: 'Reached single-batch compost cap (max {{max}} items)',
     inputLimitExceeded: 'Currently {{count}} items added, exceeding the single-batch compost cap (max {{max}}). Remove surplus items first.',
     comboItemsCount: '{{count}}/{{max}} items',
