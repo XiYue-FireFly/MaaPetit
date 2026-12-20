@@ -2,6 +2,7 @@ import { FloatingScroll } from '@/components/ui/FloatingScroll';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useAccountStateStore, periodCompleted, periodTaskLabel, crownTargetStars, crownProgress } from '@/stores/accountStateStore';
 import { useRedeemCodesStore } from '@/stores/redeemCodesStore';
+import { maskUidInText } from '@/utils/uid';
 import { FailureFeedbackButton } from './FailureFeedbackButton';
 import { RedeemCodesPanel } from './RedeemCodesPanel';
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
@@ -658,7 +659,7 @@ export function TaskItem({
     const accName =
       !selectedAcc || selectedAcc.key === 'default'
         ? t('redeemCodes.defaultAccount')
-        : selectedAcc.label;
+        : maskUidInText(selectedAcc.label);
     const done = redeemSummary.redeemed + redeemSummary.invalid;
     const tooltip = t('redeemCodes.taskBadgeTooltip', {
       account: accName,
@@ -934,7 +935,7 @@ export function TaskItem({
     translations,
   );
 
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { attributes, listeners, setActivatorNodeRef, setNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
     disabled: !canReorder,
   });
@@ -1001,11 +1002,8 @@ export function TaskItem({
       value: string;
       type: 'select' | 'checkbox' | 'switch' | 'input';
     }[] = [];
-    const maxPreviews = 3;
 
     for (const optionKey of taskDef.option || []) {
-      if (previews.length >= maxPreviews) break;
-
       // 优先从 projectInterface 查找，MXU 特殊任务从注册表查找
       const isMxuOption = optionKey.startsWith('__MXU_');
       const optionDef = isMxuOption
@@ -1313,6 +1311,7 @@ export function TaskItem({
           >
             <input
               type="checkbox"
+              aria-label={displayName}
               checked={false}
               disabled
               className="w-3.5 h-3.5 rounded border-border-strong cursor-not-allowed"
@@ -1327,6 +1326,7 @@ export function TaskItem({
                 e.stopPropagation();
                 onSelect?.();
               }}
+              aria-pressed={isSelected}
               className="flex-1 min-w-0 text-left text-xs text-text-muted/80 hover:text-text-primary truncate"
             >
               {displayName}
@@ -1362,8 +1362,8 @@ export function TaskItem({
       <div
         ref={setRefs}
         style={style}
-        {...(canReorder && !isEditing ? attributes : {})}
-        {...(canReorder && !isEditing ? listeners : {})}
+        onMouseDown={canReorder && !isEditing ? (event) => listeners?.onMouseDown?.(event) : undefined}
+        onTouchStart={canReorder && !isEditing ? (event) => listeners?.onTouchStart?.(event) : undefined}
         onClick={() => onSelect?.()}
         onContextMenu={handleContextMenu}
         className={clsx(
@@ -1375,6 +1375,22 @@ export function TaskItem({
           isAnimating && 'animate-task-slide-in',
         )}
       >
+        {canReorder && !isEditing && (
+          <button
+            type="button"
+            ref={setActivatorNodeRef}
+            {...attributes}
+            onKeyDown={(event) => listeners?.onKeyDown?.(event)}
+            onClick={(event) => event.stopPropagation()}
+            aria-label={`${t('taskList.dragToReorder')} · ${displayName}`}
+            className="shrink-0 cursor-grab text-text-muted opacity-25 group-hover:opacity-100 focus-visible:opacity-100 hover:text-accent"
+          >
+            <GripVertical className="size-4" />
+          </button>
+        )}
+        <span role="status" className="sr-only">
+          {taskRunStatus !== 'idle' && `${displayName} · ${t(`taskItem.status.${taskRunStatus}`)}`}
+        </span>
         <div
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
@@ -1403,6 +1419,8 @@ export function TaskItem({
           ) : (
             <TriStateCheckbox
               state={checkboxState}
+              onToggleOnce={() => setTaskRunOnce(instanceId, task.id, !task.runOnce)}
+              title={checkboxState === 'once' ? `${displayName} · ${t('taskItem.runOnceHint')}` : displayName}
               disabled={isInstanceRunning || isIncompatible}
               onClick={handleCheckboxClick}
               onContextMenu={handleCheckboxContextMenu}
@@ -1431,7 +1449,9 @@ export function TaskItem({
               <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   type="button"
+                  data-task-select={task.id}
                   onClick={handleNameClick}
+                  aria-pressed={desktopMode ? isSelected : Boolean(task.enabled)}
                   data-mp-tooltip={isIncompatible ? incompatibleReason : displayName}
                   className={clsx(
                     'min-w-0 text-left text-reading leading-5 truncate rounded focus-visible:outline-2 focus-visible:outline-accent',
@@ -1484,7 +1504,7 @@ export function TaskItem({
                 showOptionPreview &&
                 desktopSummary && (
                   <p className="text-body leading-4 text-text-muted truncate mt-0.5">
-                    {desktopSummary}
+                    {desktopSummary}{optionPreviews.length > 3 && ` +${optionPreviews.length - 3}`}
                   </p>
                 )
               )}
@@ -1537,7 +1557,7 @@ export function TaskItem({
                 <MoreHorizontal className="w-4 h-4" />
               </button>
             ) : (
-              <div className="hidden group-hover:flex items-center gap-0.5">
+              <div className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5">
                 {([[Play, t('contextMenu.runSingleTask'), handleRunSingle], [ChevronsDown, t('contextMenu.runFromHere'), handleRunFromHere]] as const).map(([Icon, label, run]) => (
                   <Tooltip key={label} content={label}>
                     <button
@@ -1726,7 +1746,9 @@ export function TaskItem({
       <div className="flex items-center gap-2 p-3">
         {/* 拖拽手柄 */}
         <div
-          {...attributes}
+          ref={setActivatorNodeRef}
+          {...(canReorder ? attributes : {})}
+          aria-label={`${t('taskList.dragToReorder')} · ${displayName}`}
           {...(canReorder ? listeners : {})}
           className={clsx(
             'p-1 rounded-lg',
@@ -1755,6 +1777,8 @@ export function TaskItem({
         >
           <TriStateCheckbox
             state={checkboxState}
+            onToggleOnce={() => setTaskRunOnce(instanceId, task.id, !task.runOnce)}
+            title={checkboxState === 'once' ? `${displayName} · ${t('taskItem.runOnceHint')}` : displayName}
             disabled={isInstanceRunning || isIncompatible}
             onClick={handleCheckboxClick}
             onContextMenu={handleCheckboxContextMenu}
@@ -1785,7 +1809,9 @@ export function TaskItem({
               <div className="flex items-center gap-1.5 min-w-0">
                 <button
                   type="button"
+                  data-task-select={task.id}
                   onClick={handleNameClick}
+                  aria-pressed={desktopMode ? isSelected : Boolean(task.enabled)}
                   data-mp-tooltip={isIncompatible ? incompatibleReason : displayName}
                   className={clsx(
                     'min-w-0 text-left text-sm font-medium truncate rounded focus-visible:outline-2 focus-visible:outline-accent',
@@ -1845,6 +1871,7 @@ export function TaskItem({
                           : `${stripInlineRichText(p.label)}: ${stripInlineRichText(p.value)}`,
                       )
                       .join(' · ')}
+                    {optionPreviews.length > 2 && ` +${optionPreviews.length - 2}`}
                   </p>
                 )
               )}
@@ -1852,7 +1879,8 @@ export function TaskItem({
           ) : (
             <>
               {/* 任务名称：桌面端单击聚焦右侧详情，移动端单击切换选中 */}
-              <div
+              <button
+                type="button"
                 className={clsx(
                   'flex items-center gap-1 min-w-0 overflow-hidden',
                   canExpand && !desktopMode && 'max-w-[45%] shrink-0',
@@ -1860,7 +1888,9 @@ export function TaskItem({
                     ? 'cursor-not-allowed'
                     : 'cursor-pointer',
                 )}
+                data-task-select={task.id}
                 onClick={handleNameClick}
+                aria-pressed={desktopMode ? isSelected : Boolean(task.enabled)}
                 data-mp-tooltip={
                   isIncompatible
                     ? incompatibleReason
@@ -1905,7 +1935,7 @@ export function TaskItem({
                     ({originalLabel})
                   </span>
                 )}
-              </div>
+              </button>
 
               {/* 不带选项的任务：直接显示不兼容警告 */}
               {!canExpand && isIncompatible && (
@@ -1922,6 +1952,15 @@ export function TaskItem({
               {/* 展开/折叠点击区域（桌面端仅做摘要展示与选中引导，不展开行内手风琴） */}
               {canExpand && (
                 <div
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={task.expanded}
+                  aria-label={t(task.expanded ? 'taskItem.collapse' : 'taskItem.expand')}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return;
+                    event.preventDefault();
+                    event.currentTarget.click();
+                  }}
                   onClick={(e) => {
                     if (desktopMode) {
                       e.stopPropagation();
@@ -2001,7 +2040,7 @@ export function TaskItem({
               setShowDeleteConfirm(true);
             }}
             className={clsx(
-              'p-1 rounded-lg opacity-0 group-hover:opacity-100 transition-all',
+              'p-1 rounded-lg opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all',
               'text-text-muted hover:bg-error/10 hover:text-error',
             )}
             data-mp-tooltip="" aria-label={t('taskItem.remove')}
@@ -2015,6 +2054,7 @@ export function TaskItem({
       {canExpand && !desktopMode && (
         <div
           className="grid transition-[grid-template-rows] duration-150 ease-out"
+          inert={!task.expanded}
           style={{ gridTemplateRows: task.expanded ? '1fr' : '0fr' }}
         >
           <div className={clsx('min-h-0', task.expanded ? 'overflow-visible' : 'overflow-hidden')}>
@@ -2365,7 +2405,7 @@ export function TaskDetailPanel({
           isMobile ? (
             <div className="py-2.5 border-y border-border min-w-0">
               <div className="text-body text-text-muted">{t('taskItem.currentStep')}</div>
-              <div className="text-reading font-semibold text-text-primary truncate mt-1">
+              <div role="status" className="text-reading font-semibold text-text-primary truncate mt-1">
                 {latestLogMessage ||
                   (taskRunStatus !== 'idle' ? t(`taskItem.status.${taskRunStatus}`) : displayName)}
               </div>
@@ -2374,7 +2414,7 @@ export function TaskDetailPanel({
             <div className="grid grid-cols-2 @[440px]:grid-cols-3 gap-4 py-3.5 border-y border-border">
               <div className="min-w-0">
                 <div className="text-body text-text-muted">{t('taskItem.currentStep')}</div>
-                <div className="text-reading font-semibold text-text-primary truncate mt-1">
+                <div role="status" className="text-reading font-semibold text-text-primary truncate mt-1">
                   {latestLogMessage ||
                     (taskRunStatus !== 'idle' ? t(`taskItem.status.${taskRunStatus}`) : displayName)}
                 </div>

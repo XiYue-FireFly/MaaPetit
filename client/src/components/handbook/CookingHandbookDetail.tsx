@@ -1,3 +1,4 @@
+import { cookingMaterialName } from '@/utils/cookingMaterialName';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,12 +14,12 @@ import {
   getSlotLabel,
   type CuisineRecipe,
 } from '@/utils/cuisineRecipes';
-import { EXTRA_COOKING_LOCALES, resolveExtraCookingLocale } from '@/utils/cuisineRecipesLocales';
-import { VI_MATERIAL_FALLBACK_NAMES } from '@/utils/cuisineRecipesVi';
 import { getSlotCandidateMaterials, type SlotSelections } from '@/utils/materialPrices';
-import { handbookName, handbookRecipeDescription, isVietnameseLanguage, localizedItemName } from '@/utils/handbook';
+import { handbookName, handbookRecipeDescription } from '@/utils/handbook';
 import { cookingDetails, cookingItems, relatedRecipes } from '@/utils/handbookCooking';
 import { neighborById, neighbors } from '@/utils/handbookNeighbors';
+import { CookingSale } from './CookingSale';
+import { saleIngredients } from '@/utils/cookingSale';
 import { CookingSlotPicker } from '../CookingSlotPicker';
 import { HandbookHero, HandbookLink, HandbookSection, handbookControl } from './HandbookUI';
 
@@ -26,9 +27,6 @@ interface Props {
   recipe: CuisineRecipe;
   owned: ReadonlySet<string>;
   buff: ReactNode;
-  slotSelections?: SlotSelections;
-  onSelectSlot?: (slotIndex: number, materialId: number | null) => void;
-  onResetSlots?: () => void;
   onToggleOwned: () => void;
   onRecipe: (id: string) => void;
   onIngredient: (id: string) => void;
@@ -41,9 +39,6 @@ export function CookingHandbookDetail({
   recipe,
   owned,
   buff,
-  slotSelections,
-  onSelectSlot,
-  onResetSlots,
   onToggleOwned,
   onRecipe,
   onIngredient,
@@ -59,7 +54,17 @@ export function CookingHandbookDetail({
     () => recipe.ingredients.map((slot) => getSlotCandidateMaterials(slot)),
     [recipe.ingredients],
   );
-  const hasCustomSlots = Boolean(slotSelections && Object.keys(slotSelections).length > 0);
+  const [slotSelections, setSlotSelections] = useState<SlotSelections>({});
+  const selectMaterial = (index: number, id: number | null) => {
+    setSlotSelections(previous => {
+      const next = { ...previous };
+      if (id === null) delete next[index];
+      else next[index] = id;
+      return next;
+    });
+  };
+  const saleItems = saleIngredients(recipe, slotSelections);
+  const hasCustomSlots = Object.keys(slotSelections).length > 0;
   const learned = owned.has(recipe.id);
   const category = getCategoryLabel(recipe.category);
   const quality = getQualityLabel(recipe.quality);
@@ -125,24 +130,9 @@ export function CookingHandbookDetail({
             : t('cookingWorkbench.noFixedIngredients')}
         </p>
 
-        {/* Unified #113 custom slot picker embedded directly inside detail view */}
-        {onSelectSlot && recipe.ingredients.length > 0 && (
-          <div className="rounded-md border border-border bg-bg-canvas p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-text-secondary">
-                {t('cookingWorkbench.customSlotTitle', '槽位选材（实时计算成本与性价比）')}
-              </span>
-              {hasCustomSlots && onResetSlots && (
-                <button
-                  type="button"
-                  onClick={onResetSlots}
-                  className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                  {t('cookingWorkbench.resetDishCustom', '恢复默认')}
-                </button>
-              )}
-            </div>
+        {recipe.ingredients.length > 0 && (
+          <details className="rounded-md border border-border bg-bg-canvas p-3 space-y-2 text-xs text-text-secondary">
+            <summary className="cursor-pointer font-semibold text-accent">{t('cookingWorkbench.salePreview')}</summary>
             <div className="flex flex-wrap items-center gap-2">
               {recipe.ingredients.map((slot, idx) => (
                 <div key={`${recipe.id}-detail-slot-${idx}`} className="inline-flex items-center gap-1.5">
@@ -150,13 +140,21 @@ export function CookingHandbookDetail({
                   <CookingSlotPicker
                     slot={slot}
                     candidates={slotCandidates[idx]}
-                    selectedId={slotSelections?.[String(idx)] ?? null}
-                    onSelect={(materialId) => onSelectSlot(idx, materialId)}
+                    selectedId={slotSelections[idx] ?? null}
+                    onSelect={(materialId) => selectMaterial(idx, materialId)}
                   />
                 </div>
               ))}
             </div>
-          </div>
+            {hasCustomSlots && (
+              <button type="button" onClick={() => setSlotSelections({})}
+                className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+                <RotateCcw className="h-3 w-3" />
+                {t('cookingWorkbench.resetDishCustom')}
+              </button>
+            )}
+            <CookingSale key={hasCustomSlots ? 'selected' : 'default'} items={saleItems} />
+          </details>
         )}
 
         {(detail?.notes ?? []).map((note) => (
@@ -179,18 +177,7 @@ export function CookingHandbookDetail({
                   return (
                     item && (
                       <HandbookLink key={id} icon={item.name} onClick={() => onIngredient(id)}>
-                        {localizedItemName(
-                          item.name,
-                          isVietnameseLanguage(language)
-                            ? (VI_MATERIAL_FALLBACK_NAMES[item.name] ?? item.enName)
-                            : (() => {
-                                const extra = resolveExtraCookingLocale(language);
-                                return extra
-                                  ? (EXTRA_COOKING_LOCALES[extra].materialFallbacks[item.name] ?? item.enName)
-                                  : item.enName;
-                              })(),
-                          language,
-                        )}{' '}
+                        {cookingMaterialName(id, item.name, language)}{' '}
                         · {item.price}
                       </HandbookLink>
                     )
