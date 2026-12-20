@@ -28,6 +28,9 @@ describe('statistics toolbar layout', () => {
     expect(accountAt).toBeGreaterThanOrEqual(0);
     expect(dividerAt).toBeGreaterThan(accountAt);
     expect(railAt).toBeGreaterThan(dividerAt);
+    expect(toolbar.slice(dividerAt, railAt)).toContain('sm:min-w-[140px] sm:flex-1');
+    expect(toolbar).toContain('flex-col items-start gap-2 sm:flex-row');
+    expect(toolbar).toContain("'sm:inline-block' : 'lg:inline-block'");
     // The trigger keeps enough room for the full UID label instead of clipping to "U… (".
     expect(toolbar).not.toContain('w-[128px]');
     expect(toolbar).toContain('sm:w-[208px] xl:w-[248px]');

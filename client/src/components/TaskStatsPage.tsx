@@ -703,8 +703,10 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
     <>
       {/* 报告类型切换条：渔获报告 / 赶海报告 / 捕虫报告 */}
       <PageToolbar className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-nowrap items-center gap-2">
-          <div className="flex min-w-0 flex-nowrap items-center gap-2">
+        <div className="flex min-w-0 flex-[1_1_620px] flex-col items-start gap-2 sm:flex-row sm:items-center">
+          <div className={`min-w-0 max-w-full items-center gap-2 ${
+            sortedAccounts.length > 1 || activeAccount?.uid ? 'flex' : 'hidden lg:flex empty:!hidden'
+          }`}>
             {sortedAccounts.length > 1 ? (
               <SelectDropdown
                 ariaLabel={t('stats.page.header.switchAccount')}
@@ -736,44 +738,50 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               <StatusBadge tone="accent" dot className="hidden lg:inline-flex">{t('stats.page.header.liveSyncing')}</StatusBadge>
             )}
           </div>
-          <span aria-hidden="true" className="h-5 w-px shrink-0 bg-border-strong/70" />
-          <TabRail<StatsReportKind>
-            overflowMode="menu"
-            overflowLabel={t('stats.page.reportKinds.label')}
-            ariaLabel={t('stats.page.reportKinds.label')}
-            activeId={reportKind}
-            onSelect={setReportKind}
-            layoutKey={`${lang}:${reportBadges.fish}:${reportBadges.shore}:${reportBadges.insect}`}
-            testId="stats-report-tab-rail"
-            items={([
-              { id: 'fish', icon: Fish },
-              { id: 'shore', icon: Shell },
-              { id: 'insect', icon: Bug },
-            ] as const).map(({ id, icon: Icon }) => {
-              const count = reportBadges[id];
-              return {
-                id,
-                content: (
-                  <>
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span>{t(`stats.page.reportKinds.${id}`)}</span>
-                    {count > 0 && (
-                      <span className="text-xs font-medium tabular-nums text-text-muted">
-                        {count.toLocaleString(lang)}
-                      </span>
-                    )}
-                  </>
-                ),
-              };
-            })}
-          />
-        </div>
-        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+          {(sortedAccounts.length > 1 || activeAccount?.uid || !effectiveMultiAccount || (!isMobile && liveActive)) && (
+            <span aria-hidden="true" className={`hidden h-5 w-px shrink-0 bg-border-strong/70 ${
+              sortedAccounts.length > 1 || activeAccount?.uid ? 'sm:inline-block' : 'lg:inline-block'
+            }`} />
+          )}
+          <div className="w-full min-w-0 sm:w-auto sm:min-w-[140px] sm:flex-1">
+            <TabRail<StatsReportKind>
+              overflowMode="menu"
+              overflowLabel={t('stats.page.reportKinds.label')}
+              ariaLabel={t('stats.page.reportKinds.label')}
+              activeId={reportKind}
+              onSelect={setReportKind}
+              layoutKey={`${lang}:${reportBadges.fish}:${reportBadges.shore}:${reportBadges.insect}`}
+              testId="stats-report-tab-rail"
+              items={([
+                { id: 'fish', icon: Fish },
+                { id: 'shore', icon: Shell },
+                { id: 'insect', icon: Bug },
+              ] as const).map(({ id, icon: Icon }) => {
+                const count = reportBadges[id];
+                return {
+                  id,
+                  content: (
+                    <>
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{t(`stats.page.reportKinds.${id}`)}</span>
+                      {count > 0 && (
+                        <span className="text-xs font-medium tabular-nums text-text-muted">
+                          {count.toLocaleString(lang)}
+                        </span>
+                      )}
+                    </>
+                  ),
+                };
+              })}
+            />
+          </div>
           {!isMobile && reportKind !== 'fish' && (
             <span className="hidden shrink-0 lg:inline-flex">
               <HelpTip alwaysVisible content={t('stats.page.reportKinds.harvestHint')} />
             </span>
           )}
+        </div>
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           {activeTab === 'daily' && (
             <div className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-bg-elevated px-1 shadow-[var(--mp-shadow-ctrl)]">
               <button
