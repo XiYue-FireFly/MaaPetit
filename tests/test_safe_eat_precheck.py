@@ -87,7 +87,7 @@ class TestFishingPreEatRecovery(unittest.TestCase):
             toast_check=(lambda _: False) if toast else None, eat_metrics=self.metrics,
         )
 
-    def test_confirmed_zero_still_sends_food_key_when_digit_dims(self) -> None:
+    def _zero_frames(self):
         from maapetit.agent.stamina.vision import FoodVision
         vision = FoodVision()
         frame = np.full((720, 1280, 3), (74, 90, 80), dtype=np.uint8)
@@ -98,6 +98,31 @@ class TestFishingPreEatRecovery(unittest.TestCase):
         shaded[564:580, 1025:1036][vision._zero_shape > 0] = (22, 63, 123)
         self.assertTrue(vision.inspect(initial).hunger_zero)
         self.assertFalse(vision.inspect(shaded).hunger_zero)
+        return vision, initial, shaded, frame
+
+    def test_empty_slot_distinguishes_dim_zero_from_recovery(self) -> None:
+        from maapetit.agent.stamina.recovery import RecoveryGuard, ToolIdlePolicy
+
+        vision, initial, shaded, restored = self._zero_frames()
+        icon = vision._empty_gray
+        for current, recovered in ((shaded, False), (restored, True)):
+            with self.subTest(recovered=recovered):
+                current[557:557 + icon.shape[0], 1075:1075 + icon.shape[1]] = icon[:, :, None]
+                self.assertFalse(vision.inspect(current).food_configured)
+                self.rt.capture = lambda: current
+                self.rt.ocr = lambda **kwargs: []
+                diag = food_mod.EatDiagnostics()
+                ok, eaten, _ = perform_safe_eat(
+                    self.rt, vision, initial, pre_eat_ready_fn=lambda _: True,
+                    recovery=RecoveryGuard(self.rt, vision, ToolIdlePolicy()),
+                    diagnostics=diag, pre_eat_settle_s=0.35,
+                )
+                self.assertEqual((ok, eaten, self.rt.keys), (recovered, 0, []))
+                if not recovered:
+                    self.assertEqual(diag.failure_code, food_mod.EatFailure.EMPTY)
+
+    def test_confirmed_zero_still_sends_food_key_when_digit_dims(self) -> None:
+        vision, initial, shaded, frame = self._zero_frames()
         self.rt.capture = lambda: frame if self.rt.keys else shaded
         self.rt.ocr = lambda **kwargs: []
         from maapetit.agent.stamina.recovery import RecoveryGuard, ToolIdlePolicy

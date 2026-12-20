@@ -656,7 +656,8 @@ class FoodVision:
     def recheck_zero(self, frame: Frame) -> FoodStatus:
         """Recheck a previously confirmed zero before the first press, never start a meal."""
         status, key = self._inspect_with_key(frame)
-        if key is None or status.should_eat or not status.food_configured:
+        # The last portion may be gone while hunger is still zero.
+        if key is None or status.hunger_zero or status.low_stamina_toast:
             return status
         score = self._match_hunger_zero(frame, key, self._squeezed(), adaptive=True, pre_eat=True)
         return replace(status, hunger_zero=True) if score >= _IDLE_ZERO_CC_THRESHOLD else status
