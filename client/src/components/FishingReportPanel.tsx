@@ -1,3 +1,4 @@
+import { sessionStrategies } from '../utils/fishingStrategy';
 import { useStatsTab } from '@/hooks/useStatsTab';
 import {
   lazy,
@@ -1660,6 +1661,16 @@ export function FishingReportPanel({
                               <span className="mp-pill mp-pill-neutral">{session.stop_reason}</span>
                             )}
                           </div>
+                          {(session.mode === 'inland_lake' || session.mode === 'coastal') && (
+                            <dl className="flex flex-wrap gap-x-4 gap-y-1 rounded-lg bg-bg-subtle px-3 py-2 text-xs">
+                              {sessionStrategies(session.mode, session.meta).map(({ field, key, model }) => (
+                                <div key={field} className="flex flex-wrap items-baseline gap-x-1.5">
+                                  <dt className="text-text-muted">{T(`sessions.${field}`)}</dt>
+                                  <dd className="font-medium text-text-primary">{model || T(`sessions.${key}`)}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          )}
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
                             <span>{T('sessions.elapsed', { duration: formatDuration(session.duration_secs) })}</span>
                             {cph > 0 && <span className="font-medium text-accent">{T('sessions.rate', { n: cph })}</span>}
