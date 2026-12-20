@@ -2805,6 +2805,11 @@ export default {
 
   // 花の交配ワークベンチ
   flowerWorkbench: {
+    sourceChineseWiki: '中国語 Wiki',
+    sourceEnglishWiki: '英語 Wiki',
+    sourcePetitPlanet: 'PetitPlanet.ink',
+    sourceGameNavi: 'GameNavi',
+    sourcePetitPlanetDex: 'PetitPlanetDex',
     scanSummary: '{{count}} 色・未読 {{unknown}} 件（再スキャン可）',
     resumeLayout: '残りを再開',
     restartLayout: '最初から',

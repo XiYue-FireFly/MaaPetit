@@ -71,7 +71,7 @@ export function FlowerHandbookDetail({ family, color, owned, onToggle, onFlower,
         {details?.ruleMeta.map((rule, index) => <p key={index} className="text-xs text-text-secondary">
           {rule.parents === null ? t('handbook.pendingFormula') : [
             rule.confidence === 'candidate' && t('handbook.candidateFormula'),
-            readsChinese && rule.sources?.join(' · '),
+            rule.sources?.map(text).filter(Boolean).join(' · '),
             readsChinese && rule.dispute,
             readsChinese && rule.alternatives?.map((parents) => parents.join(' + ')).join(' / '),
           ].filter(Boolean).join(' · ')}
@@ -107,7 +107,10 @@ export function FlowerHandbookDetail({ family, color, owned, onToggle, onFlower,
         <p className="text-sm text-text-secondary">{t('handbook.hairDye')}</p>
       </HandbookSection>
       {downstream.length > 0 && <HandbookSection title={t('handbook.downstream')}>
-        {downstream.map((recipe) => <FlowerFormula key={recipe.id} recipe={recipe} onFlower={onFlower} />)}
+        {downstream.map((recipe) => <div key={recipe.id} className="flex flex-wrap items-center gap-2">
+          {!!trialRecipe(recipe.id) && <span className="text-warning">{t('flowerWorkbench.trialOnly')}</span>}
+          <FlowerFormula recipe={recipe} onFlower={onFlower} />
+        </div>)}
       </HandbookSection>}
     </div>
   );

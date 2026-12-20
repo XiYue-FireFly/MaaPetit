@@ -85,8 +85,27 @@ export function validSnapshot(value: GardenSnapshot): boolean {
   return value.cells.every(c => c === null || valid(c)) && value.targets.every(valid);
 }
 
+/** Older unbounded layouts can be 2×2. Pad them without moving planted cells. */
+export function padSnapshotForManualLayout(g: GardenSnapshot): GardenSnapshot {
+  const rows = Math.max(3, g.rows);
+  const cols = Math.max(3, g.cols);
+  if (rows === g.rows && cols === g.cols) return g;
+  const top = Math.floor((rows - g.rows) / 2);
+  const left = Math.floor((cols - g.cols) / 2);
+  const cells = Array<FlowerColorId | null>(rows * cols).fill(null);
+  const obstacles = Array<boolean>(rows * cols).fill(false);
+  for (let row = 0; row < g.rows; row++) for (let col = 0; col < g.cols; col++) {
+    const from = row * g.cols + col;
+    const to = (row + top) * cols + col + left;
+    cells[to] = g.cells[from];
+    obstacles[to] = g.obstacles[from];
+  }
+  return { ...g, rows, cols, cells, obstacles };
+}
+
 export const grades = ['common', 'blue', 'purple', 'gold'] as const;
 export interface Observation {
+  id?: string;
   day: string;
   version: string;
   weather: string;
@@ -109,7 +128,8 @@ export function loadJournal(): Observation[] {
       [r.day, r.version, r.weather, r.stage].every(v => typeof v === 'string') &&
       [r.predicted, r.rate, r.guest, r.npc, r.byproducts].every(Number.isFinite) &&
       (r.actual === null || (Array.isArray(r.actual) && r.actual.length === 4 &&
-        r.actual.every(n => Number.isInteger(n) && n >= 0))));
+        r.actual.every(n => Number.isInteger(n) && n >= 0))))
+      .map((r: Observation, index: number) => ({ ...r, id: typeof r.id === 'string' && r.id ? r.id : `legacy-${index}-${r.day}` }));
   } catch { return []; }
 }
 
@@ -136,11 +156,16 @@ export function unlockStages(recipes: readonly FlowerRecipe[], stock: FlowerInve
   const known = { ...stock };
   const stages: FlowerRecipe[][] = [];
   for (;;) {
-    const next = recipes.filter(r => !known[flowerKey(r.family, r.result)] &&
+    const needsSecondForSelfCross = (r: FlowerRecipe) => (known[flowerKey(r.family, r.result)] ?? 0) < 2 &&
+      recipes.some(candidate => candidate.family === r.family && candidate.parentA === r.result && candidate.parentB === r.result);
+    const next = recipes.filter(r => ((known[flowerKey(r.family, r.result)] ?? 0) === 0 || needsSecondForSelfCross(r)) &&
       parentNeeds(r, known).every(p => p.missing === 0));
     if (!next.length) return stages;
     stages.push(next);
-    for (const r of next) known[flowerKey(r.family, r.result)] = 2;
+    for (const r of next) {
+      const key = flowerKey(r.family, r.result);
+      known[key] = (known[key] ?? 0) + 2;
+    }
   }
 }
 

@@ -1,14 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { availableStock, cappedYield, compactGarden, parentNeeds, requirements, summarizeJournal,
+import { availableStock, cappedYield, compactGarden, padSnapshotForManualLayout, parentNeeds, requirements, summarizeJournal,
   validSnapshot, unlockStages, type GardenSnapshot, type Observation } from '../src/utils/flowerJournal';
 import { estimateYieldDistribution, flowerRoutes, getFamilyRecipes, getNextUnlockableRecipes,
-  TRIAL_RECIPES, evaluateGarden, createFastMultiEvalContext, fastEvaluateMultiGrid } from '../src/utils/flowerHybrid';
+  TRIAL_RECIPES, FLOWER_RECIPES, getMultiRecipeByproductColors, evaluateGarden, createFastMultiEvalContext, fastEvaluateMultiGrid } from '../src/utils/flowerHybrid';
 import { buildFamilyTree } from '../src/components/FlowerBreedingChart';
 
 const garden: GardenSnapshot = { rows: 5, cols: 5, cells: Array(25).fill(null), obstacles: Array(25).fill(false),
   targets: ['lime'], boundaryMode: 'walled', family: 'daisy' };
 
 describe('flower route and stock', () => {
+  it('uses the selected candidate recipe when checking byproducts', () => {
+    const trial = TRIAL_RECIPES.find(candidate => FLOWER_RECIPES.some(known => known.family === candidate.family &&
+      known.result !== candidate.result && ((known.parentA === candidate.parentA && known.parentB === candidate.parentB) ||
+        (known.parentA === candidate.parentB && known.parentB === candidate.parentA))));
+    expect(trial).toBeDefined();
+    const known = FLOWER_RECIPES.find(recipe => recipe.family === trial!.family && recipe.result !== trial!.result &&
+      ((recipe.parentA === trial!.parentA && recipe.parentB === trial!.parentB) ||
+        (recipe.parentA === trial!.parentB && recipe.parentB === trial!.parentA)))!;
+    expect(getMultiRecipeByproductColors([trial!], trial!.id)).not.toContain(known.result);
+  });
   it.each(TRIAL_RECIPES)('substitutes only the selected trial $id', recipe => {
     const { id, family, result, parentA, parentB } = recipe;
     expect(getFamilyRecipes(family)).not.toContainEqual(recipe);
@@ -47,6 +57,12 @@ describe('flower route and stock', () => {
     expect(unlockStages([recipe], stock)).toEqual([]);
     expect(unlockStages([recipe], { [key]: 2 })).toEqual([[recipe]]);
   });
+  it('grows a single owned intermediate parent before a downstream self-cross', () => {
+    const makeLime = { id: 'make-lime', family: 'daisy' as const, parentA: 'teal' as const, parentB: 'white' as const, result: 'lime' as const };
+    const selfCross = { id: 'lime-self', family: 'daisy' as const, parentA: 'lime' as const, parentB: 'lime' as const, result: 'pink' as const };
+    expect(unlockStages([makeLime, selfCross], { 'daisy:teal': 1, 'daisy:white': 1, 'daisy:lime': 1 }))
+      .toEqual([[makeLime], [selfCross]]);
+  });
 });
 
 describe('flower statistics', () => {
@@ -61,6 +77,14 @@ describe('flower statistics', () => {
     expect(validSnapshot(g)).toBe(true);
     expect(g.rows).toBe(3);
     expect(g.cells[4]).toBe('teal');
+  });
+  it('pads saved 2×2 unbounded layouts so they can be restored manually', () => {
+    const small: GardenSnapshot = { ...garden, rows: 2, cols: 2, cells: ['teal', null, null, null], obstacles: [false, false, false, true] };
+    const padded = padSnapshotForManualLayout(small);
+    expect([padded.rows, padded.cols]).toEqual([3, 3]);
+    expect(padded.cells[0]).toBe('teal');
+    expect(padded.obstacles[4]).toBe(true);
+    expect(validSnapshot(padded)).toBe(true);
   });
   it('retains observed zero and excludes failures and other plots', () => {
     const row: Observation = { garden, day: '2026-01-01', actual: [0,0,0,0], predicted: 1, interference: false,

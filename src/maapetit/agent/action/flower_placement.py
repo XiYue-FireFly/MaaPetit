@@ -758,6 +758,8 @@ class FlowerPlacement:
         pending = None if target is None else target.row * layout["cols"] + target.col
         try:
             write_json(path, {"layout": layout, "confirmed": self.confirmed, "pending": pending})
+            if target is None:
+                self.stage = ""
         except OSError as exc:
             raise PlacementError("无法记录摆放进度，请核对地图后再试。") from exc
 
@@ -768,7 +770,14 @@ class FlowerPlacement:
         layout = {key: params.get(key) for key in ("rows", "cols", "cells", "obstacles")}
         self.checkpoint = path, layout
         resume = params.get("resume") is True
-        if params.get("restart") is True:
+        restart = params.get("restart") is True
+        if resume and restart:
+            raise PlacementError("恢复与清场重摆不能同时启用。")
+        if (resume or restart) and params.get("track") is not True:
+            raise PlacementError("恢复或清场重摆需要启用进度记录。")
+        if restart:
+            self.confirmed = []
+            self.save_progress()
             return targets
         if not path.exists():
             if resume:
@@ -788,18 +797,18 @@ class FlowerPlacement:
         if not isinstance(done, list) or any(type(i) is not int or i not in valid for i in done):
             raise PlacementError("上次摆放进度与花田不符。")
         pending = saved.get("pending")
-        if not done and pending is None:
-            if resume:
-                raise PlacementError("没有需要恢复的摆放进度。")
-            return targets
-        if not resume:
-            raise PlacementError(f"上次已确认 {len(done)} 株，请核对地图后选择恢复或重新开始。")
         if pending is not None:
             if type(pending) is not int or pending not in valid:
                 raise PlacementError("待核对格无效。")
             row, col = divmod(pending, params["cols"])
             raise PlacementError(f"第 {row+1} 行第 {col+1} 列{layout['cells'][pending]}落位结果未知，"
                                  "请人工核对该格，清空目标区域后再重新开始。")
+        if not done and pending is None:
+            if resume:
+                raise PlacementError("没有需要恢复的摆放进度。")
+            return targets
+        if not resume:
+            raise PlacementError(f"上次已确认 {len(done)} 株，请核对地图后选择恢复或重新开始。")
         self.confirmed = sorted(i for i in valid if i in done)
         remaining = [t for t in targets if t.row * params["cols"] + t.col not in self.confirmed]
         if not remaining:
@@ -809,6 +818,7 @@ class FlowerPlacement:
 
     def read_inventory(self, frame, required: Counter[str] | None = None):
         self.stack_positions.clear()
+        self.unreadable = 0
         read = self.page_stacks if required is not None else self.vision.stacks
 
         def stacks():
@@ -986,16 +996,18 @@ class FlowerPlacement:
         if params.get("mode") != "place":
             raise PlacementError("请从花朵工作台启动。")
         targets = parse_targets(params, self.vision.names)
+        if (params.get("resume") is True or params.get("restart") is True) and params.get("track") is not True:
+            raise PlacementError("恢复或清场重摆需要启用进度记录。")
         if params.get("track") is True:
             targets = self.prepare_resume(params, targets)
-        flowers = self.open_flowers(frame, reset_heading=True)
         required = Counter(t.name for t in targets)
-        self.log(f"正在核对整阵所需的 {len(required)} 种花色，共 {len(targets)} 株。")
         reserve = params.get("reserve", {})
         if not isinstance(reserve, dict) or any(type(n) is not int or not 0 <= n <= 99 for n in reserve.values()):
             raise PlacementError("预留母株数量无效。")
         for name in required:
             required[name] += reserve.get(name, 0)
+        flowers = self.open_flowers(frame, reset_heading=True)
+        self.log(f"正在核对整阵所需的 {len(required)} 种花色，共 {len(targets)} 株。")
         self.read_inventory(flowers, required)
         self.log("整阵库存充足。")
         width, height = self.rt.controller.resolution

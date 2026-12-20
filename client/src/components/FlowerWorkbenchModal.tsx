@@ -1,6 +1,6 @@
 import { FlowerInsights } from './FlowerInsights';
 import { FlowerStock, RouteDetails, useFlowerCopy } from './FlowerStock';
-import { availableStock, parentNeeds, LEDGER_KEY, loadLedger, requirements, validSnapshot } from '@/utils/flowerJournal';
+import { availableStock, padSnapshotForManualLayout, parentNeeds, LEDGER_KEY, loadLedger, requirements, validSnapshot } from '@/utils/flowerJournal';
 import { Slider } from '@/components/ui/Slider';
 import { PageFrame, PageHeader, PageHeaderTabs } from '@/components/ui/PageFrame';
 import { useModalFocusTrap } from './ui/Modal';
@@ -827,8 +827,8 @@ export function FlowerWorkbenchModal({
   );
 
   const byproductRiskColors = useMemo(
-    () => getMultiRecipeByproductColors(activeRecipes),
-    [activeRecipes],
+    () => getMultiRecipeByproductColors(activeRecipes, plan.trialRoute),
+    [activeRecipes, plan.trialRoute],
   );
 
   const effectiveRate = useMemo(
@@ -836,9 +836,11 @@ export function FlowerWorkbenchModal({
     [baseRatePct, guestWaterCount, npcWaterCount],
   );
 
-  const changeInventory = (next: FlowerInventory, keepLayout = false) => {
+  const changeInventory = (next: FlowerInventory, keepLayout = false, nextLedger = ledger) => {
     setInventory(next);
-    const { affectsPlan, remaining } = syncParentDraft(simFamily, parentColors, colorCounts, inventory, next);
+    const previousAvailable = availableStock(inventory, ledger);
+    const nextAvailable = availableStock(next, nextLedger);
+    const { affectsPlan, remaining } = syncParentDraft(simFamily, parentColors, colorCounts, previousAvailable, nextAvailable);
     if (affectsPlan) (keepLayout ? updatePlan : reSolve)({ quantityMode: 'fixed_pair', colorCounts: remaining });
     else if (remaining !== colorCounts) updatePlan({ colorCounts: remaining });
   };
@@ -1904,7 +1906,8 @@ export function FlowerWorkbenchModal({
                       <FlowerPlacementPanel reserve={Object.fromEntries(displayCells.flatMap(cell => cell ?
                         [[getFlowerIconName(cell.family, cell.color), ledger[flowerKey(cell.family, cell.color)]?.reserve ?? 0]] : []))}
                         rows={displayRows} cols={displayCols} cells={displayCells}
-                        obstacles={displayObstacles} computing={trial || displayedParams.recipes.some(r => !!trialRecipe(r.id)) || computing || (insufficient && !isManualOverride)} />
+                        obstacles={displayObstacles} disabled={trial || displayedParams.recipes.some(r => !!trialRecipe(r.id))}
+                        computing={computing || (insufficient && !isManualOverride)} />
                     </div>
                   );
                 })()}
@@ -2496,20 +2499,22 @@ export function FlowerWorkbenchModal({
                 <fieldset className="min-w-0 space-y-3" disabled={deferredYieldInput !== yieldInput || computing}><FlowerInsights
                   input={deferredYieldInput} estimate={yieldEstimate} available={available}
                   restore={g => {
-                    if (!validSnapshot(g) || Math.max(g.rows, g.cols) > CUSTOM_GARDEN_MAX_SIZE ||
-                      Math.min(g.rows, g.cols) < CUSTOM_GARDEN_MIN_SIZE) return false;
-                    const candidate = trialRecipe(g.trialRoute);
-                    if (g.trialRoute && (!candidate || g.family !== candidate.family || g.targets.length !== 1 ||
-                      g.targets[0] !== candidate.result)) return false;
-                    const catalog = candidate ? [candidate] : getFamilyRecipes(g.family);
-                    const selected = selectedFlowerRecipes(catalog, g.targets);
-                    if (selected.length !== g.targets.length || getMultiRecipeTopology(selected).kind === 'disconnected') return false;
+                    if (!validSnapshot(g)) return false;
+                    const normalized = padSnapshotForManualLayout(g);
+                    if (Math.max(normalized.rows, normalized.cols) > CUSTOM_GARDEN_MAX_SIZE ||
+                      Math.min(normalized.rows, normalized.cols) < CUSTOM_GARDEN_MIN_SIZE) return false;
+                    const candidate = trialRecipe(normalized.trialRoute);
+                    if (normalized.trialRoute && (!candidate || normalized.family !== candidate.family || normalized.targets.length !== 1 ||
+                      normalized.targets[0] !== candidate.result)) return false;
+                    const catalog = candidate ? [candidate] : getFamilyRecipes(normalized.family);
+                    const selected = selectedFlowerRecipes(catalog, normalized.targets);
+                    if (selected.length !== normalized.targets.length || getMultiRecipeTopology(selected).kind === 'disconnected') return false;
                     setPlan(prev => ({
-                      ...switchFlowerFamily(prev, g.family), customRows: g.rows, customCols: g.cols,
-                      boundaryMode: g.boundaryMode, spaceMode: 'custom', customObstacles: g.obstacles,
-                      trialRoute: candidate?.id, activeTargets: g.targets,
+                      ...switchFlowerFamily(prev, normalized.family), customRows: normalized.rows, customCols: normalized.cols,
+                      boundaryMode: normalized.boundaryMode, spaceMode: 'custom', customObstacles: normalized.obstacles,
+                      trialRoute: candidate?.id, activeTargets: normalized.targets,
                       brushColor: selected[0].parentA, customTool: 'plant', colorCounts: {},
-                      manualCells: g.cells.map((color, i) => color && !g.obstacles[i] ? { family: g.family, color } : null),
+                      manualCells: normalized.cells.map((color, i) => color && !normalized.obstacles[i] ? { family: normalized.family, color } : null),
                     }));
                     return true;
                   }} /></fieldset>
@@ -2573,7 +2578,7 @@ export function FlowerWorkbenchModal({
                   {activeRecipes.map(recipe => <RouteDetails key={recipe.id} recipe={recipe} stock={available} />)}
                   <FlowerStock family={simFamily} ledger={ledger} stock={inventory}
                     required={requirements(displayCells, displayObstacles)}
-                    edit={(notes, stock) => { setLedger(notes); changeInventory(stock); }} />
+                    edit={(notes, stock) => { setLedger(notes); changeInventory(stock, false, notes); }} />
                   {ledgerFailed && <p role="alert">{l('库存备注保存失败', 'Stock notes could not be saved')}</p>}
                   {TRIAL_RECIPES.some(r => r.family === simFamily) && <div className="flex flex-wrap gap-2">
                     {flowerRoutes(simFamily).filter(r => TRIAL_RECIPES.some(c => c.family === r.family && c.result === r.result)).map(r =>

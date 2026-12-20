@@ -117,12 +117,14 @@ export function FlowerInsights({ input, estimate, available, restore }: Props) {
         const row: Observation = { day: String(values.get('day')), version: String(values.get('version')),
           stage: String(values.get('stage')), weather: String(values.get('weather')), watered: bonus || watered,
           guest: input.guestWaterCount, npc: input.npcWaterCount, rate: input.baseRate,
+          id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`,
           garden, predicted: estimate.expectedTargetYield, actual: status === 'failed' ? null : actual.map(Number),
           byproducts: Number(values.get('other')), interference: values.has('interference') };
         if (status === 'none') return;
         setHistory([row, ...history]);
         setStatus('none');
         setActual(['', '', '', '']);
+        e.currentTarget.reset();
       }}>
         <div className="grid grid-cols-2 gap-2">
           <label>{l('日期', 'Date')}<input required className={field} name="day" type="date" defaultValue={today()} /></label>
@@ -153,7 +155,7 @@ export function FlowerInsights({ input, estimate, available, restore }: Props) {
           {' · n='}{n} · {l('平均实测 − 预测', 'Mean actual − forecast')} {(delta/n).toFixed(2)}</p>)}
       </>}
       <div className="max-h-56 space-y-2 overflow-auto">
-        {history.map((r, i) => <details key={i} className="rounded-lg bg-bg-tertiary p-2">
+        {history.map((r, i) => <details key={r.id ?? `legacy-${i}`} className="rounded-lg bg-bg-tertiary p-2">
           <summary className="cursor-pointer">{r.day} · {r.garden.rows}×{r.garden.cols} · {r.actual ? r.actual.reduce((a,b)=>a+b,0) : l('扫描失败','Scan failed')}
             {r.interference && l(' · 干扰',' · interference')}</summary>
           <p>{r.version} · {r.stage} · {r.weather} · {r.watered ? l('已浇水','Watered') : l('未浇水','Dry')} ({r.guest} + {r.npc}) · {Math.round(r.rate*100)}%</p>

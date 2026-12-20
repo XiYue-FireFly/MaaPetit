@@ -2793,6 +2793,11 @@ export default {
 
   // 꽃 교배 워크벤치
   flowerWorkbench: {
+    sourceChineseWiki: '중국어 Wiki',
+    sourceEnglishWiki: '영어 Wiki',
+    sourcePetitPlanet: 'PetitPlanet.ink',
+    sourceGameNavi: 'GameNavi',
+    sourcePetitPlanetDex: 'PetitPlanetDex',
     scanSummary: '{{count}}색 · 미인식 {{unknown}}건 (재검색 가능)',
     resumeLayout: '남은 칸 재개',
     restartLayout: '처음부터',

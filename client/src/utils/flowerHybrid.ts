@@ -2375,7 +2375,7 @@ export function canToggleMultiRecipe(
 }
 
 /** 检查多配方混种组合中，已选亲本两两组合是否会触发目标集合之外的串色副产物 */
-export function getMultiRecipeByproductColors(recipes: ReadonlyArray<FlowerRecipe>): FlowerColorId[] {
+export function getMultiRecipeByproductColors(recipes: ReadonlyArray<FlowerRecipe>, trialRoute?: string): FlowerColorId[] {
   if (recipes.length === 0) return [];
   const family = recipes[0].family;
   const targetSet = new Set<FlowerColorId>(recipes.map((r) => r.result));
@@ -2386,11 +2386,17 @@ export function getMultiRecipeByproductColors(recipes: ReadonlyArray<FlowerRecip
   }
   const parents = Array.from(parentSet);
   const byproducts = new Set<FlowerColorId>();
+  const candidate = trialRecipe(trialRoute);
+  const possible = candidate?.family === family
+    ? [...FLOWER_RECIPES.filter(r => !(r.family === family &&
+      ((r.parentA === candidate.parentA && r.parentB === candidate.parentB) ||
+       (r.parentA === candidate.parentB && r.parentB === candidate.parentA)))), candidate]
+    : FLOWER_RECIPES;
   for (let i = 0; i < parents.length; i++) {
     for (let j = i; j < parents.length; j++) {
       const c1 = parents[i];
       const c2 = parents[j];
-      for (const r of FLOWER_RECIPES) {
+      for (const r of possible) {
         if (
           r.family === family &&
           ((r.parentA === c1 && r.parentB === c2) || (r.parentA === c2 && r.parentB === c1)) &&

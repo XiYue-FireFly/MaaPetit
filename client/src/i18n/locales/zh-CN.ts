@@ -2774,6 +2774,11 @@ export default {
 
   // 花朵杂交工作台
   flowerWorkbench: {
+    sourceChineseWiki: '中文 Wiki',
+    sourceEnglishWiki: '英文 Wiki',
+    sourcePetitPlanet: 'PetitPlanet.ink',
+    sourceGameNavi: 'GameNavi',
+    sourcePetitPlanetDex: 'PetitPlanetDex',
     scanSummary: '识别 {{count}} 色，未读清 {{unknown}} 卡次（可复扫）',
     resumeLayout: '恢复剩余格',
     restartLayout: '清场后重摆',

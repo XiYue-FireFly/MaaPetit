@@ -21,6 +21,7 @@ interface Layout {
   obstacles: ReadonlyArray<boolean>;
   computing: boolean;
   reserve?: Record<string, number>;
+  disabled?: boolean;
 }
 
 const usePlacement = create<{
@@ -152,7 +153,7 @@ function PlacementHelp({ instructions }: { instructions: string }) {
   );
 }
 
-export function FlowerPlacementPanel({ rows, cols, cells, obstacles, computing, reserve }: Layout) {
+export function FlowerPlacementPanel({ rows, cols, cells, obstacles, computing, reserve, disabled = false }: Layout) {
   const { t } = useTranslation();
   const { active, message } = usePlacement();
   const available = isTauri() && isWindowsOS();
@@ -190,7 +191,7 @@ export function FlowerPlacementPanel({ rows, cols, cells, obstacles, computing, 
             <option value="restart">{t('flowerWorkbench.restartLayout')}</option>
           </select>}
           {!active && (
-            <button type="button" disabled={!available || computing || oversized || !cells.some((c, i) => c && !obstacles[i])}
+            <button type="button" disabled={disabled || !available || computing || oversized || !cells.some((c, i) => c && !obstacles[i])}
               aria-describedby={oversized ? warningId : undefined}
               onClick={place} className="mp-btn mp-btn-primary mp-btn-sm">
               <Play className="size-3.5" />{t('flowerWorkbench.placement.start')}

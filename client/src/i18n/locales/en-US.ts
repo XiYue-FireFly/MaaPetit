@@ -2831,6 +2831,11 @@ export default {
 
   // Flower Hybridization Workbench
   flowerWorkbench: {
+    sourceChineseWiki: 'Chinese Wiki',
+    sourceEnglishWiki: 'English Wiki',
+    sourcePetitPlanet: 'PetitPlanet.ink',
+    sourceGameNavi: 'GameNavi',
+    sourcePetitPlanetDex: 'PetitPlanetDex',
     scanSummary: '{{count}} colors · {{unknown}} unread card sightings (rescan available)',
     resumeLayout: 'Resume remaining cells',
     restartLayout: 'Restart on empty plot',

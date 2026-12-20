@@ -2,7 +2,7 @@ import {
   FLOWER_FAMILIES,
   CUSTOM_GARDEN_MAX_SIZE,
   MAX_PLACEMENT_SIDE,
-  getFamilyRecipes, trialRecipe,
+  getFamilyRecipes, flowerRoutes, trialRecipe,
   getFlowerIconName,
   getMultiRecipeTopology,
   type BoundaryMode,
@@ -195,8 +195,9 @@ function readSelection(family: FlowerFamilyId, value?: FlowerSelection): FlowerS
   if (!value || !Array.isArray(value.activeTargets) || !Array.isArray(value.customOrder) ||
       !['balanced', 'quality', 'custom'].includes(value.priorityMode)) return null;
   const recipes = getFamilyRecipes(family);
-  const selected = selectedFlowerRecipes(recipes, value.activeTargets);
   const trial = trialRecipe(value.trialRoute);
+  const routeRecipes = trial?.family === family ? flowerRoutes(family, trial.id) : recipes;
+  const selected = selectedFlowerRecipes(routeRecipes, value.activeTargets);
   if (selected.length !== value.activeTargets.length || (recipes.length && !selected.length) ||
       getMultiRecipeTopology(selected).kind === 'disconnected') return null;
   return {
