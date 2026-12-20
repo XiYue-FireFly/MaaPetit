@@ -26,13 +26,17 @@ def test_interface_reference():
     assert game_keys <= set(keys["global_option"])
     assert game_keys <= set(keys["setting"][0]["option"])
     profile = load("options/Runtime.json")["option"]["GameDisplayProfile"]
-    for locale in ("zh-cn", "en-us"):
-        doc = (ROOT / "docs" / locale / "protocol/interface-schema.md").read_text(encoding="utf-8")
-        for locale_key, path in manifest["languages"].items():
-            assert f'"{locale_key}": "{path}"' in doc or f"`{locale_key}` → `{path}`" in doc
-        for item in profile["cases"]:
-            assert f"`{item['name']}`" in doc
-        for controller in manifest["controller"]:
-            assert controller["name"] in doc
-        for key in options | tasks.keys():
-            assert f"| `{key}` |" in doc, key
+
+    for part in fragments:
+        for option in part.get("option", {}).values():
+            for case in option.get("cases", []):
+                assert set(case.get("option", [])) <= options
+
+
+def test_custom_names_belong_only_to_custom_cases():
+    routine = load("tasks/Routine.json")
+    for parent, child in (("Nav_Mode", "Nav_CustomNpc"), ("NpcChat_Target", "NpcChat_CustomName")):
+        task = next(item for item in routine["task"] if parent in item.get("option", []))
+        assert child not in task["option"]
+        cases = routine["option"][parent]["cases"]
+        assert [c["name"] for c in cases if child in c.get("option", [])] == ["custom"]

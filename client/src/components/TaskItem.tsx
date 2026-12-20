@@ -437,17 +437,8 @@ function OptionListRenderer({
 
   // 按 advanced 标记拆分常用项与高级项
   const { primaryKeys, advancedKeys } = useMemo(
-    () => {
-      const visible = optionKeys.filter((key) => {
-        const parent = key === 'Nav_CustomNpc' ? 'Nav_Mode'
-          : key === 'NpcChat_CustomName' ? 'NpcChat_Target' : undefined;
-        if (!parent || !optionKeys.includes(parent)) return true;
-        const value = optionValues[parent];
-        return value?.type === 'select' && value.caseName === 'custom';
-      });
-      return splitPrimaryAndAdvancedOptions(visible, getOptionDef);
-    },
-    [optionKeys, getOptionDef, optionValues],
+    () => splitPrimaryAndAdvancedOptions(optionKeys, getOptionDef),
+    [optionKeys, getOptionDef],
   );
 
   // 将选项分组：连续 5 个以上无子选项的 switch 合并为网格
@@ -1010,11 +1001,8 @@ export function TaskItem({
       value: string;
       type: 'select' | 'checkbox' | 'switch' | 'input';
     }[] = [];
-    const maxPreviews = 3;
 
     for (const optionKey of taskDef.option || []) {
-      if (previews.length >= maxPreviews) break;
-
       // 优先从 projectInterface 查找，MXU 特殊任务从注册表查找
       const isMxuOption = optionKey.startsWith('__MXU_');
       const optionDef = isMxuOption
@@ -1394,7 +1382,7 @@ export function TaskItem({
             onKeyDown={(event) => listeners?.onKeyDown?.(event)}
             onClick={(event) => event.stopPropagation()}
             aria-label={`${t('taskList.dragToReorder')} · ${displayName}`}
-            className="shrink-0 cursor-grab text-text-muted hover:text-accent"
+            className="shrink-0 cursor-grab text-text-muted opacity-25 group-hover:opacity-100 focus-visible:opacity-100 hover:text-accent"
           >
             <GripVertical className="size-4" />
           </button>
@@ -1463,7 +1451,6 @@ export function TaskItem({
                   data-task-select={task.id}
                   onClick={handleNameClick}
                   aria-pressed={desktopMode ? isSelected : Boolean(task.enabled)}
-                  title={displayName}
                   data-mp-tooltip={isIncompatible ? incompatibleReason : displayName}
                   className={clsx(
                     'min-w-0 text-left text-reading leading-5 truncate rounded focus-visible:outline-2 focus-visible:outline-accent',
@@ -1824,7 +1811,6 @@ export function TaskItem({
                   data-task-select={task.id}
                   onClick={handleNameClick}
                   aria-pressed={desktopMode ? isSelected : Boolean(task.enabled)}
-                  title={displayName}
                   data-mp-tooltip={isIncompatible ? incompatibleReason : displayName}
                   className={clsx(
                     'min-w-0 text-left text-sm font-medium truncate rounded focus-visible:outline-2 focus-visible:outline-accent',
@@ -1904,7 +1890,6 @@ export function TaskItem({
                 data-task-select={task.id}
                 onClick={handleNameClick}
                 aria-pressed={desktopMode ? isSelected : Boolean(task.enabled)}
-                title={displayName}
                 data-mp-tooltip={
                   isIncompatible
                     ? incompatibleReason

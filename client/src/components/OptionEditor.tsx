@@ -487,7 +487,7 @@ function InputField({
             className={controlClassName}
           />
         ) : input.input_type === 'key' ? (
-          <GameKeyInput value={value} onChange={onChange} placeholder={inputPlaceholder}
+          <GameKeyInput {...fieldProps} value={value} onChange={onChange} placeholder={inputPlaceholder}
             disabled={disabled} className={controlClassName} />
         ) : input.input_type === 'file' || input.input_type === 'directory' ? (
           <FileInput
@@ -502,6 +502,7 @@ function InputField({
           />
         ) : input.input_type === 'time' ? (
           <TimeInput
+            {...fieldProps}
             value={value}
             onChange={onChange}
             disabled={disabled}
@@ -532,7 +533,7 @@ function InputField({
           />
         )}
       </div>
-      {locked && <span id={`${errorId}-lock`} className="text-xs text-text-muted">{inputPlaceholder}</span>}
+      {locked && <span id={`${errorId}-lock`} className="sr-only">{inputPlaceholder}</span>}
       {validationError && (
         <div role="alert" id={errorId} className="flex items-center gap-1 text-xs text-error justify-end">
           <AlertCircle className="w-3 h-3" />

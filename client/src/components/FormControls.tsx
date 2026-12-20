@@ -284,7 +284,7 @@ export function NumberField({
 
 // ============ TimeInput 时间选择器（HH:MM 格式，无标签） ============
 
-interface TimeInputProps {
+interface TimeInputProps extends Pick<TextInputProps, 'ariaLabel' | 'describedBy' | 'hasError'> {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
@@ -372,8 +372,8 @@ export function HotkeyInput({
   );
 }
 
-export function TimeInput({ value, onChange, disabled, className }: TimeInputProps) {
-  return <DateTimePicker value={value} onChange={onChange} disabled={disabled} className={className} />;
+export function TimeInput({ ariaLabel, ...props }: TimeInputProps) {
+  return <DateTimePicker {...props} label={ariaLabel} />;
 }
 
 // ============ FileInput 文件路径输入框（纯输入框+浏览按钮，无标签） ============
