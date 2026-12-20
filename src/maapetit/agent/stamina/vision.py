@@ -540,8 +540,13 @@ class FoodVision:
         score = max(score, self._score_zero_mask(core, template, adaptive=True, scale=scale))
         if score < _IDLE_ZERO_CC_THRESHOLD and pre_eat:
             # A shaded zero above pond water can lose its outline at the stronger cutoff.
-            orange[red_green < 50] = 0
-            score = max(score, self._score_zero_mask(orange, template, adaptive=True, scale=scale))
+            # Separate the core from blended edges before accepting the full outline.
+            for cutoff in (58, 50):
+                core = orange.copy()
+                core[red_green < cutoff] = 0
+                score = max(score, self._score_zero_mask(core, template, adaptive=True, scale=scale))
+                if score >= _IDLE_ZERO_CC_THRESHOLD:
+                    break
         return score
 
     @staticmethod

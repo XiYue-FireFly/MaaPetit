@@ -405,7 +405,9 @@ def _has_friendship_completion_cue(frame: Frame) -> bool:
             continue
         # The paired stars are centered. Sloping banks can enter from two adjacent
         # edges of this ROI without the dense, flat top of a horizontal bank.
-        if (left == 0 or left + width == w) and (top == 0 or top + height == h):
+        # A horizontal bank can also end before reaching the center line.
+        touches_side = left == 0 or left + width == w
+        if touches_side and (top == 0 or top + height == h or width <= w // 2):
             continue
         # A pond bank over dark water can look gold and dense like overlapping stars.
         # Unlike the star tips, its flat upper edge fills nearly the entire top fifth (#845).
