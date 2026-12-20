@@ -2805,6 +2805,12 @@ export default {
 
   // 花の交配ワークベンチ
   flowerWorkbench: {
+    scanSummary: '{{count}} 色・未読 {{unknown}} 件（再スキャン可）',
+    resumeLayout: '残りを再開',
+    restartLayout: '最初から',
+    resumeWarning: '同じアカウント、区画、視点と配置済みの花を確認しましたか？',
+    restartWarning: '対象区画を空にしましたか？最初から配置します。',
+    trialOnly: '候補 · 試算のみ',
     placement: {
       title: '花の自動配置',
       help: '花の自動配置の使い方',

@@ -2774,6 +2774,12 @@ export default {
 
   // 花朵杂交工作台
   flowerWorkbench: {
+    scanSummary: '识别 {{count}} 色，未读清 {{unknown}} 卡次（可复扫）',
+    resumeLayout: '恢复剩余格',
+    restartLayout: '清场后重摆',
+    resumeWarning: '请确认仍是原账号、原地块和原视角，已核对之前落位的所有花。继续将重新校准并预检库存。',
+    restartWarning: '仅在确认已清空目标区域后继续。将从头摆放。',
+    trialOnly: '候选 · 仅试算',
     placement: {
       title: '自动摆阵',
       help: '自动摆阵说明',

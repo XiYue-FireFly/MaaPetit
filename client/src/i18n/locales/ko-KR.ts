@@ -2793,6 +2793,12 @@ export default {
 
   // 꽃 교배 워크벤치
   flowerWorkbench: {
+    scanSummary: '{{count}}색 · 미인식 {{unknown}}건 (재검색 가능)',
+    resumeLayout: '남은 칸 재개',
+    restartLayout: '처음부터',
+    resumeWarning: '같은 계정, 위치, 시점과 배치된 꽃을 확인했나요?',
+    restartWarning: '대상 구역을 비웠나요? 처음부터 배치합니다.',
+    trialOnly: '후보 · 계산 전용',
     placement: {
       title: '꽃 자동 배치',
       help: '꽃 자동 배치 도움말',

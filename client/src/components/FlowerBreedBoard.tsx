@@ -33,6 +33,7 @@ import { isVietnameseLanguage, matchesHandbookQuery } from '@/utils/handbook';
 import { FlowerScanButton } from './FlowerPlacementPanel';
 
 interface Props {
+  available?: FlowerInventory;
   inventory: FlowerInventory;
   focusFamily: FlowerFamilyId | null;
   onInventoryChange: (next: FlowerInventory) => void;
@@ -54,7 +55,7 @@ function ColorDot({ color }: { color: FlowerColorId }) {
   );
 }
 
-export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, onSimulateRecipe }: Props) {
+export function FlowerBreedBoard({ inventory, available = inventory, focusFamily, onInventoryChange, onSimulateRecipe }: Props) {
   const { t, i18n } = useTranslation();
   const [query, setQuery] = useState('');
   const [onlyOwned, setOnlyOwned] = useState(false);
@@ -87,8 +88,8 @@ export function FlowerBreedBoard({ inventory, focusFamily, onInventoryChange, on
   const ownedKinds = Object.keys(inventory).length;
 
   const recommendations = useMemo<BreedRecommendation[]>(
-    () => buildBreedRecommendations(inventory),
-    [inventory],
+    () => buildBreedRecommendations(available),
+    [available],
   );
 
   const normalizedQuery = query.trim().toLowerCase();

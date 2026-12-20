@@ -2831,6 +2831,12 @@ export default {
 
   // Flower Hybridization Workbench
   flowerWorkbench: {
+    scanSummary: '{{count}} colors · {{unknown}} unread card sightings (rescan available)',
+    resumeLayout: 'Resume remaining cells',
+    restartLayout: 'Restart on empty plot',
+    resumeWarning: 'Confirm the same account, plot, camera and all previous placements. Recalibrate and check stock?',
+    restartWarning: 'Confirm the plot is empty before restarting from scratch.',
+    trialOnly: 'Candidate · estimate only',
     placement: {
       title: 'Auto-place flowers',
       help: 'How to auto-place flowers',

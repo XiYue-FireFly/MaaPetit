@@ -2763,6 +2763,12 @@ export default {
 
   // 花朵雜交工作台
   flowerWorkbench: {
+    scanSummary: '辨識 {{count}} 色，未讀清 {{unknown}} 卡次（可重掃）',
+    resumeLayout: '恢復剩餘格',
+    restartLayout: '清場後重擺',
+    resumeWarning: '確認帳號、地塊、視角和已擺花株均未改變？將重新校準並檢查庫存。',
+    restartWarning: '確認已清空目標區域？將從頭擺放。',
+    trialOnly: '候選 · 僅試算',
     placement: {
       title: '自動擺陣',
       help: '自動擺陣說明',
