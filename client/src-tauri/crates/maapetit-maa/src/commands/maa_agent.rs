@@ -766,6 +766,7 @@ fn classify_runtime_probe(
 
 /// Owned inputs moved together to the blocking agent launcher.
 struct AgentLaunch {
+    harvest: std::sync::Weak<crate::harvest_events::Run>,
     tree_counts: tokio::sync::watch::Sender<Option<crate::tree_count::Snapshot>>,
     timeouts: tokio::sync::watch::Sender<Option<crate::NoCatch>>,
     events: Arc<EventBus>,
@@ -786,6 +787,7 @@ async fn start_single_agent(
     launch: AgentLaunch,
 ) -> Result<Agent, String> {
     let AgentLaunch {
+        harvest,
         tree_counts,
         timeouts,
         events,
@@ -991,7 +993,9 @@ async fn start_single_agent(
                                 let _ = ready_tx.try_send(());
                                 continue;
                             }
-                            if crate::tree_count::consume(clean_line, &tree_counts)
+                            // Consume even malformed private messages before logging or forwarding stdout.
+                            if crate::harvest_events::consume(clean_line, &harvest, &event_bus)
+                                || crate::tree_count::consume(clean_line, &tree_counts)
                                 || crate::no_catch::consume(clean_line, &timeouts)
                             {
                                 continue;
@@ -1171,6 +1175,7 @@ pub(super) struct Jobs {
 pub(super) async fn start_tasks(
     events: Arc<EventBus>,
     maa_state: &Arc<MaaState>,
+    harvest: std::sync::Weak<crate::harvest_events::Run>,
     start: TaskStart,
 ) -> Result<Jobs, String> {
     #[cfg(windows)]
@@ -1326,6 +1331,7 @@ pub(super) async fn start_tasks(
             return Err("MXU_PRE_ACTION_CANCELLED".into());
         }
         let started = start_single_agent(AgentLaunch {
+            harvest: harvest.clone(),
             tree_counts: tree_tx.clone(),
             timeouts: timeout_tx.clone(),
             events: Arc::clone(&events),
