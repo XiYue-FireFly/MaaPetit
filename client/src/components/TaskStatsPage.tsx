@@ -768,85 +768,89 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
             })}
           />
         </div>
-        <div className="ml-auto flex shrink-0 flex-nowrap items-center justify-end gap-1.5 sm:gap-2">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           {!isMobile && reportKind !== 'fish' && (
             <span className="hidden shrink-0 lg:inline-flex">
               <HelpTip alwaysVisible content={t('stats.page.reportKinds.harvestHint')} />
             </span>
           )}
           {activeTab === 'daily' && (
-            <>
-              <div className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-bg-elevated px-1 shadow-[var(--mp-shadow-ctrl)]">
-                <button
-                  type="button"
-                  onClick={() => setMonthKey((prev) => shiftMonth(prev, -1))}
-                  aria-label={t('stats.page.header.prevMonth')}
-                  className="w-6 h-6 rounded-xs inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </button>
-                <span className="inline-flex items-center gap-1.5 px-1.5 text-reading font-semibold tabular-nums text-text-primary whitespace-nowrap">
-                  <Calendar className="h-3.5 w-3.5 text-text-muted" />
-                  <span>{formatMonth(monthKey)}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMonthKey((prev) => shiftMonth(prev, 1))}
-                  aria-label={t('stats.page.header.nextMonth')}
-                  className="w-6 h-6 rounded-xs inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <Button
-                variant="quiet"
-                size="sm"
-                icon={<Calendar className="h-3.5 w-3.5" />}
-                tooltip={t('stats.page.header.today')}
-                collapseLabel
-                onClick={() => {
-                  setMonthKey(todayKey.slice(0, 7));
-                  setSelectedDay(todayKey);
-                }}
+            <div className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-bg-elevated px-1 shadow-[var(--mp-shadow-ctrl)]">
+              <button
+                type="button"
+                onClick={() => setMonthKey((prev) => shiftMonth(prev, -1))}
+                aria-label={t('stats.page.header.prevMonth')}
+                className="w-6 h-6 rounded-xs inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
               >
-                {t('stats.page.header.today')}
-              </Button>
-              {latestRecordedDay && latestRecordedDay !== selectedDay && (
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <span className="inline-flex items-center gap-1.5 px-1.5 text-reading font-semibold tabular-nums text-text-primary whitespace-nowrap">
+                <Calendar className="h-3.5 w-3.5 text-text-muted" />
+                <span>{formatMonth(monthKey)}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setMonthKey((prev) => shiftMonth(prev, 1))}
+                aria-label={t('stats.page.header.nextMonth')}
+                className="w-6 h-6 rounded-xs inline-flex items-center justify-center text-text-secondary hover:bg-bg-hover"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {activeTab === 'daily' && (
+              <>
                 <Button
                   variant="quiet"
                   size="sm"
-                  className="hidden xl:inline-flex"
+                  icon={<Calendar className="h-3.5 w-3.5" />}
+                  tooltip={t('stats.page.header.today')}
+                  collapseLabel
                   onClick={() => {
-                    setMonthKey(latestRecordedDay.slice(0, 7));
-                    setSelectedDay(latestRecordedDay);
+                    setMonthKey(todayKey.slice(0, 7));
+                    setSelectedDay(todayKey);
                   }}
                 >
-                  {t('stats.page.header.latestRecord')}
+                  {t('stats.page.header.today')}
                 </Button>
-              )}
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Download className="h-3.5 w-3.5" />}
-                collapseLabel
-                tooltip={t(`stats.page.export.${reportKind}`)}
-                onClick={handleExportJson}
-                disabled={loading || !availableDayKeys.length || !clearTarget}
-              >
-                {t('stats.page.header.export')}
-              </Button>
-            </>
-          )}
-          <Button
-            variant="quiet"
-            iconOnly
-            icon={<RefreshCw className={clsx('h-3.5 w-3.5', loading && 'animate-spin')} />}
-            ariaLabel={t('stats.page.header.refresh')}
-            tooltip={t('stats.page.header.refresh')}
-            disabled={loading}
-            onClick={() => void loadStats()}
-          />
-          <ActionMenu label={t('common.more', '更多')} items={headerMenuItems} />
+                {latestRecordedDay && latestRecordedDay !== selectedDay && (
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    className="hidden xl:inline-flex"
+                    onClick={() => {
+                      setMonthKey(latestRecordedDay.slice(0, 7));
+                      setSelectedDay(latestRecordedDay);
+                    }}
+                  >
+                    {t('stats.page.header.latestRecord')}
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Download className="h-3.5 w-3.5" />}
+                  collapseLabel
+                  tooltip={t(`stats.page.export.${reportKind}`)}
+                  onClick={handleExportJson}
+                  disabled={loading || !availableDayKeys.length || !clearTarget}
+                >
+                  {t('stats.page.header.export')}
+                </Button>
+              </>
+            )}
+            <Button
+              variant="quiet"
+              iconOnly
+              icon={<RefreshCw className={clsx('h-3.5 w-3.5', loading && 'animate-spin')} />}
+              ariaLabel={t('stats.page.header.refresh')}
+              tooltip={t('stats.page.header.refresh')}
+              disabled={loading}
+              onClick={() => void loadStats()}
+            />
+            <ActionMenu label={t('common.more', '更多')} items={headerMenuItems} />
+          </div>
         </div>
       </PageToolbar>
 

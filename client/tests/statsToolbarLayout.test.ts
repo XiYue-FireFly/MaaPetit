@@ -16,6 +16,7 @@ describe('statistics toolbar layout', () => {
     expect(stats).toContain(
       '<PageToolbar className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">',
     );
+    expect(toolbar).toContain('ml-auto flex min-w-0 max-w-full flex-wrap');
     expect(toolbar).not.toContain('overflow-x-auto');
     expect(toolbar).not.toContain('flex-nowrap items-center gap-2 overflow');
   });
