@@ -1,3 +1,4 @@
+import { ResizeHandle } from '@/components/ui/ResizeHandle';
 import { PageFrame, PageHeader, PageToolbar } from '@/components/ui/PageFrame';
 import { migrateSharedTab } from '@/utils/spotFishingMigration';
 import {
@@ -9,7 +10,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -488,78 +488,23 @@ export function DesktopMainWorkspace() {
     };
   }, [addFlowOpen, quickPickOpen]);
 
-  const handleQueueResizePointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      const startX = event.clientX;
-      const startWidth = effectiveQueueWidth;
-      const onMove = (moveEvt: PointerEvent) => {
-        const delta = moveEvt.clientX - startX;
-        const next = Math.max(
-          MIN_QUEUE_WIDTH,
-          Math.min(maxAllowedQueueWidth, Math.round(startWidth + delta)),
-        );
-        setQueueWidth(next);
-      };
-      const onUp = (upEvt: PointerEvent) => {
-        const delta = upEvt.clientX - startX;
-        const next = Math.max(
-          MIN_QUEUE_WIDTH,
-          Math.min(maxAllowedQueueWidth, Math.round(startWidth + delta)),
-        );
-        setQueueWidth(next);
-        try {
-          window.localStorage.setItem(QUEUE_WIDTH_STORAGE_KEY, String(next));
-        } catch {}
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-      };
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-    },
-    [effectiveQueueWidth, maxAllowedQueueWidth],
+  // Clamp only the displayed height. Enlarging the window restores the user's preference.
+  const [viewportHeight, setViewportHeight] = useState(() =>
+    typeof window === 'undefined' ? 800 : window.innerHeight,
   );
-
-  const handleLogsResizePointerDown = useCallback(
-    (event: ReactPointerEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      const startY = event.clientY;
-      const startHeight = logsHeight;
-      const maxH = Math.min(MAX_LOGS_HEIGHT, Math.round(window.innerHeight * 0.6));
-      const onMove = (moveEvt: PointerEvent) => {
-        const delta = startY - moveEvt.clientY;
-        const next = Math.max(MIN_LOGS_HEIGHT, Math.min(maxH, Math.round(startHeight + delta)));
-        setLogsHeight(next);
-      };
-      const onUp = (upEvt: PointerEvent) => {
-        const delta = startY - upEvt.clientY;
-        const next = Math.max(MIN_LOGS_HEIGHT, Math.min(maxH, Math.round(startHeight + delta)));
-        setLogsHeight(next);
-        try {
-          window.localStorage.setItem(LOGS_HEIGHT_STORAGE_KEY, String(next));
-        } catch {}
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-      };
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-    },
-    [logsHeight],
-  );
-
-  const handleResetQueueWidth = useCallback(() => {
-    setQueueWidth(DEFAULT_QUEUE_WIDTH);
-    try {
-      window.localStorage.setItem(QUEUE_WIDTH_STORAGE_KEY, String(DEFAULT_QUEUE_WIDTH));
-    } catch {}
+  useEffect(() => {
+    const onResize = () => setViewportHeight(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, []);
+  const maxLogsHeight = Math.min(MAX_LOGS_HEIGHT, Math.round(viewportHeight * 0.6));
+  const effectiveLogsHeight = Math.min(logsHeight, maxLogsHeight);
 
-  const handleResetLogsHeight = useCallback(() => {
-    setLogsHeight(DEFAULT_LOGS_HEIGHT);
+  function saveSize(key: string, value: number) {
     try {
-      window.localStorage.setItem(LOGS_HEIGHT_STORAGE_KEY, String(DEFAULT_LOGS_HEIGHT));
+      window.localStorage.setItem(key, String(value));
     } catch {}
-  }, []);
+  }
 
   const handleOpenAddFlowMenu = () => {
     setShowRecentlyClosed(false);
@@ -1233,14 +1178,18 @@ export function DesktopMainWorkspace() {
 
         {/* Draggable vertical queue resize handle (Chapter 8: 8px hit-area, 2px blue hover guide, double-click reset) */}
         {hasQueue && !isNarrowSplit && (
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label={t('taskList.title', '调整队列宽度')}
-            data-mp-tooltip={t('preset.resizeQueueHint')}
-            onPointerDown={handleQueueResizePointerDown}
-            onDoubleClick={handleResetQueueWidth}
-            className="mp-resize-v"
+          <ResizeHandle
+            orientation="vertical"
+            label={t('taskList.title', '调整队列宽度')}
+            hint={t('preset.resizeQueueHint')}
+            value={effectiveQueueWidth}
+            min={MIN_QUEUE_WIDTH}
+            max={maxAllowedQueueWidth}
+            defaultValue={DEFAULT_QUEUE_WIDTH}
+            onChange={(width, commit) => {
+              setQueueWidth(width);
+              if (commit) saveSize(QUEUE_WIDTH_STORAGE_KEY, width);
+            }}
           />
         )}
 
@@ -1281,9 +1230,22 @@ export function DesktopMainWorkspace() {
         drawerMode
         drawerOpen={logsOpen}
         onToggleDrawer={toggleLogs}
-        drawerHeight={logsHeight}
-        onResizeDrawerPointerDown={handleLogsResizePointerDown}
-        onResetDrawerHeight={handleResetLogsHeight}
+        drawerHeight={effectiveLogsHeight}
+        resizeHandle={
+          <ResizeHandle
+            orientation="horizontal"
+            label={t('logs.title')}
+            hint={t('logs.resizeHeightHint')}
+            value={effectiveLogsHeight}
+            min={Math.min(MIN_LOGS_HEIGHT, maxLogsHeight)}
+            max={maxLogsHeight}
+            defaultValue={DEFAULT_LOGS_HEIGHT}
+            onChange={(height, commit) => {
+              setLogsHeight(height);
+              if (commit) saveSize(LOGS_HEIGHT_STORAGE_KEY, height);
+            }}
+          />
+        }
       />
         </>
       )}

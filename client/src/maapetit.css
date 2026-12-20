@@ -1491,14 +1491,18 @@ html.dark .mp-conn-pill-connecting {
   background: transparent;
   transition: background-color 120ms var(--mp-ease);
 }
+.mp-resize-v:focus-visible::after,
 .mp-resize-v:hover::after,
 .mp-resize-v:active::after {
   background: var(--color-accent);
 }
+.mp-resize-v, .mp-resize-h {
+  touch-action: none;
+}
 .mp-resize-h {
   position: absolute;
   inset-inline: 0;
-  top: -4px;
+  top: 0;
   height: 8px;
   z-index: 20;
   cursor: row-resize;
@@ -1513,6 +1517,7 @@ html.dark .mp-conn-pill-connecting {
   background: transparent;
   transition: background-color 120ms var(--mp-ease);
 }
+.mp-resize-h:focus-visible::after,
 .mp-resize-h:hover::after,
 .mp-resize-h:active::after {
   background: var(--color-accent);
