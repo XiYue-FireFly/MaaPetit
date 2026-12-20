@@ -1008,12 +1008,48 @@ mod win32_overlay {
         }
     }
 
+    // Keep the event channel alive while the overlay is parked. Never suspend the
+    // WebView: the next scene/config update may be what makes the window visible.
+    fn set_memory_target(window: &WebviewWindow, hidden: bool) {
+        use webview2_com::Microsoft::Web::WebView2::Win32::{
+            ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        use windows::core::Interface;
+
+        if !matches!(
+            window.label(),
+            super::fishing::window::OVERLAY_WINDOW_LABEL | super::debug::OVERLAY_WINDOW_LABEL
+        ) {
+            return;
+        }
+
+        // SAFETY: Tauri runs the callback on the WebView's owning thread. COM
+        // interfaces stay in this callback. Older runtimes may lack revision 19.
+        let _ = window.with_webview(move |webview| unsafe {
+            let Ok(core) = webview.controller().CoreWebView2() else {
+                return;
+            };
+            if let Ok(view) = core.cast::<ICoreWebView2_19>() {
+                let _ = view.SetMemoryUsageTargetLevel(if hidden {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                } else {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                });
+            }
+        });
+    }
+
     /// 返回 `true` 表示窗口当前已可见，或显示请求已成功提交给事件循环（实际显隐由后续 `is_visible()` 持续校验）。
     pub(super) fn show_no_activate(window: &WebviewWindow) -> bool {
         if window.is_visible().unwrap_or(false) {
             return true;
         }
-        window.show().is_ok()
+        let shown = window.show().is_ok();
+        if shown {
+            set_memory_target(window, false);
+        }
+        shown
     }
 
     /// 返回 `true` 表示窗口当前已隐藏，或隐藏请求已成功提交给事件循环（实际显隐由后续 `is_visible()` 持续校验）。
@@ -1021,7 +1057,11 @@ mod win32_overlay {
         if !window.is_visible().unwrap_or(true) {
             return true;
         }
-        window.hide().is_ok()
+        let hidden = window.hide().is_ok();
+        if hidden {
+            set_memory_target(window, true);
+        }
+        hidden
     }
 
     pub(super) fn window_rect(window: &WebviewWindow) -> Option<ScreenRect> {
