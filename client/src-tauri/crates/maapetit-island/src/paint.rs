@@ -1036,7 +1036,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                         if active { palette[i] } else { muted },
                     );
                     text(
-                        label,
+                        drawer.trend_labels.get(i).map_or(*label, String::as_str),
                         rect(x + 13., y + 48., 63., 18.),
                         9.,
                         medium,
@@ -1118,14 +1118,32 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                     if let Some(i) = drawer.point.filter(|i| *i < pts.len()) {
                         let p = pts[i];
                         line(&[(px(i), y + 72.), (px(i), y + 155.)], muted);
-                        let area = rect(64., y + 130., 356., 22.);
+                        let left = if px(i) < 242. { 180. } else { 20. };
+                        let area = rect(left, y + 78., 284., 40.);
                         panel(area, 8., color(surface, 0.98), border);
                         text(
                             &format!(
-                                "{:02}时   实际 {:.1}/时   预估 {:.1}/时   渔获 {}   失败 {}",
-                                p[0] as u32, p[1], p[2], p[3], p[4]
+                                "{:02}:00     {} {:.1}/h     {} {:.1}/h",
+                                p[0] as u32,
+                                drawer.trend_labels.first().map_or("实际", String::as_str),
+                                p[1],
+                                drawer.trend_labels.get(1).map_or("预估", String::as_str),
+                                p[2],
                             ),
-                            area,
+                            rect(left + 2., y + 79., 280., 19.),
+                            10.,
+                            bold,
+                            ink,
+                            true,
+                        )?;
+                        let counts = drawer
+                            .trend_counts
+                            .get(i)
+                            .cloned()
+                            .unwrap_or_else(|| format!("渔获 {}   失败 {}", p[3], p[4]));
+                        text(
+                            &counts,
+                            rect(left + 2., y + 98., 280., 18.),
                             10.,
                             bold,
                             ink,

@@ -1,4 +1,3 @@
-import { env, platform } from 'node:process';
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -43,9 +42,6 @@ function aggregatorLocalIcons(): Plugin {
 }
 
 // https://vite.dev/config/
-const windowsNativeIslands = (mode: string) =>
-  mode !== 'island-replay' && (env.TAURI_ENV_PLATFORM ? env.TAURI_ENV_PLATFORM === 'windows' : platform === 'win32');
-
 function checkNativeIslands(): Plugin {
   return {
     name: 'check-native-island-bundle',
@@ -61,8 +57,8 @@ function checkNativeIslands(): Plugin {
   };
 }
 
-export default defineConfig(async ({ mode }) => ({
-  plugins: [windowsNativeIslands(mode) && checkNativeIslands(), devProjectFiles(path.resolve(__dirname, "..")), aggregatorLocalIcons(), react(), tailwindcss()],
+export default defineConfig(async () => ({
+  plugins: [checkNativeIslands(), devProjectFiles(path.resolve(__dirname, "..")), aggregatorLocalIcons(), react(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -70,7 +66,6 @@ export default defineConfig(async ({ mode }) => ({
     },
   },
   define: {
-    'import.meta.env.WINDOWS_NATIVE_ISLANDS': JSON.stringify(windowsNativeIslands(mode)),
     __MXU_VERSION__: JSON.stringify(mxuVersion),
   },
   build: {

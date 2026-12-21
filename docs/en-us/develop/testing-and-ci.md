@@ -71,24 +71,16 @@ Diagnostics are off by default. Set `$env:MAAPETIT_ISLAND_DIAGNOSTICS = '1'` bef
 
 Same-machine UTC microseconds are joined by process-local anonymous session and revision. `recognition` starts catch recognition (including any dialogue wait), `confirmed` marks confirmation, `written` follows successful persistence, `sent` precedes serialization, `receive` marks Rust ingestion, `commit` marks React layout commit and `frame` is the next animation callback, not proof of GPU presentation. Only matched stages contribute; missing stages are `null`. Negative deltas are invalid. Check clock adjustments, drops and truncation separately. `host.duplicate` includes stale events; `host.gap` includes a first revision above 1. `recovery` includes fallback polls and `read` counts logical refreshes, not file opens. Hidden windows, selection changes or coalescing may account for missing commits; these are not necessarily transport losses.
 
-Build from the repository root in this order and use fresh output folders. The optional `island-replay` example briefly displays an isolated WebView2 window using a temporary ledger, without connecting to the game or modifying user data.
+Build the native replay executable from the repository root. It uses a temporary ledger without connecting to the game. Use a fresh output directory per run. The Win32 replay checks final, duplicate and out-of-order events, hiding and reopening, read counts, draw counts and single-process samples. Use `--ledger-only` to skip the popup. Native replay does not produce a React timeline.
 
 ```powershell
 uv sync --frozen
-pnpm --dir client install --frozen-lockfile
-pnpm --dir client run build --mode island-replay
 cargo build --manifest-path client/src-tauri/Cargo.toml --release --locked --example island_baseline --features island-replay
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "client/src-tauri/target" }
 $exe = Join-Path $target 'release/examples/island_baseline.exe'
-uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --seconds 8 --repeat 3 --out .build/island-on
-uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --seconds 8 --repeat 3 --without-trace --out .build/island-off
+uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --seconds 8 --repeat 3 --out .build/island-rust
+uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --ledger-only --seconds 8 --repeat 3 --out .build/island-ledger
 ```
-
-Each run samples the empty host, then uses the same active fishing task and revision 100 for the visible phase with no new catches (activity animation still runs) and the hidden phase. Native visibility and the frontend `visible` flag change together, pausing the hidden loader. Show the window again and replay 101, 102, duplicate 102, 104 and late 103. Persist 105 without notifying and request a stop read. Recreate the window for roughly one catch per second. Both modes check the actual React revision, task state and configuration sequence outside resource intervals. Traced runs also check both windows’ commit sequences, receipts, gaps, filters and shutdown. Statistics diagnostics retain the previous owner briefly for settlement reads. Batched catches use the earliest pending confirmation.
-
-`summary.json` uses nearest ranks and pools raw deltas across runs in `timeline.pooled_ms`. `commit_to_frame` covers notified versions in the same window. `all_commits_to_frame` also includes initial loads, recovery and recreated windows. Pass multiple files to `--timeline` to recompute offline. Microseconds indicate units, not clock resolution. A zero interval can be below that resolution. On normal exit the writer gets up to 250 ms to drain. `clean_shutdown=false` means completeness is unknown, including legacy traces. Scene tags are `fish`, `insect` and `shore`.
-
-Each `samples.json` contains process-tree readings. Check enumerated `processes`, successful `sampled`, `failed` and actual `elapsed_s`. Incomplete trees have no resource totals. CPU and switch rates require stable process sets. Private bytes are not working set. CPU is percent of one core. Context switches are not wakeups. Summed GPU engine percentages may exceed 100%. Dedicated and shared GPU memory are separate. Missing metrics are not zero-filled. Record OS, driver, build and sample counts. The harness excludes the main workspace, game recognition and tracking thread, so it cannot establish full-client incremental or endurance results.
 
 ## GitHub Actions Workflows (`.github/workflows/`)
 
@@ -166,19 +158,12 @@ When `build/update-mirrors.json` sets `"sourceforge_project"` to a non-null proj
 2. Before shipping a client with `"sourceforge_project"` enabled, seed the current release manually with `python scripts/sync_update_mirrors.py sourceforge --tag v{version}` and verify public `releases.json` and asset downloads.
 3. If mirror upload fails after a GitHub Release succeeds, re-run `Sync update mirrors` independently without rebuilding binaries. Older historical folders on SourceForge can be pruned as needed while keeping the current version directory and root `releases.json`.
 
-### Windows fishing capsule prototype comparison
+### Windows native island comparison
 
-Windows production builds use native Rust business and debug islands. Repeated Direct2D paint failures degrade to a read-only GDI summary. The popup stays hidden if capture protection fails. The following offline comparison uses a separate WebView2 replay executable and an experimental child window. Run `pnpm --dir client run build` afterwards to restore production assets.
+Windows uses native Rust business and debug islands. Repeated Direct2D failures degrade to a read-only GDI summary. Capture protection failures hide the popup.
 
-Use a fresh directory and stop other workloads. The driver rotates disabled, WebView and native runs on the same machine. It verifies visible and hidden acknowledgements and rejects fallback samples. Opening and rebuilding include a 500 ms initial wait and IPC round trips. They cannot establish display latency. Samples are grouped by phase. Collect ETW thread wake events separately for actual idle wakeups. Missing wakeup measurements remain `null`. Context switching is a separate metric.
+Alternate ledger-only and native window runs with a shared synthetic clock and check four metrics at each visible checkpoint. Startup and recovery include IPC and do not measure presentation latency. Measure idle wakeups separately using ETW.
 
 ```powershell
-pnpm --dir client install --frozen-lockfile
-pnpm --dir client run build --mode island-replay
-cargo build --manifest-path client/src-tauri/Cargo.toml --release --locked --example island_baseline --features island-replay
-$target = (cargo metadata --manifest-path client/src-tauri/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json).target_directory
-$exe = Join-Path $target 'release/examples/island_baseline.exe'
-uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --compare --without-trace --seconds 8 --repeat 3 --out .build/island-compare
+uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --compare --seconds 8 --repeat 3 --out .build/island-compare
 ```
-
-For separate fault runs, set `MAAPETIT_CAPSULE_FAULT` to `init` or `device` before launching the experimental desktop host with the capsule enabled. The first fails on initialization. The second simulates subsequent draw failures after a successful paint. Switch scope to trigger an update. After three consecutive failures verify WebView recovery, window count, lock state, placement, session and focus. Remove both variables afterwards. The comparison script clears fault injection. Test physical device loss, capture protection, cross-monitor moves, game minimization and eight-hour runs separately.

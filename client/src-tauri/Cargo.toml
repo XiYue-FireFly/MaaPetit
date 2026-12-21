@@ -88,8 +88,7 @@ name = "mxu_lib"
 crate-type = ["rlib"]
 
 [features]
-native-capsule = []
-island-replay = ["native-capsule", "maapetit-island/island-replay", "maapetit-maa/island-replay", "tauri/custom-protocol"]
+island-replay = ["maapetit-island/island-replay", "maapetit-maa/island-replay"]
 
 [[example]]
 name = "island_baseline"

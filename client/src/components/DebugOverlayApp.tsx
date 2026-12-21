@@ -1,4 +1,3 @@
-import { lazy } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
@@ -38,9 +37,6 @@ import { isTauri } from '@/utils/paths';
 
 interface DebugOverlayOptionsPayload {
   island?: boolean;
-  glassTheme?: string;
-  islandMode?: import('@/types/config').DebugMode;
-  debugLabels?: Record<string, string>;
   enabled: boolean;
   visible: boolean;
   position: string;
@@ -225,7 +221,7 @@ export function DebugOverlayApp() {
     sizeCommand: 'set_debug_overlay_size',
     layoutEvent: 'debug-overlay-layout',
     fallbackHeaderHeight: HEADER_HEIGHT,
-    layoutKey: String(options.island) + options.collapsed,
+    layoutKey: options.collapsed,
   });
 
   const toggleCollapsed = useCallback(() => {
@@ -274,11 +270,6 @@ export function DebugOverlayApp() {
     setLogs([]);
     void invoke('clear_debug_overlay_logs').catch(() => {});
   }, []);
-
-  const changeMode = import.meta.env.WINDOWS_NATIVE_ISLANDS ? undefined : (islandMode: import('@/types/config').DebugMode) => {
-    setOptions(prev => ({ ...prev, islandMode }));
-    void emit('debug-island-mode', islandMode);
-  };
 
   // 抬头栏拖拽（>4px 触发原生拖动）与轻点展开/收起
   const handleHeaderMouseDown = useCallback((e: React.MouseEvent) => {
@@ -370,15 +361,7 @@ export function DebugOverlayApp() {
     return telemetry.detail || modeText;
   }, [telemetry, reel, reelBadge.label, timerProgress, patrol?.recovery, shadow?.retreat_reason, modeText, t]);
 
-  if (options.island) {
-    if (!DebugIsland || !changeMode) return null;
-    return <DebugIsland position={options.position} rootRef={rootRef} headerRef={headerRef} style={fitTransformStyle ?? {}} theme={options.glassTheme} opacity={alpha}
-      changeMode={changeMode} locked={options.clickThroughLocked}
-      mode={options.islandMode ?? 'full'} labels={options.debugLabels ?? {}}
-      hover
-      drag={handleHeaderMouseDown} lock={toggleLock} collapse={() => changeMode(options.islandMode === 'summary' ? 'full' : 'summary')}
-      detail={options.showDetailLogs} toggleDetail={toggleDetailLogs} maxLines={options.maxLogLines} />;
-  }
+  if (options.island) return null;
 
   return (
     <div
@@ -772,6 +755,3 @@ export function DebugOverlayApp() {
     </div>
   );
 }
-
-const DebugIsland = import.meta.env.WINDOWS_NATIVE_ISLANDS ? null
-  : lazy(() => import('./DebugIsland').then(m => ({ default: m.DebugIsland })));

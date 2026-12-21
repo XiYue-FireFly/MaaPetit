@@ -1,8 +1,4 @@
-"""Isolated Windows WebView2 replay and offline, redacted timeline analysis (#1105).
-
-For the synthetic Win32 session KPI arm, pass --compare --include-rust --without-trace.
-The result measures an isolated prototype, not feature parity with the live overlay.
-"""
+"""Measure the Windows Rust island replay or analyze desktop timelines."""
 from __future__ import annotations
 
 import argparse
@@ -114,35 +110,6 @@ def aggregate(paths: list[Path], source: str = 'island') -> dict[str, Any]:
     return {'runs': runs, 'pooled_ms': {k: distribution(v) for k, v in pool.items()}}
 
 
-def validate_replay(rows: list[dict[str, Any]], report: dict[str, Any], seconds: int) -> list[list[int]]:
-    windows: list[list[int]] = []
-    opened = False
-    for row in rows:
-        if row['source'] != 'island':
-            continue
-        if row['stage'] == 'create':
-            windows.append([])
-            opened = True
-        elif row['stage'] == 'destroy':
-            opened = False
-        elif row['stage'] == 'commit':
-            if not opened:
-                raise RuntimeError('commit outside a live window')
-            windows[-1].append(row['revision'])
-    # A show reloads revision 100 after the hidden component invalidates its loader.
-    counts = report['counts']
-    required = {'host.duplicate': 2, 'host.gap': 3, 'host.receive': seconds + 3,
-                'island.create': 2, 'island.destroy': 2, 'island.hide': 1, 'island.show': 1}
-    if (windows != [[100, 100, 101, 102, 104, 105], list(range(105, 106 + seconds))]
-            or any(counts.get(k) != v for k, v in required.items())
-            or not report['clean_shutdown'] or report['dropped'] or report['received_without_commit']
-            or report['invalid_rows_or_deltas'] or any(
-                not metric or metric['n'] != seconds + 3
-                for key, metric in report['timings_ms'].items() if not key.startswith('recognition_'))):
-        raise RuntimeError(f'incomplete replay, inspect timeline: {windows}, {counts}')
-    return windows
-
-
 class Gpu:
     """PDH English counter names work on localized Windows. Missing counters are null."""
     def __init__(self):
@@ -207,20 +174,7 @@ def sample_tree(root: Any, gpu: Gpu) -> dict[str, Any]:
             **{k: None if failed else v for k, v in metrics.items()}}
 
 
-def check_state(state: dict[str, Any], expected: dict[str, Any], arm: str) -> bool:
-    react = dict(state)
-    painted = react.pop('nativePaint', False)
-    if react != expected:
-        return False
-    if not expected['visible'] and arm == 'native':
-        return state.get('nativePaint') is False
-    if expected['visible'] and painted is not (arm == 'native'):
-        raise RuntimeError(f'{arm} renderer mismatch or fallback, refusing sample')
-    return True
-
-
-def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 'webview',
-        *, compare: bool = False, compare_values: bool = False) -> dict[str, Any]:
+def run(exe: Path, directory: Path, seconds: int, *, ledger_only: bool = False) -> dict[str, Any]:
     import psutil  # ty: ignore[import-not-found]
     from maapetit.agent import client_events, fishing_stats
 
@@ -234,7 +188,7 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
         active_seconds = 0.0
         tracker = fishing_stats.FishingSessionTracker(
             'coastal', root=root, meta={'maa_task_id': 1},
-            clock=(lambda: active_seconds) if compare_values else None,
+            clock=lambda: active_seconds,
         )
         tracker.session_id = 'coastal-0123456789'
         # Seed one real committed ledger at 100. The first visible revision is 101.
@@ -242,12 +196,8 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
             for _ in range(100):
                 active_seconds += 36
                 tracker.record_catch('蓝带荷包鱼', casts=tracker.catches + 1)
-        env = dict(os.environ, MAAPETIT_ISLAND_DIAGNOSTICS='1' if diagnostics else '0')
+        env = dict(os.environ, MAAPETIT_ISLAND_DIAGNOSTICS='0')
         env.pop('MAAPETIT_CAPSULE_FAULT', None)
-        env.pop('MAAPETIT_NATIVE_CAPSULE', None)
-        if arm == 'native':
-            env['MAAPETIT_NATIVE_CAPSULE'] = '1'
-        overlay = arm != 'off'
         timings: dict[str, float | None] = {'host_ready_ms': None, 'cold_open_ms': None,
                                           'show_recovery_ms': None, 'reopen_ms': None}
 
@@ -256,11 +206,7 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
 
         gpu = Gpu()
         launched = time.monotonic()
-        command_line = [str(exe)]
-        if compare_values and arm == 'native':
-            command_line.append('--compare-values')
-        if arm in ('ledger', 'rust'):
-            command_line.append('--ledger-only' if arm == 'ledger' else '--rust-window')
+        command_line = [str(exe), '--ledger-only' if ledger_only else '--rust-window']
         host = subprocess.Popen(command_line, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 text=True, encoding='utf-8', env=env)
         assert host.stdin and host.stdout
@@ -284,8 +230,6 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
                 watchdog.cancel()
 
         def command(name: str):
-            if not overlay:
-                return
             send(name)
             if reply() != 'ok':
                 raise RuntimeError(f'benchmark command failed: {name}')
@@ -293,35 +237,15 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
         checks = []
 
         def check(revision: int, seq: int = 1):
-            if not overlay:
-                return
             expected = {'visible': seq != 2, 'active': seq != 4, 'revision': revision, 'seq': seq}
-            deadline = time.monotonic() + 12
-            while time.monotonic() < deadline:
-                send('check')
-                state = json.loads(reply())
-                if arm in ('ledger', 'rust'):
-                    # This synthetic scenario writes exactly one successful catch per cast.
-                    target = dict(expected, catches=revision, casts=revision)
-                    if {key: state.get(key) for key in target} != target:
-                        raise RuntimeError(f'Rust ledger did not match fixture at revision {revision}')
-                    if arm == 'rust' and state.get('nativePaint') is not expected['visible']:
-                        raise RuntimeError('native surface visibility mismatch')
-                    checks.append(state)
-                    return
-                observe_frame = compare_values and arm == 'native'
-                values = state.pop('values', None) if observe_frame else None
-                if check_state(state, expected, arm):
-                    if observe_frame and expected['visible']:
-                        # React may acknowledge a revision before the asynchronous paint.
-                        if not isinstance(values, list) or not values or values[0] != f'{revision:,}条':
-                            time.sleep(.1)
-                            continue
-                        state['values'] = values
-                    checks.append(state)
-                    return
-                time.sleep(.1)
-            raise RuntimeError(f'production React state not confirmed: {expected}')
+            send('check')
+            state = json.loads(reply())
+            target = dict(expected, catches=revision, casts=revision)
+            if {key: state.get(key) for key in target} != target:
+                raise RuntimeError(f'Rust ledger did not match fixture at revision {revision}')
+            if not ledger_only and state.get('nativePaint') is not expected['visible']:
+                raise RuntimeError('native surface visibility mismatch')
+            checks.append(state)
 
         def capture() -> str:
             nonlocal active_seconds
@@ -354,16 +278,12 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
             if reply() != 'host-ready':
                 raise RuntimeError('benchmark host startup failed')
             timings['host_ready_ms'] = elapsed_ms(launched)
-            if not compare:
-                phase('off')
+            phase('off')
             started = time.monotonic()
             command('open')
-            time.sleep(.5 if compare else 3)
             check(100)
-            if compare:
-                if overlay:
-                    timings['cold_open_ms'] = elapsed_ms(started)
-                time.sleep(2)
+            timings['cold_open_ms'] = elapsed_ms(started)
+            time.sleep(.5)
             phase('idle')
             check(100)
             # Same active task, animation configuration and ledger on both sides.
@@ -374,8 +294,7 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
             started = time.monotonic()
             command('show')
             check(100, 3)
-            if overlay:
-                timings['show_recovery_ms'] = elapsed_ms(started)
+            timings['show_recovery_ms'] = elapsed_ms(started)
             time.sleep(.5)
             send(capture())  # 101
             check(101, 3)
@@ -395,18 +314,14 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
             time.sleep(1)
             started = time.monotonic()
             command('open')
-            time.sleep(.5 if compare else 2)
             check(105)
-            if compare:
-                if overlay:
-                    timings['reopen_ms'] = elapsed_ms(started)
-                time.sleep(1.5)
+            timings['reopen_ms'] = elapsed_ms(started)
+            time.sleep(.5)
             phase('active', True)
             check(105 + seconds)
             command('close')
             time.sleep(.5)
-            if compare:
-                phase('closed')
+            phase('closed')
             send('quit')
             if host.wait(timeout=15) != 0:
                 raise RuntimeError('benchmark host exited abnormally')
@@ -415,32 +330,14 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
                 host.kill()
                 host.wait()
             gpu.pdh.CloseQuery(gpu.query)
-        report: dict[str, Any] = {'windows': platform.version(), 'diagnostics': diagnostics, 'samples': samples, 'react_checks': checks}
-        if compare:
-            report.update(arm=arm, timings=timings, idle_wakeups_per_s=None,
-                          phases=summarize_samples([report]))
-        if arm in ('ledger', 'rust'):
-            report['ledger_checks'] = report.pop('react_checks')
-            if any(row["processes"] != 1 or row["failed"] for row in samples):
-                raise RuntimeError('Rust replay requires one fully sampled process')
-            if arm == 'rust':
-                validate_draws(checks, seconds)
-            # Recovery reads are allowed for open, show, stop and reopen only.
-            if checks[-1]['reads'] != 7 + seconds:
-                raise RuntimeError('unexpected duplicate or omitted ledger read')
-        elif overlay and any(r['sampled'] < 2 for r in samples if r['phase'] in ('idle', 'hidden', 'active')):
-            raise RuntimeError('WebView2 process tree missing')
-        if diagnostics:
-            timeline = directory / 'island-timeline.jsonl'
-            timeline.write_bytes((root / timeline.name).read_bytes())
-            report['trace'] = summarize(timeline)
-            rows = [json.loads(line) for line in timeline.read_text(encoding='utf-8').splitlines()]
-            if overlay:
-                report['replay_commits'] = validate_replay(rows, report['trace'], seconds)
-            elif any(row['source'] == 'island' for row in rows) or not report['trace']['clean_shutdown']:
-                raise RuntimeError('unexpected overlay activity or incomplete off replay')
-        elif (root / 'island-timeline.jsonl').exists():
-            raise RuntimeError('unexpected trace with diagnostics disabled')
+        report = {'windows': platform.version(), 'samples': samples, 'ledger_checks': checks,
+                  'timings': timings, 'idle_wakeups_per_s': None}
+        if any(row['processes'] != 1 or row['failed'] for row in samples):
+            raise RuntimeError('Rust replay requires one fully sampled process')
+        if not ledger_only:
+            validate_draws(checks, seconds)
+        if checks[-1]['reads'] != 7 + seconds:
+            raise RuntimeError('unexpected duplicate or omitted ledger read')
         (directory / 'samples.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         return report
 
@@ -476,40 +373,17 @@ def validate_draws(checks: list[dict[str, Any]], seconds: int) -> None:
         raise RuntimeError(f'unexpected native submissions: {actual}')
 
 
-def compare_arms(exe: Path, out: Path, seconds: int, repeat: int, diagnostics: bool, *, rust: bool = False) -> dict[str, Any]:
-    arms = ['off', 'webview', 'native']
-    if rust:
-        arms.append('rust')
-    groups: dict[str, list[dict[str, Any]]] = {arm: [] for arm in arms}
-    for index in range(repeat):
-        # Rotate first launch to distribute warm-cache and order effects.
-        start = index % len(arms)
-        for arm in arms[start:] + arms[:start]:
-            directory = out / arm / f'run-{index + 1}'
-            groups[arm].append(run(exe, directory, seconds, diagnostics, arm, compare=True, compare_values=rust))
-    summary: dict[str, Any] = {
-        'repeat': repeat, 'seconds': seconds, 'diagnostics': diagnostics,
-        'native_renderer': 'hybrid native capsule with WebView subscription and interaction',
-        'idle_wakeups_per_s': None,
-        'wakeups_note': 'Unavailable. Context switches are reported separately as switches_per_s.',
-        'timing_note': 'Open to confirmed state, including IPC and a 500 ms initial wait. Not display scanout.',
-    }
-    if rust:
-        for native, standalone in zip(groups['native'], groups['rust'], strict=True):
-            validate_values(native['react_checks'], standalone['ledger_checks'])
-        summary['rust_renderer'] = 'Win32 + Direct2D, single-species default session KPIs, no WebView2'
-        summary['matched_visible_frames'] = [sum(c['visible'] for c in r['ledger_checks']) for r in groups['rust']]
-        summary['draws'] = [report['ledger_checks'][-1]['draws'] for report in groups['rust']]
-    for arm, reports in groups.items():
-        summary[arm] = {
-            'phases': summarize_samples(reports),
-            'timings': {name: distribution([r['timings'][name] for r in reports if r['timings'][name] is not None])
-                        for name in reports[0]['timings']},
-        }
-        if diagnostics and arm != 'off':
-            summary[arm]['timeline'] = aggregate([out / arm / f'run-{i + 1}' / 'island-timeline.jsonl'
-                                                  for i in range(repeat)])
-    return summary
+def compare_native(exe: Path, out: Path, seconds: int, repeat: int) -> dict[str, Any]:
+    groups: dict[str, list[dict[str, Any]]] = {'ledger': [], 'rust': []}
+    for i in range(repeat):
+        for arm in (('ledger', 'rust') if i % 2 == 0 else ('rust', 'ledger')):
+            directory = out / arm / f'run-{i + 1}'
+            groups[arm].append(run(exe, directory, seconds, ledger_only=arm == 'ledger'))
+        validate_values(groups['ledger'][i]['ledger_checks'], groups['rust'][i]['ledger_checks'])
+    return {arm: {'phases': summarize_samples(reports),
+                  'timings': {key: distribution([r['timings'][key] for r in reports])
+                              for key in reports[0]['timings']}}
+            for arm, reports in groups.items()}
 
 
 def main():
@@ -521,9 +395,7 @@ def main():
     parser.add_argument('--seconds', type=int, default=10)
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--ledger-only', action='store_true', help='verify Rust ledger replay without a UI')
-    parser.add_argument('--include-rust', action='store_true', help='add standalone Windows capsule to untraced comparison')
-    parser.add_argument('--compare', action='store_true', help='rotate off, WebView and hybrid native runs')
-    parser.add_argument('--without-trace', action='store_true')
+    parser.add_argument('--compare', action='store_true', help='alternate ledger-only and native window runs')
     args = parser.parse_args()
     if args.timeline:
         result = summarize(args.timeline[0], args.source) if len(args.timeline) == 1 else aggregate(args.timeline, args.source)
@@ -533,24 +405,20 @@ def main():
         parser.error('specify the Windows island_baseline.exe and positive durations/counts')
     os.environ.update(PI_MAAPETIT_RUN_PLAN=json.dumps({'schema_version': 1, 'id': 'island-replay'}),
                       PI_MAAPETIT_ACCOUNT_REF_KEY='synthetic-only', PI_MAAPETIT_FISHING_STATS='1',
-                      PI_MAAPETIT_ISLAND_TIMING='0' if args.without_trace or args.ledger_only else '1')
-    if args.include_rust and not (args.compare and args.without_trace):
-        parser.error('--include-rust requires --compare --without-trace')
+                      PI_MAAPETIT_ISLAND_TIMING='0')
     if args.ledger_only:
         if args.compare:
             parser.error('--ledger-only and --compare are mutually exclusive')
-        reports = [run(args.exe.resolve(), args.out / f'run-{i + 1}', args.seconds, False, 'ledger')
+        reports = [run(args.exe.resolve(), args.out / f'run-{i + 1}', args.seconds, ledger_only=True)
                    for i in range(args.repeat)]
         summary = {'renderer': 'none', 'ledger_checks': [r['ledger_checks'] for r in reports]}
     elif args.compare:
-        summary = compare_arms(args.exe.resolve(), args.out, args.seconds, args.repeat, not args.without_trace, rust=args.include_rust)
+        summary = compare_native(args.exe.resolve(), args.out, args.seconds, args.repeat)
     else:
-        reports = [run(args.exe.resolve(), args.out / f'run-{i + 1}', args.seconds, not args.without_trace)
+        reports = [run(args.exe.resolve(), args.out / f'run-{i + 1}', args.seconds)
                    for i in range(args.repeat)]
-        summary = summarize_samples(reports)
-        if not args.without_trace:
-            summary['timeline'] = aggregate([args.out / f'run-{i + 1}' / 'island-timeline.jsonl'
-                                             for i in range(args.repeat)])
+        summary = {'renderer': 'rust', 'phases': summarize_samples(reports),
+                   'draws': [r['ledger_checks'][-1]['draws'] for r in reports]}
     (args.out / 'summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
 
 

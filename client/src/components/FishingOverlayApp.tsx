@@ -1,6 +1,4 @@
-import { lazy } from 'react';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
-import { resolveIslandPanels, type HarvestActivity } from '@/utils/harvestIsland';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
@@ -10,11 +8,7 @@ import { Fish, GripHorizontal, Lock, Sparkles, Unlock } from 'lucide-react';
 import type { FishingStatsResponse } from '@/components/FishingReportPanel';
 import { resolveLanguagePreference, uiLanguage, type LanguagePreference } from '@/i18n';
 import { useFishingSurface } from '@/hooks/useFishingSurface';
-import type {
-  FishingIslandCollapseMode,
-  FishingIslandTheme,
-  FishingOverlayUiMode,
-} from '@/types/config';
+import type { FishingOverlayUiMode } from '@/types/config';
 import { createFishingOverlayLoader } from '@/utils/fishingOverlayLoader';
 import { FISHING_PROFIT_STORAGE_KEY } from '@/utils/fishingProfit';
 import { withReadTimeout, type SessionCommit } from '@/utils/harvestSnapshot';
@@ -29,7 +23,7 @@ import {
 } from '@/utils/fishingOverlayStats';
 import { isTauri } from '@/utils/paths';
 
-export interface OverlayBackendConfig {
+interface OverlayBackendConfig {
   enabled: boolean;
   visible: boolean;
   position: string;
@@ -41,16 +35,9 @@ export interface OverlayBackendConfig {
   headerHeight?: number;
   fishingActive: boolean;
   fishingRunId?: string | null;
-  harvest?: HarvestActivity | null;
   preview?: boolean;
   language?: string | null;
   uiMode?: FishingOverlayUiMode;
-  islandTheme?: FishingIslandTheme;
-  islandCollapseMode?: FishingIslandCollapseMode;
-  islandAutoCollapseSec?: number;
-  islandAutoExpandOnFishing?: boolean;
-  islandRareCatchToast?: boolean;
-  appTheme?: string | null;
   configSeq?: number;
 }
 
@@ -64,12 +51,7 @@ const DEFAULT_CONFIG: OverlayBackendConfig = {
   headerHeight: 36,
   fishingActive: false,
   preview: false,
-  uiMode: 'dynamic-island',
-  islandTheme: 'dark',
-  islandCollapseMode: 'pinned-header',
-  islandAutoCollapseSec: 15,
-  islandAutoExpandOnFishing: false,
-  islandRareCatchToast: true,
+  uiMode: 'classic',
   configSeq: 0,
 };
 
@@ -131,15 +113,12 @@ function SpeciesRow({ item }: { item: OverlaySpeciesItem }) {
 
 export function FishingOverlayApp() {
   const { i18n } = useTranslation();
-  const [windowConfig, setConfig] = useState<OverlayBackendConfig>(DEFAULT_CONFIG);
+  const [config, setConfig] = useState<OverlayBackendConfig>(DEFAULT_CONFIG);
   const [snapshot, setSnapshot] = useState<{ response: FishingStatsResponse; owner?: string } | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const visibleRef = useRef(false);
-  const config = import.meta.env.WINDOWS_NATIVE_ISLANDS
-    ? windowConfig : resolveIslandPanels(windowConfig).fishing;
   visibleRef.current = config.visible;
   const stats = config.fishingRunId && snapshot?.owner !== config.fishingRunId ? null : snapshot?.response ?? null;
-  const sessionRun = config.fishingRunId ?? snapshot?.owner;
 
   useEffect(() => {
     if (!config.language) return;
@@ -253,9 +232,7 @@ export function FishingOverlayApp() {
     }, 30);
   }, []);
 
-  if (config.uiMode === 'dynamic-island') {
-    return ReferenceIsland ? <ReferenceIsland {...{ windowConfig, stats, sessionRun, nowTick, toggleClickThroughLock }} /> : null;
-  }
+  if (config.uiMode === 'dynamic-island') return null;
   return <ClassicFishingOverlay {...{ config, stats, nowTick, setConfig, toggleClickThroughLock }} />;
 }
 
@@ -722,6 +699,3 @@ function ClassicFishingOverlay({ config, stats, nowTick, setConfig, toggleClickT
     </div>
   );
 }
-
-const ReferenceIsland = import.meta.env.WINDOWS_NATIVE_ISLANDS ? null
-  : lazy(() => import('./fishing/ReferenceIsland'));
