@@ -1278,22 +1278,44 @@ pub(super) fn sync(options: FishingOverlayOptions) -> Option<bool> {
 #[cfg(windows)]
 #[derive(Default)]
 pub(in crate::commands::overlay) struct NativeRequest {
+    pub(in crate::commands::overlay) changed: bool,
     cached: Option<(u64, FishingOverlayOptions)>,
 }
 
 #[cfg(windows)]
+pub(in crate::commands::overlay) fn wake_harvest() {
+    let (lock,cv)=state_pair();
+    let _guard=lock_unpoisoned(lock);
+    cv.notify_one();
+}
+
+#[cfg(windows)]
 impl NativeRequest {
-    pub(in crate::commands::overlay) fn current(&mut self) -> Option<&FishingOverlayOptions> {
-        self.read(&lock_unpoisoned(&state_pair().0))
+    pub(super) fn wait_for_harvest(&self) {
+        let (lock,cv)=state_pair();
+        let state=lock_unpoisoned(lock);
+        // The producer releases the queue before locking state. Rechecking
+        // both under this lock closes the drain-to-wait race.
+        if !state.shutdown && self.cached.as_ref().is_some_and(|(rev,_)|*rev==state.options_revision)
+            && !state.options.visible && state.options.watch_harvest
+            && !super::super::island::resident::Resident::queued() {
+            drop(cv.wait(state).unwrap_or_else(|e|e.into_inner()));
+        }
+    }
+
+    pub(in crate::commands::overlay) fn current(&mut self) -> Option<(&FishingOverlayOptions, bool)> {
+        self.read(&lock_unpoisoned(&state_pair().0))?;
+        Some((&self.cached.as_ref()?.1, self.changed))
     }
 
     fn read(&mut self, st: &OverlayState) -> Option<&FishingOverlayOptions> {
         let o = &st.options;
-        if st.shutdown || !o.enabled || !o.visible || o.ui_mode != "dynamic-island" {
+        if st.shutdown || !o.enabled || (!o.visible && !o.watch_harvest) || o.ui_mode != "dynamic-island" {
             self.cached = None;
             return None;
         }
         // Drag and measurement can change geometry between configuration revisions.
+        self.changed = false;
         if self.cached.as_ref().is_none_or(|(rev, old)| {
             *rev != st.options_revision || old.position != o.position
                 || old.custom_x != o.custom_x || old.custom_y != o.custom_y
@@ -1301,6 +1323,7 @@ impl NativeRequest {
                 || old.desktop_custom_y != o.desktop_custom_y
                 || old.header_height != o.header_height
         }) {
+            self.changed = true;
             self.cached = Some((st.options_revision, o.clone()));
         }
         self.cached.as_ref().map(|(_, options)| options)

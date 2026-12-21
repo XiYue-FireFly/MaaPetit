@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 pub mod comparison;
+pub mod data;
 pub mod harvest;
 pub mod input;
 #[cfg(windows)]

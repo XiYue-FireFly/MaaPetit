@@ -17,11 +17,13 @@ fn numbers<const N: usize>(v: &serde_json::Value, start: usize, count: usize) ->
 
 #[cfg(test)]
 pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
-    prepare(o).map(|(frame, _)| frame)
+    from_source(o, o.native_summary.as_ref()?).map(|(f, _)| f)
 }
 
-fn prepare(o: &FishingOverlayOptions) -> Option<(Capsule, Vec<String>)> {
-    let input = o.native_summary.as_ref()?;
+fn from_source(
+    o: &FishingOverlayOptions,
+    input: &serde_json::Value,
+) -> Option<(Capsule, Vec<String>)> {
     let mut f: Capsule = serde::Deserialize::deserialize(input).ok()?;
     f.height = 115;
     f.opacity = (o.opacity as f32).clamp(0.45, 0.95);
@@ -52,15 +54,43 @@ pub(in crate::commands::overlay) fn tick(
     host: &mut Host,
     app: &tauri::AppHandle,
     request: &mut model::NativeRequest,
+    feed: &mut super::feed::Feed,
+    resident: &mut super::resident::Resident,
 ) -> Option<bool> {
-    let Some(o) = request.current() else {
+    let Some((o, changed)) = request.current() else {
+        *resident = Default::default();
+        feed.clear();
         host.hide();
         return None;
     };
+    let (o, changed) = resident.update(o, changed);
+    if !o.visible {
+        feed.clear();
+        host.hide();
+        return Some(o.watch_harvest);
+    }
     if !host.available() {
         return Some(o.watch_harvest);
     }
-    let Some(mut f) = prepare(o).and_then(|(f, rows)| compose(host, o, f, rows)) else {
+    let Some(config) = o.native_summary.as_ref() else {
+        feed.clear();
+        host.hide();
+        return Some(o.watch_harvest);
+    };
+    let fish = config["scene"] == "fish";
+    let data = if fish {
+        host.switch_scene("fish");
+        let Some(frame) = feed.update(o, host.input.analysis, config, changed) else {
+            host.release_surface();
+            return Some(true);
+        };
+        frame
+    } else {
+        feed.clear();
+        config
+    };
+    let Some(mut f) = from_source(o, data).and_then(|(f, rows)| compose(host, o, f, data, rows))
+    else {
         // Incomplete snapshots can occur while changing account or scene.
         host.release_surface();
         return Some(o.watch_harvest);
@@ -98,17 +128,21 @@ pub(in crate::commands::overlay) fn tick(
         o.island_auto_collapse_sec,
         f.locked,
     );
-    if let Some(label) = host.input.rare.update(
-        o.native_summary
-            .as_ref()
-            .map_or(&serde_json::Value::Null, |v| &v["catchNotice"]),
-        compact && o.island_rare_catch_toast,
-    ) {
+    if let Some(label) = host
+        .input
+        .rare
+        .update(&data["catchNotice"], compact && o.island_rare_catch_toast)
+    {
         f.detail = label.to_owned();
         f.status = "★".into();
         f.accent = 0xf59e0b;
         f.progress = 0.;
     } else {
+        if fish {
+            if let Some(packet) = feed.telemetry() {
+                maapetit_island::data::live::apply(&mut f, packet, &config["words"]);
+            }
+        }
         host.apply_collapse(&mut f, &o.island_collapse_mode, o.island_auto_collapse_sec);
     }
     if host
@@ -127,9 +161,10 @@ fn compose(
     host: &mut Host,
     o: &FishingOverlayOptions,
     mut f: Capsule,
+    data: &serde_json::Value,
     rows: Vec<String>,
 ) -> Option<Capsule> {
-    if let Some(data) = o.native_summary.as_ref() {
+    {
         let scene = data["scene"].as_str().unwrap_or_default();
         host.switch_scene(scene);
         host.input
@@ -278,6 +313,7 @@ fn session_drawer_uses_exact_logical_height() {
                 height: 115,
                 ..Default::default()
             },
+            o.native_summary.as_ref().unwrap(),
             vec![],
         )
         .unwrap();

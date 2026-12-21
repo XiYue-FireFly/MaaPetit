@@ -3216,6 +3216,7 @@ dependencies = [
 name = "maapetit-island"
 version = "2.7.1-maapetit.34"
 dependencies = [
+ "chrono",
  "serde",
  "serde_json",
  "windows 0.61.3",

@@ -29,6 +29,17 @@ struct TauriEventSink(tauri::AppHandle);
 
 impl maapetit_maa::EventSink for TauriEventSink {
     fn emit(&self, event: &maapetit_maa::CoreEvent) -> bool {
+        #[cfg(windows)]
+        if let maapetit_maa::CoreEvent::HarvestSessionCommitted(payload) = event {
+            commands::overlay::island::resident::commit(payload);
+        }
+        #[cfg(windows)]
+        if matches!(event, maapetit_maa::CoreEvent::FishingCommitHint { .. }
+            | maapetit_maa::CoreEvent::FishingStatsChanged
+            | maapetit_maa::CoreEvent::HarvestSessionCommitted(_))
+        {
+            commands::overlay::island::feed::REVISION.fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
         if let maapetit_maa::CoreEvent::StateChanged { instance_id, kind } = event {
             if let (Some(video), Some(maa)) = (
                 self.0.try_state::<commands::task_video::VideoHub>(),

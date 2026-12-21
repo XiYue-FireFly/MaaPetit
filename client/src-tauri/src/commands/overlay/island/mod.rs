@@ -14,6 +14,8 @@ pub(super) mod business;
 use maapetit_island::{self as native, comparison, window::Popup, Capsule};
 pub(super) mod diagnostics;
 mod filters;
+pub(crate) mod resident;
+pub(crate) mod feed;
 mod input;
 
 #[derive(Default)]
