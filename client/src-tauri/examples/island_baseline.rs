@@ -4,11 +4,11 @@ mod island_trace;
 #[path = "island/ledger.rs"]
 mod ledger;
 #[cfg(windows)]
-#[path = "island/window.rs"]
-mod window;
-#[cfg(windows)]
 #[path = "../src/commands/overlay/fishing/native.rs"]
 mod native;
+#[cfg(windows)]
+#[path = "island/window.rs"]
+mod window;
 
 use maapetit_maa::{island_trace as trace, CoreEvent, EventBus, EventSink, Replay};
 use serde_json::{json, Value};
@@ -54,8 +54,31 @@ fn fishing_overlay_set_size() -> Value {
     json!({"fitScale":1,"configSeq":1})
 }
 
+#[cfg(windows)]
+#[tauri::command(rename = "native_capsule")]
+async fn replay_capsule(window: tauri::WebviewWindow, frame: Option<native::Capsule>) -> bool {
+    if !std::env::args().any(|arg| arg == "--compare-values") {
+        return native::native_capsule(window, frame).await;
+    }
+    let values = frame.as_ref().map(|f| f.values.clone());
+    let painted = native::native_capsule(window, frame).await;
+    *LAST_VALUES.lock().unwrap() = values.filter(|_| painted);
+    painted
+}
+
+#[cfg(windows)]
+static LAST_VALUES: std::sync::Mutex<Option<[String; 4]>> = std::sync::Mutex::new(None);
+
 #[tauri::command]
 fn replay_check(state: Value) {
+    #[cfg(windows)]
+    let state = if native::enabled() && std::env::args().any(|arg| arg == "--compare-values") {
+        let mut state = state;
+        state["values"] = json!(*LAST_VALUES.lock().unwrap());
+        state
+    } else {
+        state
+    };
     println!("{state}");
 }
 
@@ -116,7 +139,7 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             #[cfg(windows)]
-            native::native_capsule,
+            replay_capsule,
             replay_check,
             get_fishing_overlay_config,
             get_fishing_stats,

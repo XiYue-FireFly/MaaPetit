@@ -87,12 +87,7 @@ impl Surface {
                 version: String::new(),
                 delta: String::new(),
                 labels: ["已钓鱼数", "实际效率", "预估效率", "预计收益"].map(String::from),
-                values: [
-                    format!("{}条", data.catches),
-                    "—/时".into(),
-                    "—/时".into(),
-                    "—".into(),
-                ],
+                values: data.values(),
                 status: if active { "钓鱼中" } else { "已停止" }.into(),
                 detail: format!("抛竿 {} 次", data.casts),
                 progress: 0.,

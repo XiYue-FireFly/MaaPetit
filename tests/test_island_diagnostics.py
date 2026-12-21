@@ -187,7 +187,8 @@ def test_compare_rotates_fresh_hosts_and_excludes_unavailable_metrics(tmp_path, 
 
     order = []
 
-    def replay(exe, directory, seconds, diagnostics, arm, *, compare):
+    def replay(exe, directory, seconds, diagnostics, arm, *, compare, compare_values):
+        assert not compare_values
         assert compare and not diagnostics and directory.parent == tmp_path / arm
         order.append(arm)
         return dict(samples=[dict(phase='idle', switches_per_s=15, dedicated_mib=None,
@@ -218,3 +219,21 @@ def test_rust_replay_requires_exact_draw_sequence():
             validate_draws([{'draws': value} for value in invalid], 3)
     with pytest.raises(RuntimeError):
         validate_draws([], 3)
+
+
+def test_replay_checks_each_visible_kpi_and_revision():
+    from island_baseline import validate_values
+
+    frame = dict(active=True, visible=True, revision=100, seq=1,
+                 values=['100条', '100.0/时', '100.0/时', '≈2,022'])
+    hidden = dict(active=True, visible=False, revision=0, seq=2)
+    validate_values([frame, hidden], [dict(frame), dict(hidden, values=[])])
+    for i in range(4):
+        changed = frame['values'].copy()
+        changed[i] = '—'
+        with pytest.raises(RuntimeError, match='KPI mismatch'):
+            validate_values([frame], [dict(frame, values=changed)])
+    with pytest.raises(RuntimeError, match='state mismatch'):
+        validate_values([frame], [dict(frame, revision=99)])
+    with pytest.raises(RuntimeError, match='missing'):
+        validate_values([frame], [])

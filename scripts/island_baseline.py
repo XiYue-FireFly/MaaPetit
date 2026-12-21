@@ -1,6 +1,6 @@
 """Isolated Windows WebView2 replay and offline, redacted timeline analysis (#1105).
 
-For the synthetic Win32 count-only arm, pass --compare --include-rust --without-trace.
+For the synthetic Win32 session KPI arm, pass --compare --include-rust --without-trace.
 The result measures an isolated prototype, not feature parity with the live overlay.
 """
 from __future__ import annotations
@@ -220,7 +220,7 @@ def check_state(state: dict[str, Any], expected: dict[str, Any], arm: str) -> bo
 
 
 def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 'webview',
-        *, compare: bool = False) -> dict[str, Any]:
+        *, compare: bool = False, compare_values: bool = False) -> dict[str, Any]:
     import psutil  # ty: ignore[import-not-found]
     from maapetit.agent import client_events, fishing_stats
 
@@ -229,11 +229,18 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
         root = Path(scratch)
         (root / '.island-replay').touch()
-        tracker = fishing_stats.FishingSessionTracker('coastal', root=root, meta={'maa_task_id': 1})
+        # Advance the active clock only at catches so each arm has identical
+        # rate inputs, independent of host startup and IPC delays.
+        active_seconds = 0.0
+        tracker = fishing_stats.FishingSessionTracker(
+            'coastal', root=root, meta={'maa_task_id': 1},
+            clock=(lambda: active_seconds) if compare_values else None,
+        )
         tracker.session_id = 'coastal-0123456789'
         # Seed one real committed ledger at 100. The first visible revision is 101.
         with redirect_stdout(io.StringIO()):
             for _ in range(100):
+                active_seconds += 36
                 tracker.record_catch('蓝带荷包鱼', casts=tracker.catches + 1)
         env = dict(os.environ, MAAPETIT_ISLAND_DIAGNOSTICS='1' if diagnostics else '0')
         env.pop('MAAPETIT_CAPSULE_FAULT', None)
@@ -250,6 +257,8 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
         gpu = Gpu()
         launched = time.monotonic()
         command_line = [str(exe)]
+        if compare_values and arm == 'native':
+            command_line.append('--compare-values')
         if arm in ('ledger', 'rust'):
             command_line.append('--ledger-only' if arm == 'ledger' else '--rust-window')
         host = subprocess.Popen(command_line, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -300,13 +309,23 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
                         raise RuntimeError('native surface visibility mismatch')
                     checks.append(state)
                     return
+                observe_frame = compare_values and arm == 'native'
+                values = state.pop('values', None) if observe_frame else None
                 if check_state(state, expected, arm):
+                    if observe_frame and expected['visible']:
+                        # React may acknowledge a revision before the asynchronous paint.
+                        if not isinstance(values, list) or not values or values[0] != f'{revision:,}条':
+                            time.sleep(.1)
+                            continue
+                        state['values'] = values
                     checks.append(state)
                     return
                 time.sleep(.1)
             raise RuntimeError(f'production React state not confirmed: {expected}')
 
         def capture() -> str:
+            nonlocal active_seconds
+            active_seconds += 24
             with redirect_stdout(io.StringIO()) as pipe:
                 tracker.record_catch('蓝带荷包鱼', casts=tracker.catches + 1)
             value = pipe.getvalue()
@@ -436,6 +455,19 @@ def summarize_samples(reports: list[dict[str, Any]]) -> dict[str, Any]:
     return summary
 
 
+def validate_values(reference: list[dict[str, Any]], candidate: list[dict[str, Any]]) -> None:
+    if not reference or len(reference) != len(candidate):
+        raise RuntimeError('missing replay checkpoints')
+    for i, (left, right) in enumerate(zip(reference, candidate, strict=True)):
+        for key in ('visible', 'active', 'revision', 'seq'):
+            if left[key] != right[key]:
+                raise RuntimeError(f'replay state mismatch at checkpoint {i}')
+        if left['visible']:
+            values = left.get('values')
+            if not isinstance(values, list) or len(values) != 4 or values != right.get('values'):
+                raise RuntimeError(f'capsule KPI mismatch at checkpoint {i}')
+
+
 def validate_draws(checks: list[dict[str, Any]], seconds: int) -> None:
     # open, idle, hide, hidden, show, 101, 102, 104, stop, reopen, sustained catches
     actual = [item.get('draws') for item in checks]
@@ -454,7 +486,7 @@ def compare_arms(exe: Path, out: Path, seconds: int, repeat: int, diagnostics: b
         start = index % len(arms)
         for arm in arms[start:] + arms[:start]:
             directory = out / arm / f'run-{index + 1}'
-            groups[arm].append(run(exe, directory, seconds, diagnostics, arm, compare=True))
+            groups[arm].append(run(exe, directory, seconds, diagnostics, arm, compare=True, compare_values=rust))
     summary: dict[str, Any] = {
         'repeat': repeat, 'seconds': seconds, 'diagnostics': diagnostics,
         'native_renderer': 'hybrid native capsule with WebView subscription and interaction',
@@ -463,7 +495,10 @@ def compare_arms(exe: Path, out: Path, seconds: int, repeat: int, diagnostics: b
         'timing_note': 'Open to confirmed state, including IPC and a 500 ms initial wait. Not display scanout.',
     }
     if rust:
-        summary['rust_renderer'] = 'Win32 + Direct2D, synthetic counts only, no WebView2'
+        for native, standalone in zip(groups['native'], groups['rust'], strict=True):
+            validate_values(native['react_checks'], standalone['ledger_checks'])
+        summary['rust_renderer'] = 'Win32 + Direct2D, single-species default session KPIs, no WebView2'
+        summary['matched_visible_frames'] = [sum(c['visible'] for c in r['ledger_checks']) for r in groups['rust']]
         summary['draws'] = [report['ledger_checks'][-1]['draws'] for report in groups['rust']]
     for arm, reports in groups.items():
         summary[arm] = {
