@@ -192,9 +192,23 @@ fn ensure_coordinator_running(app: &AppHandle) {
             #[cfg(windows)]
             let mut z_order = super::super::z_order::Tracker::default();
 
+            #[cfg(windows)]
+            let mut host = super::super::island::Host::default();
             loop {
                 let existing = app_handle.get_webview_window(OVERLAY_WINDOW_LABEL);
                 let window_exists = existing.is_some();
+
+                #[cfg(windows)]
+                if !window_exists {
+                    if let Some(telemetry) = super::super::island::business::tick(&mut host) {
+                        if telemetry != last_island_telemetry {
+                            super::super::debug::set_fishing_island_telemetry_consumer(&app_handle, telemetry);
+                            last_island_telemetry = telemetry;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(55));
+                        continue;
+                    }
+                }
 
                 let reconciled = guard.should_poll(window_exists, tick);
                 if reconciled {
@@ -222,6 +236,8 @@ fn ensure_coordinator_running(app: &AppHandle) {
                             last_ignore = None;
                         }
                         Create => {
+                            #[cfg(windows)]
+                            let _ = app_handle.emit_to("main", "island-webview-handoff", ());
                             applied_capture = None;
                             create_overlay_window_for_coordinator(&app_handle);
                             last_ignore = None;

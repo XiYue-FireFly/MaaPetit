@@ -1,5 +1,5 @@
-//! Experimental paint surface. The existing top-level HWND owns capture protection,
-//! placement, hit testing, z-order and lifetime. Never create another top-level island.
+//! Shared Direct2D raster and layered presentation. The legacy hybrid
+//! path owns a child HWND. The standalone host owns its protected popup.
 #[path = "paint.rs"]
 mod paint;
 
@@ -20,29 +20,39 @@ pub fn enabled() -> bool {
         && std::env::var_os("MAAPETIT_NATIVE_CAPSULE").is_some_and(|v| v == "1")
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, PartialEq, Deserialize, Default)]
 pub struct Capsule {
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) theme: String,
-    pub(super) opacity: f32,
-    pub(super) today: bool,
-    pub(super) locked: bool,
-    pub(super) show_dot: bool,
-    pub(super) danger: bool,
-    pub(super) session: String,
-    pub(super) version: String,
-    pub(super) delta: String,
-    pub(super) labels: [String; 4],
-    pub(super) values: [String; 4],
-    pub(super) status: String,
-    pub(super) detail: String,
-    pub(super) progress: f32,
-    pub(super) accent: u32,
+    #[serde(skip)]
+    pub(crate) panel: Option<Panel>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) theme: String,
+    pub(crate) opacity: f32,
+    pub(crate) today: bool,
+    pub(crate) locked: bool,
+    pub(crate) show_dot: bool,
+    pub(crate) danger: bool,
+    pub(crate) session: String,
+    pub(crate) version: String,
+    pub(crate) delta: String,
+    pub(crate) labels: [String; 4],
+    pub(crate) values: [String; 4],
+    pub(crate) status: String,
+    pub(crate) detail: String,
+    pub(crate) progress: f32,
+    pub(crate) accent: u32,
+}
+
+#[derive(Clone, PartialEq)]
+// The standalone fishing replay includes this file without the production panel builders.
+#[cfg_attr(feature = "island-replay", allow(dead_code))]
+pub(crate) enum Panel {
+    Harvest { metrics: Vec<(String, String)> },
+    Debug { rows: Vec<(String, bool)> },
 }
 
 impl Capsule {
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         (120..=4096).contains(&self.width)
             && (32..=1024).contains(&self.height)
             && (0.0..=1.0).contains(&self.progress)
@@ -64,7 +74,11 @@ impl Capsule {
 }
 
 // A temporary top-down DIB. Never keep an HDC or a selected bitmap across calls.
-pub(super) fn present(hwnd: HWND, frame: &Capsule, pixels: &[u8]) -> Result<()> {
+pub(crate) fn present(hwnd: HWND, frame: &Capsule, pixels: &[u8]) -> Result<()> {
+    present_at(hwnd, frame, pixels, POINT::default())
+}
+
+pub(crate) fn present_at(hwnd: HWND, frame: &Capsule, pixels: &[u8], position: POINT) -> Result<()> {
     let (cx, cy) = (frame.width as i32, frame.height as i32);
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -102,7 +116,7 @@ pub(super) fn present(hwnd: HWND, frame: &Capsule, pixels: &[u8]) -> Result<()> 
             let outcome = UpdateLayeredWindow(
                 hwnd,
                 None,
-                Some(&POINT::default()),
+                Some(&position),
                 Some(&SIZE { cx, cy }),
                 Some(dc),
                 Some(&POINT::default()),
@@ -121,7 +135,7 @@ pub(super) fn present(hwnd: HWND, frame: &Capsule, pixels: &[u8]) -> Result<()> 
     }
 }
 
-pub(super) fn render(frame: &Capsule) -> Result<Vec<u8>> {
+pub(crate) fn render(frame: &Capsule) -> Result<Vec<u8>> {
     // Fault injection is confined to opt-in builds. The device case fails after
     // the first successful paint so the cleanup path owns an existing surface.
     #[cfg(feature = "native-capsule")]
@@ -220,6 +234,7 @@ mod tests {
 
     fn sample() -> Capsule {
         Capsule {
+            panel: None,
             width: 484,
             height: 115,
             theme: "dark".into(),

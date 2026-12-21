@@ -1,3 +1,4 @@
+import { useNativeIslandSummary } from './useNativeIslandSummary';
 import { useEffect, useMemo, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -115,6 +116,7 @@ interface FishingOverlaySyncPayload {
   headerHeight: number;
   fishingActive: boolean;
   fishingRunId: string | null;
+  nativeSummary: ReturnType<typeof useNativeIslandSummary>;
   watchHarvest: boolean;
   harvest: HarvestActivity | null;
   preview: boolean;
@@ -202,6 +204,13 @@ export function useFishingOverlaySync(ready: boolean) {
   );
   const fishingActive = fishingTaskActive || residentFishing;
   const fishingRunId = fishingTask?.activeRunId ?? (residentFishing ? runId : null) ?? null;
+
+  const nativeSummary = useNativeIslandSummary(
+    trackActive && fishingOverlay.uiMode === 'dynamic-island' && !fishingOverlayPreview &&
+      fishingOverlay.islandCollapseMode === 'pinned-header' && !fishingOverlay.islandAutoExpandOnFishing &&
+      (fishingOverlay.showMode === 'always' || fishingActive || !!harvest),
+    fishingActive, fishingRunId, fishingActive ? null : harvest, fishingOverlay.islandTheme, theme,
+  );
 
   // 监听悬浮窗内的交互回写（仅在 Windows 桌面端且悬浮窗开启时挂载，关闭时零订阅开销）
   useEffect(() => {
@@ -299,6 +308,7 @@ export function useFishingOverlaySync(ready: boolean) {
       fishingActive,
       fishingRunId,
       watchHarvest,
+      nativeSummary,
       harvest,
       preview,
       previewResetNonce: fishingOverlayPreviewResetNonce,
@@ -321,8 +331,15 @@ export function useFishingOverlaySync(ready: boolean) {
     fishingActive,
     fishingRunId,
     watchHarvest,
+    nativeSummary,
     harvest,
     language,
     theme,
   ]);
+}
+
+// Keep live data updates out of the main application render tree.
+export function FishingOverlaySyncBridge({ ready }: { ready: boolean }) {
+  useFishingOverlaySync(ready);
+  return null;
 }

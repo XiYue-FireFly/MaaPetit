@@ -235,6 +235,34 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
     };
     let bold = DWRITE_FONT_WEIGHT_BOLD;
     let medium = DWRITE_FONT_WEIGHT_MEDIUM;
+    if let Some(panel_kind) = &f.panel {
+        let accent = f.accent;
+        panel(rect(14., 12., 9., 9.), 4.5, color(accent, 1.), color(0, 0.));
+        text(&f.session, rect(31., 5., 362., 23.), 12., bold, ink, false)?;
+        if f.locked {
+            panel(rect(432., 16., 10., 8.), 2., color(muted, 1.), color(0, 0.));
+            line(&[(434.,16.),(434.,12.),(440.,12.),(440.,16.)], muted);
+        }
+        line(&[(453., 14.), (457., 18.), (461., 14.)], muted);
+        match panel_kind {
+            super::Panel::Harvest { metrics } => {
+                text(&f.status, rect(350., 6., 76., 21.), 10., medium, accent, true)?;
+                for (i, (label, value)) in metrics.iter().take(5).enumerate() {
+                    let x = 14. + i as f32 * 92.;
+                    text(label, rect(x,32.,88.,16.),10.,medium,muted,false)?;
+                    text(value, rect(x,49.,88.,20.),14.,bold,[accent,ink,0xc084fc,amber,0xf472b6][i],false)?;
+                }
+            }
+            super::Panel::Debug { rows } => {
+                text(&f.detail, rect(16.,27.,452.,20.),11.,medium,muted,false)?;
+                text(&f.status, rect(16.,48.,452.,19.),10.,bold,accent,false)?;
+                for (i, (entry, issue)) in rows.iter().enumerate() {
+                    text(entry, rect(16.,73. + i as f32 * 22.,452.,21.),10.,medium,if *issue {0xfb7185} else {ink},false)?;
+                }
+            }
+        }
+        return Ok(());
+    }
     let tint = pick(0x0f172a, 0xffffff);
     panel(
         rect(15., 9., 76., 19.),

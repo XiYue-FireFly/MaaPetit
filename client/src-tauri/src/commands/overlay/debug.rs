@@ -503,6 +503,8 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
                                             "debug-overlay-telemetry",
                                             &payload,
                                         );
+                                    } else if send_island {
+                                        let _ = app_handle.emit_to("main", "island-native-telemetry", &payload);
                                     }
                                 }
                                 PacketKind::Log => {
@@ -544,7 +546,7 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
     }
 }
 
-fn compute_debug_anchor_position(
+pub(super) fn compute_debug_anchor_position(
     anchor: ScreenRect,
     width_px: i32,
     height_px: i32,
@@ -705,6 +707,12 @@ fn ensure_tracker_running(app: &AppHandle) {
             #[cfg(windows)]
             let mut z_order = super::z_order::Tracker::default();
 
+            // Rapid hide/show can overlap the old tracker's last tick. Serialize
+            // owners through teardown, never while holding the options lock.
+            static TRACKER_OWNER: Mutex<()> = Mutex::new(());
+            let _owner = lock_unpoisoned(&TRACKER_OWNER);
+            #[cfg(windows)]
+            let mut host = super::island::Host::default();
             while !stop_flag.load(Ordering::Acquire) {
                 let (enabled, visible, dragging, locked, header_px, mut hidden_by_min, island) = {
                     let st = lock_state();
@@ -723,6 +731,30 @@ fn ensure_tracker_running(app: &AppHandle) {
                     break;
                 }
 
+                #[cfg(windows)]
+                if app_handle.get_webview_window(OVERLAY_WINDOW_LABEL).is_none() {
+                    let options = lock_state().options.clone();
+                    if !options.enabled || !options.visible || stop_flag.load(Ordering::Acquire) { break; }
+                    if super::island::diagnostics::tick(&mut host, &options) {
+                        std::thread::sleep(Duration::from_millis(TRACKER_POLL_MS));
+                        continue;
+                    }
+                    if stop_flag.load(Ordering::Acquire) { break; }
+                    match create_overlay_window(&app_handle, &options) {
+                        Ok(window) => {
+                            if stop_flag.load(Ordering::Acquire) {
+                                let _ = window.destroy();
+                                break;
+                            }
+                            let _ = window.emit("debug-overlay-options", &options);
+                            reposition_overlay_window(&window, true);
+                        }
+                        Err(_) => {
+                            std::thread::sleep(Duration::from_millis(500));
+                            continue;
+                        }
+                    }
+                }
                 // Hidden windows have no hit testing or Z-order work between anchor checks.
                 let check_anchor = tick.is_multiple_of(4) && !dragging;
                 tick = tick.wrapping_add(1);
@@ -794,7 +826,11 @@ fn create_overlay_window(
         .map_err(|e| format!("创建调试悬浮窗失败: {e}"))?;
 
     crate::island_trace::track(&window, maapetit_maa::island_trace::Source::Debug);
-    win32_overlay::configure_overlay_window(&window, "debug_overlay", options.anti_capture);
+    if !win32_overlay::configure_overlay_window(&window, "debug_overlay", options.anti_capture)
+        && options.anti_capture {
+        let _ = window.destroy();
+        return Err("debug capture protection unavailable".into());
+    }
     let _ = window.set_ignore_cursor_events(true);
 
     // Initial display goes through the same overlap check as subsequent moves.
@@ -864,13 +900,24 @@ pub async fn sync_debug_overlay(
         return Ok(());
     }
 
+    #[cfg(windows)]
+    if app.get_webview_window(OVERLAY_WINDOW_LABEL).is_none() {
+        ensure_tracker_running(&app);
+        return Ok(());
+    }
+
     let window = if let Some(existing) = app.get_webview_window(OVERLAY_WINDOW_LABEL) {
         if need_affinity_update {
-            win32_overlay::configure_overlay_window(
+            let applied = win32_overlay::configure_overlay_window(
                 &existing,
                 "debug_overlay",
                 effective_options.anti_capture,
             );
+            if !applied && effective_options.anti_capture {
+                win32_overlay::hide_window(&existing);
+                let _ = existing.destroy();
+                return Err("debug capture protection unavailable".into());
+            }
             let mut st = lock_state();
             st.applied_anti_capture = Some(effective_options.anti_capture);
         }

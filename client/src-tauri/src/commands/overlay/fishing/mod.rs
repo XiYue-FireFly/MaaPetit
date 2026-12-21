@@ -14,7 +14,7 @@
 //!    「原生操作 → 提交快照与单调序号 → 广播事件 → 确认已广播」四段式提交，保证退出零死锁、
 //!    同代次更新不丢失、冷启动先订阅后拉快照永不漏终态。
 
-mod model;
+pub(super) mod model;
 #[cfg(windows)]
 pub(crate) mod native;
 pub(in crate::commands) mod window;
@@ -56,6 +56,8 @@ pub struct FishingOverlayOptions {
     pub watch_harvest: bool,
     #[serde(default)]
     pub harvest: Option<serde_json::Value>,
+    #[serde(default, skip_serializing)]
+    pub native_summary: Option<serde_json::Value>,
     #[serde(default)]
     pub preview: bool,
     #[serde(default)]
@@ -146,6 +148,7 @@ impl Default for FishingOverlayOptions {
             fishing_run_id: None,
             watch_harvest: false,
             harvest: None,
+            native_summary: None,
             preview: false,
             preview_reset_nonce: None,
             language: None,

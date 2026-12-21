@@ -249,7 +249,9 @@ export function DebugOverlaySyncBridge({ ready }: { ready: boolean }) {
         enabled: debugOverlay.enabled,
         visible,
         island: !!debugOverlay.island,
-        glassTheme,
+        glassTheme: glassTheme === 'system'
+          ? (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+          : glassTheme,
         debugLabels: labels,
         islandMode: debugOverlay.islandMode,
         desktop,

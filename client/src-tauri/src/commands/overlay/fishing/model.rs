@@ -312,7 +312,7 @@ fn decide_drag_finish(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn compute_fishing_anchor_position(
+pub(in crate::commands::overlay) fn compute_fishing_anchor_position(
     anchor: ScreenRect,
     width_px: i32,
     height_px: i32,
@@ -1265,6 +1265,11 @@ pub(super) fn sync(options: FishingOverlayOptions) -> Option<bool> {
     let need = st.needs_coordinator();
     cvar.notify_one();
     Some(need)
+}
+#[cfg(windows)]
+pub(in crate::commands::overlay) fn native_request() -> Option<FishingOverlayOptions> {
+    let st = lock_unpoisoned(&state_pair().0);
+    (!st.shutdown && st.options.enabled && st.options.visible && st.options.ui_mode == "dynamic-island" && !st.options.preview).then(|| st.options.clone())
 }
 pub(super) fn snapshot() -> FishingOverlayOptions {
     let (lock, _) = state_pair();
