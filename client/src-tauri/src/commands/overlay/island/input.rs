@@ -159,13 +159,19 @@ impl Input {
                 self.auto = false;
             }
             Action::Analysis(i) => {
-                self.analysis.change(i);
+                let modes = if self.scene == "beachcombing" { 3 } else { 6 };
+                self.analysis.change_for(i, modes);
                 self.offset = 0;
                 self.auto = false;
             }
             Action::Series(i) => {
                 self.auto = false;
                 self.hidden ^= 1 << i;
+            }
+            Action::SpeciesFilter(i) => {
+                self.auto = false;
+                self.analysis.species_filter = i.min(3);
+                self.offset = 0;
             }
             Action::Start => self.offset = 0,
             Action::Scope(today) => {
@@ -486,9 +492,13 @@ fn analysis_coalesces_clicks_without_losing_window_actions() {
     assert_eq!(
         serde_json::to_value(input.analysis).unwrap(),
         json!({
-            "tab":3, "mode":0, "b":0, "scope":1, "goal":1, "view":0, "today":true
+            "tab":3, "mode":0, "b":0, "scope":1, "goal":1, "view":0, "today":true, "species_filter":0
         })
     );
+    input.offset = 3;
+    input.update(Action::SpeciesFilter(2));
+    assert_eq!(input.analysis.species_filter, 2);
+    assert_eq!(input.offset, 0);
 }
 
 #[test]

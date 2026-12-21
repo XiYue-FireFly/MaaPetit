@@ -115,7 +115,7 @@ impl Host {
         self.comparison = Default::default();
         self.versions = Default::default();
         self.input.scene = scene.to_owned();
-        if scene == "fish" {
+        if matches!(scene, "fish" | "beachcombing") {
             self.input.update(input::Action::Scope(false));
         }
     }

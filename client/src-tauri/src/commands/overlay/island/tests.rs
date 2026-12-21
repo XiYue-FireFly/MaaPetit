@@ -477,6 +477,7 @@ fn version_cards_ignore_clicks_but_footer_opens_menu() {
         cards: vec![],
         offset: 0,
         count: 0,
+        modes: vec![],
     });
     for scale in [100, 125, 150, 175] {
         f.width = (484 * scale + 50) / 100;
@@ -613,4 +614,245 @@ fn desktop_mode_avoids_foreground_game_except_in_preview() {
     assert_eq!(business::desktop_avoid(false, Some(game)), Some(game));
     assert_eq!(business::desktop_avoid(false, None), None);
     assert_eq!(business::desktop_avoid(true, Some(game)), None);
+}
+
+#[test]
+fn beachcombing_capsule_and_expanded_drawer_render_and_hittest_across_themes_and_dpi() {
+    use input::{hit, Action};
+    let doc = json!({
+        "stats": {
+            "kinds": {
+                "shore": {
+                    "days": {
+                        "2026-12-21": {
+                            "sessions": [
+                                {
+                                    "kind": "shore",
+                                    "mode": "beachcombing",
+                                    "session_id": "shore-0000000001",
+                                    "meta": {"maa_run_id": "run1", "patrol_direction": "ccw", "confidence_percent": 25, "attempts": 12, "unconfirmed": 1, "max_catches": 20},
+                                    "started_at": "2026-12-21T10:00:00+08:00",
+                                    "duration_secs": 600,
+                                    "app_version": "0.3.0-beta.2",
+                                    "catches": 10,
+                                    "species": {"海胆": 6, "椰子螺": 4},
+                                    "status": "completed",
+                                    "hourly": {"10": {"active_secs": 600, "catches": 10}}
+                                },
+                                {
+                                    "kind": "shore",
+                                    "mode": "beachcombing",
+                                    "session_id": "shore-0000000002",
+                                    "meta": {"maa_run_id": "run2", "patrol_direction": "cw", "confidence_percent": 30, "attempts": 14, "unconfirmed": 0, "max_catches": 20},
+                                    "started_at": "2026-12-21T11:00:00+08:00",
+                                    "duration_secs": 600,
+                                    "app_version": "0.3.0-beta.3",
+                                    "catches": 12,
+                                    "species": {"海胆": 8, "椰子螺": 4},
+                                    "status": "completed",
+                                    "hourly": {"11": {"active_secs": 600, "catches": 12}}
+                                }
+                            ],
+                            "summary": {"sessions": 2, "catches": 22, "duration_secs": 1200}
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let now = chrono::DateTime::parse_from_rfc3339("2026-12-21T11:30:00+08:00")
+        .unwrap()
+        .to_utc();
+
+    for theme in ["light", "dark", "aurora"] {
+        let cfg = json!({
+            "scene": "beachcombing",
+            "theme": theme,
+            "more": "更多",
+            "unpriced": "—",
+            "weights": [0.5, 0.3, 0.2],
+            "shorePrices": {
+                "椰子螺": {"name": "椰子螺", "prices": [100, 150, 200], "rarity": "gold", "book": 100},
+                "海胆": {"name": "海胆", "prices": [20, 30, 40], "rarity": "normal", "book": 20}
+            },
+            "words": {}
+        });
+        for tab in 0..4u8 {
+            let projected = native::data::project_beachcombing(
+                &doc,
+                &cfg,
+                native::data::Selection {
+                    tab,
+                    ..Default::default()
+                },
+                Some("run2"),
+                true,
+                now,
+            );
+            let o = FishingOverlayOptions {
+                enabled: true,
+                visible: true,
+                fishing_active: true,
+                native_summary: Some(projected.clone()),
+                ..Default::default()
+            };
+            let mut host = Host::default();
+            host.switch_scene("beachcombing");
+            host.input.expanded = true;
+            let base = business::frame(&o).unwrap();
+            let mut frame = business::compose_for_test(&mut host, &o, base, &projected).unwrap();
+            assert_eq!(frame.scene, "beachcombing");
+            assert!(frame.drawer.is_some());
+            if tab == 1 || tab == 2 {
+                // 3 right-aligned mode chips at 363..468: 0=全部, 1=自动, 2=常驻
+                assert_eq!(hit(&frame, 370, 170), Action::Mode(0));
+                assert_eq!(hit(&frame, 405, 170), Action::Mode(1));
+                assert_eq!(hit(&frame, 445, 170), Action::Mode(2));
+            }
+            for scale in [100, 125, 150, 175] {
+                let logical = frame.height;
+                frame.width = (484 * scale + 50) / 100;
+                frame.height = (logical * scale + 50) / 100;
+                assert!(frame.valid());
+                let pixels = native::render(&frame).unwrap();
+                assert_eq!(pixels.len(), (4 * frame.width * frame.height) as usize);
+                assert_eq!(pixels[3], 0);
+                assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] > 200));
+                frame.height = logical;
+            }
+        }
+    }
+}
+
+#[test]
+fn species_panel_filter_pills_hittest_filter_and_render_for_fish_and_beachcombing() {
+    use input::{hit, Action};
+    let now = chrono::DateTime::parse_from_rfc3339("2026-12-21T13:10:00+08:00")
+        .unwrap()
+        .to_utc();
+
+    let fish_doc = json!({
+        "stats": {
+            "days": {
+                "2026-12-21": {
+                    "sessions": [{
+                        "mode": "inland_lake",
+                        "session_id": "fish-1",
+                        "meta": {"maa_run_id": "frun1"},
+                        "started_at": "2026-12-21T12:00:00+08:00",
+                        "duration_secs": 600,
+                        "app_version": "0.3.1",
+                        "casts": 15,
+                        "catches": 12,
+                        "escaped": 2,
+                        "timeouts": 1,
+                        "fish": {"黄金锦鲤": 3, "红鲷鱼": 4, "鲫鱼": 5},
+                        "fish_rarity": {"黄金锦鲤": "gold", "红鲷鱼": "purple", "鲫鱼": "normal"},
+                        "radiant_fish": {"黄金锦鲤": 1},
+                        "last_catch": {"name": "黄金锦鲤", "time": "2026-12-21T13:05:00+08:00", "rarity": "gold", "radiant": true},
+                        "status": "running",
+                        "hourly": {"12": {"active_secs": 600, "catches": 12}}
+                    }],
+                    "summary": {"sessions": 1, "catches": 12, "casts": 15, "escaped": 2, "timeouts": 1, "duration_secs": 600}
+                }
+            }
+        }
+    });
+    let fish_cfg = json!({
+        "theme": "dark",
+        "more": "更多",
+        "unpriced": "—",
+        "weights": [0.5, 0.3, 0.2],
+        "prices": {
+            "黄金锦鲤": {"name": "黄金锦鲤", "prices": [300, 400, 500], "rarity": "gold"},
+            "红鲷鱼": {"name": "红鲷鱼", "prices": [100, 150, 200], "rarity": "purple"},
+            "鲫鱼": {"name": "鲫鱼", "prices": [20, 30, 40], "rarity": "normal"}
+        },
+        "words": {"countUnit": "条", "perHour": "/时"}
+    });
+    let fish_proj = native::data::project(
+        &fish_doc,
+        &fish_cfg,
+        native::data::Selection::default(),
+        Some("frun1"),
+        true,
+        now,
+    );
+
+    let mut host = Host::default();
+    host.switch_scene("fish");
+    host.input.expanded = true;
+    let o = FishingOverlayOptions {
+        enabled: true,
+        visible: true,
+        fishing_active: true,
+        native_summary: Some(fish_proj.clone()),
+        ..Default::default()
+    };
+    let base = business::frame(&o).unwrap();
+    let frame = business::compose_for_test(&mut host, &o, base, &fish_proj).unwrap();
+    assert_eq!(frame.height, 520);
+    let sp = frame.drawer.as_ref().unwrap().species.as_ref().unwrap();
+    assert_eq!(sp.items.len(), 4);
+    assert_eq!(sp.counts, [1, 2, 4, 5]);
+    // Pill row is drawer.top (115) + 198..216 -> y = 320
+    assert_eq!(hit(&frame, 245, 320), Action::SpeciesFilter(0));
+    assert_eq!(hit(&frame, 300, 320), Action::SpeciesFilter(1));
+    assert_eq!(hit(&frame, 365, 320), Action::SpeciesFilter(2));
+    assert_eq!(hit(&frame, 425, 320), Action::SpeciesFilter(3));
+    assert_eq!(hit(&frame, 440, 502), Action::More);
+    assert!(native::render(&frame).is_ok());
+
+    // Selecting filter 1 (radiant) keeps only radiant 黄金锦鲤; filter 2 (gold) keeps regular gold 黄金锦鲤; filter 3 keeps purple 红鲷鱼
+    for (filter_idx, expected_len) in [(1u8, 1usize), (2, 1), (3, 1)] {
+        host.input.update(Action::SpeciesFilter(filter_idx));
+        let base = business::frame(&o).unwrap();
+        let filtered = business::compose_for_test(&mut host, &o, base, &fish_proj).unwrap();
+        let fsp = filtered.drawer.as_ref().unwrap().species.as_ref().unwrap();
+        assert_eq!(fsp.filter, filter_idx);
+        assert_eq!(fsp.items.len(), expected_len);
+        assert!(native::render(&filtered).is_ok());
+    }
+}
+
+#[test]
+fn switch_scene_resets_analysis_and_non_rich_offset_is_clamped() {
+    let mut host = Host::default();
+    host.switch_scene("fish");
+    host.input.analysis.mode = 4;
+    host.input.analysis.species_filter = 2;
+    host.input.analysis.b = 3;
+    host.input.analysis.scope = 1;
+    host.input.analysis.goal = 1;
+    host.input.analysis.view = 2;
+    host.input.offset = 99;
+    host.input.hidden = 3;
+    host.input.point = Some(2);
+    host.input.extra = true;
+
+    host.switch_scene("beachcombing");
+    assert_eq!(host.input.analysis.mode, 0);
+    assert_eq!(host.input.analysis.species_filter, 0);
+    assert_eq!(host.input.analysis.b, 0);
+    assert_eq!(host.input.analysis.scope, 0);
+    assert_eq!(host.input.analysis.goal, 0);
+    assert_eq!(host.input.analysis.view, 0);
+    assert_eq!(host.input.offset, 0);
+    assert_eq!(host.input.hidden, 0);
+    assert_eq!(host.input.point, None);
+    assert!(!host.input.extra);
+
+    // Non-rich harvest drawer (shore/insect) must clamp scroll offset to rows.len().saturating_sub(8).
+    let mut o = fixture("shore", "dark");
+    o.click_through_locked = false;
+    if let Some(summary) = o.native_summary.as_mut() {
+        summary["locked"] = json!(false);
+    }
+    host.switch_scene("shore");
+    host.input.expanded = true;
+    host.input.offset = 50;
+    let base = business::frame(&o).unwrap();
+    let composed = business::compose_for_test(&mut host, &o, base, o.native_summary.as_ref().unwrap()).unwrap();
+    assert_eq!(host.input.offset, 0);
+    assert_eq!(composed.drawer.as_ref().unwrap().offset, 0);
 }

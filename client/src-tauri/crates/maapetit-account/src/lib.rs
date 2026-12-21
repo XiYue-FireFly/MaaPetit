@@ -21,7 +21,8 @@ pub use fishing_stats::{
     get_bot_fishing_stats_readonly, get_fishing_stats_readonly, island_fishing_keys,
 };
 pub use harvest_stats::{
-    build_harvest_stats_response, clear_harvest_stats, get_harvest_stats, island_harvest_session,
+    build_harvest_stats_readonly, build_harvest_stats_response, clear_harvest_stats,
+    get_harvest_stats, island_harvest_keys, island_harvest_session,
 };
 pub use redeem_codes::{get_redeem_codes_state, set_redeem_code_status};
 pub use report_stats::{FishingMetric, FishingReportStats, FishingStop};

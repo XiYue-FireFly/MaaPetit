@@ -293,44 +293,60 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         }
     };
     let solid = |area, r, rgb| panel(area, r, color(rgb, 1.), color(0, 0.));
-    let text = |s: &str, area: D2D_RECT_F, size, weight, rgb, center: bool| -> Result<()> {
-        if s.is_empty() {
-            return Ok(());
-        }
-        unsafe {
-            let format = write.CreateTextFormat(
-                w!("Microsoft YaHei UI"),
-                None,
-                weight,
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                size,
-                w!("zh-CN"),
-            )?;
-            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-            format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-            let ellipsis = write.CreateEllipsisTrimmingSign(&format)?;
-            format.SetTrimming(
-                &DWRITE_TRIMMING {
-                    granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
-                    ..Default::default()
-                },
-                &ellipsis,
-            )?;
-            if center {
-                format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+    let text_align =
+        |s: &str, area: D2D_RECT_F, size, weight, rgb, align: DWRITE_TEXT_ALIGNMENT| -> Result<()> {
+            if s.is_empty() {
+                return Ok(());
             }
-            brush.SetColor(&color(rgb, 1.));
-            target.DrawText(
-                &s.encode_utf16().collect::<Vec<_>>(),
-                &format,
-                &area,
-                &brush,
-                D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                DWRITE_MEASURING_MODE_NATURAL,
-            );
-        }
-        Ok(())
+            unsafe {
+                let format = write.CreateTextFormat(
+                    w!("Microsoft YaHei UI"),
+                    None,
+                    weight,
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    size,
+                    w!("zh-CN"),
+                )?;
+                format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+                format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+                let ellipsis = write.CreateEllipsisTrimmingSign(&format)?;
+                format.SetTrimming(
+                    &DWRITE_TRIMMING {
+                        granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                        ..Default::default()
+                    },
+                    &ellipsis,
+                )?;
+                format.SetTextAlignment(align)?;
+                brush.SetColor(&color(rgb, 1.));
+                target.DrawText(
+                    &s.encode_utf16().collect::<Vec<_>>(),
+                    &format,
+                    &area,
+                    &brush,
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                    DWRITE_MEASURING_MODE_NATURAL,
+                );
+            }
+            Ok(())
+        };
+    let text = |s: &str, area: D2D_RECT_F, size, weight, rgb, center: bool| -> Result<()> {
+        text_align(
+            s,
+            area,
+            size,
+            weight,
+            rgb,
+            if center {
+                DWRITE_TEXT_ALIGNMENT_CENTER
+            } else {
+                DWRITE_TEXT_ALIGNMENT_LEADING
+            },
+        )
+    };
+    let text_right = |s: &str, area: D2D_RECT_F, size, weight, rgb| -> Result<()> {
+        text_align(s, area, size, weight, rgb, DWRITE_TEXT_ALIGNMENT_TRAILING)
     };
     let line = |points: &[(f32, f32)], rgb| unsafe {
         brush.SetColor(&color(rgb, 1.));
@@ -368,6 +384,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                 solid: &solid,
                 line: &line,
                 text: &text,
+                text_right: &text_right,
                 bold,
                 medium,
                 ink,
@@ -532,25 +549,49 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         color(sky, 0.15),
         color(sky, 0.35),
     );
-    line(
-        &[
-            (27., 50.),
-            (30., 47.),
-            (33., 46.),
-            (36., 47.5),
-            (38., 50.),
-            (36., 52.5),
-            (33., 54.),
-            (30., 53.),
-            (27., 50.),
-            (24., 47.),
-            (24., 53.),
-            (27., 50.),
-        ],
-        sky,
-    );
-    line(&[(33., 46.), (32., 50.), (33., 54.)], sky);
-    solid(rect(34.5, 48.5, 1.5, 1.5), 0.75, sky);
+    if f.scene == "beachcombing" {
+        // Minimalist scallop shell emblem mirroring the fish glyph's crisp line-art style.
+        line(
+            &[
+                (27.5, 55.5),
+                (34.5, 55.5),
+                (34.0, 53.5),
+                (38.0, 50.0),
+                (37.0, 46.2),
+                (34.0, 44.3),
+                (31.0, 43.8),
+                (28.0, 44.3),
+                (25.0, 46.2),
+                (24.0, 50.0),
+                (28.0, 53.5),
+                (27.5, 55.5),
+            ],
+            sky,
+        );
+        line(&[(31.0, 53.5), (31.0, 44.0)], sky);
+        line(&[(30.2, 53.5), (27.2, 45.2)], sky);
+        line(&[(31.8, 53.5), (34.8, 45.2)], sky);
+    } else {
+        line(
+            &[
+                (27., 50.),
+                (30., 47.),
+                (33., 46.),
+                (36., 47.5),
+                (38., 50.),
+                (36., 52.5),
+                (33., 54.),
+                (30., 53.),
+                (27., 50.),
+                (24., 47.),
+                (24., 53.),
+                (27., 50.),
+            ],
+            sky,
+        );
+        line(&[(33., 46.), (32., 50.), (33., 54.)], sky);
+        solid(rect(34.5, 48.5, 1.5, 1.5), 0.75, sky);
+    }
     panel(
         rect(40., 59., 8., 8.),
         4.,
@@ -722,6 +763,8 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
 type LinePainter<'a> = dyn Fn(&[(f32, f32)], u32) + 'a;
 type TextPainter<'a> =
     dyn Fn(&str, D2D_RECT_F, f32, DWRITE_FONT_WEIGHT, u32, bool) -> Result<()> + 'a;
+type RightTextPainter<'a> =
+    dyn Fn(&str, D2D_RECT_F, f32, DWRITE_FONT_WEIGHT, u32) -> Result<()> + 'a;
 struct DrawerPaint<'a> {
     target: &'a ID2D1RenderTarget,
     h: f32,
@@ -730,6 +773,7 @@ struct DrawerPaint<'a> {
     solid: &'a dyn Fn(D2D_RECT_F, f32, u32),
     line: &'a LinePainter<'a>,
     text: &'a TextPainter<'a>,
+    text_right: &'a RightTextPainter<'a>,
     bold: DWRITE_FONT_WEIGHT,
     medium: DWRITE_FONT_WEIGHT,
     ink: u32,
@@ -789,7 +833,12 @@ fn draw_strategy(
         color(muted, 0.1),
         color(0, 0.),
     );
-    for (i, name) in ["效率", "上鱼率"].iter().enumerate() {
+    for (i, default_name) in ["效率", "上鱼率"].iter().enumerate() {
+        let name = if s.goal_labels[i].is_empty() {
+            *default_name
+        } else {
+            s.goal_labels[i].as_str()
+        };
         chip(
             name,
             rect(383. + i as f32 * 43., y + 46., 42., 23.),
@@ -984,11 +1033,14 @@ fn draw_versions(
         ink,
         false,
     )?;
-    for (i, name) in ["全部", "海岸", "街市", "鱼塘", "定点", "常驻"]
-        .iter()
-        .enumerate()
-    {
-        let area = rect(259. + 35. * i as f32, y + 45., 33., 18.);
+    let mode_labels: Vec<&str> = if versions.modes.is_empty() {
+        vec!["全部", "海岸", "街市", "鱼塘", "定点", "常驻"]
+    } else {
+        versions.modes.iter().map(String::as_str).collect()
+    };
+    let mode_start = 469. - 35. * mode_labels.len() as f32;
+    for (i, name) in mode_labels.iter().enumerate() {
+        let area = rect(mode_start + 35. * i as f32, y + 45., 33., 18.);
         if drawer.mode == i {
             panel(area, 7., color(sky, 0.12), color(sky, 0.18));
         }
@@ -1132,11 +1184,14 @@ fn draw_history(
             true,
         )?;
     }
-    for (i, name) in ["全部", "海岸", "街市", "鱼塘", "定点", "常驻"]
-        .iter()
-        .enumerate()
-    {
-        let area = rect(259. + 35. * i as f32, y + 45., 33., 18.);
+    let mode_labels: Vec<&str> = if history.modes.is_empty() {
+        vec!["全部", "海岸", "街市", "鱼塘", "定点", "常驻"]
+    } else {
+        history.modes.iter().map(String::as_str).collect()
+    };
+    let mode_start = 469. - 35. * mode_labels.len() as f32;
+    for (i, name) in mode_labels.iter().enumerate() {
+        let area = rect(mode_start + 35. * i as f32, y + 45., 33., 18.);
         if history.mode == i {
             tint(area, sky);
         }
@@ -1150,8 +1205,13 @@ fn draw_history(
         )?;
     }
     card(rect(15., y + 71., 454., 128.));
+    let rate_unit = if history.unit.is_empty() {
+        "条/时"
+    } else {
+        history.unit.as_str()
+    };
     text(
-        "近期场次效率 (条/时) · 点击柱子设为对比项 B",
+        &format!("近期场次效率 ({rate_unit}) · 点击柱子设为对比项 B"),
         rect(26., y + 76., 300., 20.),
         9.5,
         medium,
@@ -1357,6 +1417,308 @@ fn draw_history(
 
     Ok(())
 }
+fn draw_species_panel(
+    ctx: &DrawerPaint<'_>,
+    drawer: &crate::Drawer,
+    sp: &crate::SpeciesPanel,
+) -> Result<()> {
+    let DrawerPaint {
+        h,
+        pick,
+        panel,
+        solid,
+        text,
+        text_right,
+        bold,
+        medium,
+        ink,
+        muted,
+        sky,
+        amber,
+        surface,
+        border,
+        y,
+        ..
+    } = *ctx;
+    let card = |a| (ctx.panel)(a, 13., color(surface, 0.45), border);
+    let fuchsia = pick(0xc026d3, 0xe879f9);
+    let fuchsia_ink = pick(0x86198f, 0xf5d0fe);
+    let gold_ink = pick(0xb45309, 0xfde68a);
+    let purple = pick(0x9333ea, 0xc084fc);
+    let purple_ink = pick(0x6b21a8, 0xe9d5ff);
+
+    // Main structured species card
+    card(rect(15., y + 191., 454., 178.));
+
+    // Header: title + "(N 种 · M 只)" meta
+    let title_w = (sp
+        .title
+        .chars()
+        .map(|c| if c.is_ascii() { 6. } else { 10.8 })
+        .sum::<f32>()
+        + 4.)
+        .clamp(48., 118.);
+    text(
+        &sp.title,
+        rect(25., y + 197., title_w, 20.),
+        10.5,
+        bold,
+        ink,
+        false,
+    )?;
+    if !sp.meta.is_empty() {
+        text(
+            &format!("({})", sp.meta),
+            rect(25. + title_w + 2., y + 198., 196. - title_w, 19.),
+            9.,
+            medium,
+            muted,
+            false,
+        )?;
+    }
+
+    // 4 rarity filter pills: 全部 | 焕彩 N | 金 N | 紫 N
+    let pill_specs = [
+        (224., 44., sky),
+        (271., 62., fuchsia),
+        (336., 58., amber),
+        (397., 62., purple),
+    ];
+    for (i, (px, pw, rgb)) in pill_specs.into_iter().enumerate() {
+        let active = sp.filter as usize == i;
+        let area = rect(px, y + 198., pw, 18.);
+        if active {
+            panel(area, 9., color(rgb, 0.18), color(rgb, 0.42));
+        } else {
+            panel(area, 9., color(muted, 0.08), color(0, 0.));
+        }
+        let label = sp.filters.get(i).map(String::as_str).unwrap_or_default();
+        text(
+            label,
+            area,
+            9.,
+            bold,
+            if active { rgb } else { muted },
+            true,
+        )?;
+    }
+
+    // Multi-segment rarity proportion bar (radiant / gold / purple / normal)
+    let bar_x = 25.;
+    let bar_y = y + 222.;
+    let bar_w = 434.;
+    panel(
+        rect(bar_x, bar_y, bar_w, 5.),
+        2.5,
+        color(muted, 0.16),
+        color(0, 0.),
+    );
+    let total_count: u64 = sp.counts.iter().sum();
+    if total_count > 0 {
+        let seg_colors = [fuchsia, amber, purple, muted];
+        let mut widths = [0.0f32; 4];
+        let mut active_indices = Vec::new();
+        for (i, &c) in sp.counts.iter().enumerate() {
+            if c > 0 {
+                let min_w = if i < 3 { 10.0 } else { 4.0 };
+                widths[i] = (bar_w * c as f32 / total_count as f32).max(min_w);
+                active_indices.push(i);
+            }
+        }
+        let gap = 2.0;
+        let avail_w = (bar_w - gap * active_indices.len().saturating_sub(1) as f32).max(4.);
+        let sum_w: f32 = widths.iter().sum();
+        if sum_w > 0. {
+            let scale = avail_w / sum_w;
+            for w in &mut widths {
+                *w *= scale;
+            }
+        }
+        let mut cursor = bar_x;
+        for (pos, &i) in active_indices.iter().enumerate() {
+            let mut w = widths[i];
+            if pos + 1 == active_indices.len() {
+                w = (bar_x + bar_w - cursor).max(2.);
+            }
+            let alpha = if i == 3 { 0.58 } else { 0.95 };
+            panel(
+                rect(cursor, bar_y, w, 5.),
+                2.5,
+                color(seg_colors[i], alpha),
+                color(0, 0.),
+            );
+            cursor += w + gap;
+        }
+    }
+
+    // 2-column structured species grid (5 visible rows × 2 columns = 10 items)
+    if sp.items.is_empty() {
+        let msg = if total_count == 0 {
+            &sp.empty
+        } else {
+            &sp.empty_filter
+        };
+        text(msg, rect(25., y + 274., 434., 42.), 10.5, medium, muted, true)?;
+    } else {
+        let col_x = [25., 246.];
+        let cell_w = 213.;
+        let cell_h = 22.;
+        for (idx, item) in sp.items.iter().take(10).enumerate() {
+            let row_idx = idx / 2;
+            let col_idx = idx % 2;
+            let cx = col_x[col_idx];
+            let ry = y + 234. + row_idx as f32 * 25.4;
+            let cy = ry + cell_h * 0.5;
+            let (cell_bg, cell_edge, dot_rgb, name_rgb) = if item.radiant {
+                (
+                    color(0xd946ef, pick(10, 15) as f32 / 100.),
+                    color(fuchsia, 0.42),
+                    fuchsia,
+                    fuchsia_ink,
+                )
+            } else if item.rarity == "gold" {
+                (
+                    color(0xf59e0b, pick(7, 9) as f32 / 100.),
+                    color(amber, 0.22),
+                    amber,
+                    gold_ink,
+                )
+            } else if item.rarity == "purple" {
+                (
+                    color(0xa855f7, pick(7, 9) as f32 / 100.),
+                    color(purple, 0.22),
+                    purple,
+                    purple_ink,
+                )
+            } else {
+                (
+                    color(muted, pick(7, 8) as f32 / 100.),
+                    color(muted, 0.12),
+                    sky,
+                    ink,
+                )
+            };
+            panel(rect(cx, ry, cell_w, cell_h), 7., cell_bg, cell_edge);
+            if item.radiant {
+                panel(
+                    rect(cx + 5., cy - 5., 10., 10.),
+                    5.,
+                    color(fuchsia, 0.28),
+                    color(0, 0.),
+                );
+            }
+            solid(rect(cx + 7., cy - 3., 6., 6.), 3., dot_rgb);
+
+            let name_left = if item.radiant {
+                let badge_rect = rect(cx + 17., ry + 4., 26., 14.5);
+                panel(badge_rect, 4., color(fuchsia, 0.24), color(fuchsia, 0.4));
+                let tag = if sp.radiant_badge.is_empty() {
+                    "焕彩"
+                } else {
+                    sp.radiant_badge.as_str()
+                };
+                text(tag, badge_rect, 7.8, bold, fuchsia_ink, true)?;
+                cx + 46.
+            } else {
+                cx + 17.
+            };
+            let count_x = cx + 126.;
+            text(
+                &item.name,
+                rect(name_left, ry, (count_x - name_left - 2.).max(32.), cell_h),
+                9.8,
+                bold,
+                name_rgb,
+                false,
+            )?;
+            text_right(
+                &format!("×{}", item.count),
+                rect(count_x, ry, 31., cell_h),
+                9.5,
+                bold,
+                if item.radiant { fuchsia_ink } else { ink },
+            )?;
+            let priced = item.revenue.starts_with('≈');
+            text_right(
+                &item.revenue,
+                rect(cx + 158., ry, 49., cell_h),
+                9.2,
+                bold,
+                if priced { amber } else { muted },
+            )?;
+        }
+    }
+
+    // Bottom summary bar: [最新] time [焕彩] name   |   catchRate summary   |   更多
+    let fy = h - 29.;
+    if !sp.latest_name.is_empty() {
+        let badge = rect(18., fy + 3., 28., 15.);
+        panel(badge, 4., color(amber, 0.18), color(amber, 0.34));
+        text(
+            if sp.latest_badge.is_empty() {
+                "最新"
+            } else {
+                sp.latest_badge.as_str()
+            },
+            badge,
+            8.2,
+            bold,
+            amber,
+            true,
+        )?;
+        let mut nx = 50.;
+        if !sp.latest_time.is_empty() {
+            text(&sp.latest_time, rect(nx, fy, 33., 21.), 9.2, medium, muted, false)?;
+            nx += 35.;
+        }
+        if sp.latest_radiant {
+            let rb = rect(nx, fy + 3., 26., 15.);
+            panel(rb, 4., color(fuchsia, 0.24), color(fuchsia, 0.4));
+            text(
+                if sp.radiant_badge.is_empty() {
+                    "焕彩"
+                } else {
+                    sp.radiant_badge.as_str()
+                },
+                rb,
+                7.8,
+                bold,
+                fuchsia_ink,
+                true,
+            )?;
+            nx += 30.;
+        }
+        let latest_rgb = if sp.latest_radiant {
+            fuchsia_ink
+        } else if sp.latest_rarity == "gold" {
+            gold_ink
+        } else if sp.latest_rarity == "purple" {
+            purple_ink
+        } else {
+            ink
+        };
+        text(
+            &sp.latest_name,
+            rect(nx, fy, (242. - nx).max(40.), 21.),
+            9.5,
+            bold,
+            latest_rgb,
+            false,
+        )?;
+    }
+    if !sp.summary.is_empty() {
+        text_right(
+            &sp.summary,
+            rect(244., fy, 166., 21.),
+            9.2,
+            medium,
+            muted,
+        )?;
+    }
+    text(&drawer.more, rect(416., fy, 52., 21.), 10., bold, sky, true)?;
+    Ok(())
+}
+
 fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<()> {
     let DrawerPaint {
         h,
@@ -1379,14 +1741,16 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
     let card = |a| (ctx.panel)(a, 13., color(ctx.surface, 0.45), ctx.border);
     let trend = fish && drawer.controls[0].1;
     let footer = if fish { h - 29. } else { y + 2. };
-    text(
-        &drawer.more,
-        rect(399., footer, 72., 24.),
-        11.,
-        bold,
-        sky,
-        true,
-    )?;
+    if !(trend && drawer.species.is_some()) {
+        text(
+            &drawer.more,
+            rect(399., footer, 72., 24.),
+            11.,
+            bold,
+            sky,
+            true,
+        )?;
+    }
     if trend {
         card(rect(15., y + 44., 454., 142.));
         text(
@@ -1524,6 +1888,9 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
                     )?;
                 }
             }
+        }
+        if let Some(sp) = &drawer.species {
+            return draw_species_panel(ctx, drawer, sp);
         }
         text(
             drawer.filters.first().map_or("", String::as_str),

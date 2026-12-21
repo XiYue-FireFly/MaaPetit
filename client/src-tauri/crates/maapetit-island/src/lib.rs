@@ -20,6 +20,8 @@ pub struct Capsule {
     pub drawer: Option<Drawer>,
     #[serde(skip)]
     pub panel: Option<Panel>,
+    #[serde(default)]
+    pub scene: String,
     pub width: u32,
     pub height: u32,
     pub theme: String,
@@ -46,6 +48,7 @@ pub enum Panel {
 }
 
 #[derive(Clone, PartialEq, Default, serde::Deserialize)]
+#[serde(default)]
 pub struct History {
     pub count: usize,
     pub average: f32,
@@ -53,6 +56,8 @@ pub struct History {
     pub best: u64,
     pub recent: Vec<Recent>,
     pub names: Vec<[String; 2]>,
+    pub unit: String,
+    pub modes: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, serde::Deserialize)]
@@ -77,6 +82,7 @@ pub struct VersionList {
     pub cards: Vec<VersionCard>,
     pub offset: usize,
     pub count: usize,
+    pub modes: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,8 +107,41 @@ pub struct StrategyPanel {
     pub header: [String; 5],
     pub minimum: String,
     pub goal: usize,
+    pub goal_labels: [String; 2],
     pub offset: usize,
     pub count: usize,
+}
+
+#[derive(Default, Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct SpeciesEntry {
+    pub name: String,
+    pub rarity: String,
+    pub radiant: bool,
+    pub count: u64,
+    pub revenue: String,
+}
+
+#[derive(Default, Clone, Debug, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct SpeciesPanel {
+    pub title: String,
+    pub meta: String,
+    pub empty: String,
+    pub empty_filter: String,
+    pub radiant_badge: String,
+    pub latest_badge: String,
+    pub latest_time: String,
+    pub latest_name: String,
+    pub latest_rarity: String,
+    pub latest_radiant: bool,
+    pub summary: String,
+    pub filters: [String; 4],
+    pub counts: [u64; 4],
+    pub filter: u8,
+    pub items: Vec<SpeciesEntry>,
+    pub offset: usize,
+    pub total_rows: usize,
 }
 
 #[derive(Clone, PartialEq, Default)]
@@ -115,6 +154,7 @@ pub struct Drawer {
     pub trend_empty: String,
     pub unit: String,
     pub trend_labels: Vec<String>,
+    pub species: Option<SpeciesPanel>,
     pub history: Option<History>,
     pub versions: Option<VersionList>,
     pub strategy: Option<StrategyPanel>,
@@ -151,6 +191,7 @@ impl Capsule {
                 .iter()
                 .chain(&self.values)
                 .chain([
+                    &self.scene,
                     &self.session,
                     &self.version,
                     &self.delta,
@@ -176,6 +217,8 @@ impl Drawer {
             (v.offset, v.count, 4, 71., 298.)
         } else if let Some(s) = &self.strategy {
             (s.offset, s.count, 5, 181., 134.)
+        } else if let Some(sp) = &self.species {
+            (sp.offset, sp.total_rows, 5, 234., 126.)
         } else {
             let start = if self.debug {
                 69.
@@ -211,6 +254,7 @@ mod tests {
         Capsule {
             drawer: None,
             panel: None,
+            scene: "fish".into(),
             width: 484,
             height: 115,
             theme: "dark".into(),
