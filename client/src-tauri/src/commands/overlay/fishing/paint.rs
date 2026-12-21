@@ -1609,10 +1609,9 @@ fn draw_drawer(ctx: &DrawerPaint<'_>, drawer: &super::Drawer, f: &Capsule) -> Re
         solid,
         text,
         bold,
-        medium,
+
         ink,
         surface,
-        h,
         ..
     } = *ctx;
     let width = if fish {
