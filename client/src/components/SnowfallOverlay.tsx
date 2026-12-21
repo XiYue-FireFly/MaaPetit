@@ -11,10 +11,11 @@ interface Flake {
 }
 
 /** A small, single-canvas winter layer. It never receives pointer input. */
-export function SnowfallOverlay({ wallpaper }: { wallpaper: boolean }) {
+export function SnowfallOverlay({ wallpaper, animate }: { wallpaper: boolean; animate: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
+    if (!animate) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const context = canvas.getContext('2d', { alpha: true });
@@ -134,8 +135,9 @@ export function SnowfallOverlay({ wallpaper }: { wallpaper: boolean }) {
       reducedMotion.removeEventListener('change', sync);
       cancelAnimationFrame(frame);
       observer.disconnect();
+      context.clearRect(0, 0, width, height);
     };
-  }, []);
+  }, [animate]);
 
   return (
     <canvas

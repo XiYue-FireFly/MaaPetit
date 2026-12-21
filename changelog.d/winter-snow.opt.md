@@ -1,1 +1,0 @@
-- Add optional winter snowfall with ice-blue skies, drifting snow crystals and two small sidebar snowmen through early February. Disable it in Appearance settings.

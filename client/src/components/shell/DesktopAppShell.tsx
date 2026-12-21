@@ -77,7 +77,7 @@ export function DesktopAppShell({
   const interfaceMotionEnabled = useAppStore((s) => s.interfaceMotionEnabled);
   const winterSnowEnabled = useAppStore((s) => s.winterSnowEnabled);
   const inSeason = useWinterSnowSeason();
-  const snow = inSeason && winterSnowEnabled && interfaceMotionEnabled;
+  const snow = inSeason && winterSnowEnabled;
   const setCurrentPage = useAppStore((s) => s.setCurrentPage);
   const rawDialogueHotkey = useAppStore((s) => s.hotkeys?.toggleDialogue || 'F9');
 
@@ -238,7 +238,7 @@ export function DesktopAppShell({
     >
       <div className={`${currentPage === 'aggregator' ? 'min-w-0' : 'min-w-[375px] md:min-w-0'} w-full flex-1 min-h-0 flex flex-col relative`}>
         <BackgroundOverlay imageDataUrl={backgroundImageDataUrl} onError={onBackgroundError}>
-          {snow && <SnowfallOverlay wallpaper={!!backgroundImageDataUrl} />}
+          {snow && <SnowfallOverlay animate={interfaceMotionEnabled} wallpaper={!!backgroundImageDataUrl} />}
 
         <ConnectionLostOverlay />
 

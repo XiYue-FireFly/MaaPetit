@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { WallpaperPad } from './WallpaperPad';
 import { Check } from 'lucide-react';
 import { InteractionCard } from './InteractionCard';
+import { useWinterSnowSeason } from '@/utils/winterSnow';
 import { useMemo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -70,6 +71,7 @@ export function AppearanceSection({
   );
 
   // 获取强调色列表（包含自定义强调色）
+  const inSeason = useWinterSnowSeason();
   const accentColors = useMemo(
     () => getAccentInfoList(language, customAccents),
     [language, customAccents],
@@ -259,7 +261,7 @@ export function AppearanceSection({
           setBackgroundImage(undefined);
         }}
       />}
-      <div hidden={!show('settings.winterSnow')} className="mp-card">
+      <div hidden={!inSeason || !show('settings.winterSnow')} className="mp-card">
         <div className="mp-set-row">
           <div className="mp-set-row-left">
             <div className="mp-set-row-label">{t('settings.winterSnow')}</div>
