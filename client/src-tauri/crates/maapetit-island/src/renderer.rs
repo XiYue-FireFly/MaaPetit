@@ -2,7 +2,7 @@
 #[path = "paint.rs"]
 mod paint;
 
-use crate::{Capsule, Panel};
+use crate::Capsule;
 use windows::{
     core::Result,
     Win32::{
