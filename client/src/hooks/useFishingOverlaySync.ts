@@ -207,7 +207,7 @@ export function useFishingOverlaySync(ready: boolean) {
 
   const nativeSummary = useNativeIslandSummary(
     trackActive && fishingOverlay.uiMode === 'dynamic-island' && !fishingOverlayPreview &&
-      fishingOverlay.islandCollapseMode === 'pinned-header' && !fishingOverlay.islandAutoExpandOnFishing &&
+      fishingOverlay.islandCollapseMode === 'pinned-header' &&
       (fishingOverlay.showMode === 'always' || fishingActive || !!harvest),
     fishingActive, fishingRunId, fishingActive ? null : harvest, fishingOverlay.islandTheme, theme,
   );

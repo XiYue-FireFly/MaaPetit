@@ -14,13 +14,13 @@ fn fixture(scene: &str, theme: &str) -> FishingOverlayOptions {
         visible: true,
         fishing_active: fish,
         click_through_locked: true,
-        harvest: (!fish).then(|| json!({"scene":scene})),
+        harvest: (!fish).then(|| json!({"scene":scene,"caught":true,"catches":12,"species":4,"purple":2,"gold":1,"radiant":0,"top":[]})),
         native_summary: Some(json!({
             "scene":scene,"width":484,"height":115,"theme":theme,"opacity":0.94,"today":false,"locked":true,
             "show_dot":false,"danger":false,"session":title,"version":"","delta":"",
             "labels":["已钓鱼数","实际效率","预估效率","预计收益"],
             "values":["100条","100.0/时","100.0/时","≈2,022"],
-            "metrics":[["本场","12"],["种类","4"],["紫色","2"],["金色","1"],["焕彩","0"]],
+            "metricLabels":["本场","种类","紫色","金色","焕彩"],"rankNames":[],
             "status":if fish {"钓鱼中"} else {"新增 2"},
             "detail":"抛竿 100 次","progress":0.5,"accent":3718648
         })),
@@ -401,4 +401,19 @@ fn desktop_drag_and_reconnect() {
         let _ = SetThreadDpiAwarenessContext(previous);
     }
     assert!(done, "did not observe the required drag/reconnect sequence");
+}
+
+#[test]
+fn one_rebuild_preserves_drawer_then_stops_on_repeated_failure() {
+    let mut host = Host::default();
+    host.input.expanded = true;
+    host.input.page = 2;
+    host.input.pending = Some(input::Action::Lock);
+    host.protected = Some(true);
+    host.presentation_failed();
+    assert!(!host.fallback && host.input.expanded);
+    assert_eq!(host.input.page, 2);
+    assert!(host.protected.is_none() && host.input.pending.is_none());
+    host.presentation_failed();
+    assert!(host.fallback && host.popup.is_none());
 }

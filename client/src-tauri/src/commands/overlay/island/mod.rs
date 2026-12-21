@@ -41,11 +41,28 @@ pub(super) struct Host {
     last: Option<(Capsule, (i32, i32))>,
     protected: Option<bool>,
     fallback: bool,
+    rebuild_attempted: bool,
     input: input::Input,
     scale: f64,
 }
 
 impl Host {
+    // Drop the failed surface before retrying on the next coordinator tick.
+    // Preserve analysis, paging and frozen history, never stale pointer actions.
+    fn presentation_failed(&mut self) {
+        if let Some(popup) = self.popup.take() {
+            self.input.cancel(popup.0);
+        }
+        self.input.pending = None;
+        self.last = None;
+        self.protected = None;
+        if self.rebuild_attempted {
+            self.fallback();
+        } else {
+            self.rebuild_attempted = true;
+        }
+    }
+
     pub(super) fn fallback(&mut self) {
         self.hide();
         // Sticky until this coordinator exits. Never rebuild over a live WebView.
@@ -218,6 +235,7 @@ impl Host {
                     SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
                 )?;
             }
+            self.rebuild_attempted = false;
             self.last = Some((frame, pos));
             Ok(())
         }

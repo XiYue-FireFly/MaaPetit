@@ -18,12 +18,62 @@ fn numbers<const N: usize>(v: &serde_json::Value, start: usize, count: usize) ->
         .collect()
 }
 
+type HarvestPanel = (Vec<(String, String)>, Vec<String>);
+
+// Only the committed snapshot supplies counts. Translations never carry totals.
+fn harvest_panel(h: &serde_json::Value, copy: &serde_json::Value) -> Option<HarvestPanel> {
+    if !h["caught"].as_bool()? {
+        return Some((vec![], vec![copy["attempt"].as_str()?.to_owned()]));
+    }
+    let mut metrics = Vec::with_capacity(5);
+    for (i, key) in ["catches", "species", "purple", "gold", "radiant"]
+        .iter()
+        .enumerate()
+    {
+        let label = copy["metricLabels"][i].as_str()?;
+        if label.len() > 128 {
+            return None;
+        }
+        metrics.push((label.to_owned(), h[*key].as_u64()?.to_string()));
+    }
+    let top = h["top"].as_array()?;
+    if top.len() > 4 || top.len() != copy["rankNames"].as_array()?.len() {
+        return None;
+    }
+    let mut rows = Vec::with_capacity(top.len());
+    for (i, row) in top.iter().enumerate() {
+        let name = copy["rankNames"][i].as_str()?;
+        rows.push(format!("{}.   {}   × {}", i + 1, name, row[1].as_u64()?));
+    }
+    Some((metrics, rows))
+}
+
+#[cfg(test)]
+#[test]
+fn harvest_uses_committed_counts_only() {
+    use serde_json::json;
+    let copy = json!({"metricLabels":["session","species","purple","gold","radiant"],
+        "rankNames":["starfish"], "attempt":"attempt"});
+    let mut h = json!({"caught":true,"catches":3,"species":1,"purple":0,"gold":1,
+        "radiant":0,"top":[["海星",3]]});
+    let (metrics, rows) = harvest_panel(&h, &copy).unwrap();
+    assert_eq!(metrics[0].1, "3");
+    assert_eq!(rows, ["1.   starfish   × 3"]);
+    h["gold"] = json!(-1);
+    assert!(harvest_panel(&h, &copy).is_none());
+    h["caught"] = json!(false);
+    assert_eq!(
+        harvest_panel(&h, &copy),
+        Some((vec![], vec!["attempt".into()]))
+    );
+}
+
 pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
-    if o.island_collapse_mode != "pinned-header" || o.island_auto_expand_on_fishing {
+    if o.island_collapse_mode != "pinned-header" {
         return None;
     }
     let input = o.native_summary.as_ref()?;
-    let mut f: Capsule = serde_json::from_value(input.clone()).ok()?;
+    let mut f: Capsule = serde::Deserialize::deserialize(input).ok()?;
     f.height = 115;
     f.opacity = (o.opacity as f32).clamp(0.45, 0.95);
     f.locked = o.click_through_locked;
@@ -33,11 +83,12 @@ pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
         {
             return None;
         }
-        let metrics: Vec<(String, String)> =
-            serde_json::from_value(input.get("metrics")?.clone()).ok()?;
-        if metrics.len() > 5 || metrics.iter().any(|(k, v)| k.len() > 128 || v.len() > 64) {
-            return None;
-        }
+        let (metrics, _) = harvest_panel(h, input)?;
+        f.accent = if h["scene"] == "shore" {
+            0x38bdf8
+        } else {
+            0x10b981
+        };
         f.height = if metrics.is_empty() { 42 } else { 82 };
         f.panel = Some(Panel::Harvest { metrics });
     } else if input["scene"] != "fish" {
@@ -46,21 +97,27 @@ pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
     Some(f)
 }
 
-pub(in crate::commands::overlay) fn tick(host: &mut Host, app: &tauri::AppHandle) -> Option<bool> {
-    let Some(o) = model::native_request() else {
+pub(in crate::commands::overlay) fn tick(
+    host: &mut Host,
+    app: &tauri::AppHandle,
+    request: &mut model::NativeRequest,
+) -> Option<bool> {
+    let Some(o) = request.current() else {
         host.hide();
         return None;
     };
     if !host.available() {
         return None;
     }
-    let Some(mut f) = frame(&o) else {
+    let Some(mut f) = frame(o) else {
         host.fallback();
         return None;
     };
     if let Some(data) = o.native_summary.as_ref() {
         let scene = data["scene"].as_str().unwrap_or_default();
         host.switch_scene(scene);
+        host.input
+            .sync_fishing(o.fishing_active, o.island_auto_expand_on_fishing, f.locked);
         let source = data;
         if host.input.expanded {
             let fish = scene == "fish";
@@ -70,7 +127,15 @@ pub(in crate::commands::overlay) fn tick(host: &mut Host, app: &tauri::AppHandle
             } else {
                 0
             };
-            let tabs = &source["tabs"];
+            let harvest_tabs;
+            let tabs = if fish {
+                &source["tabs"]
+            } else {
+                let (_, rows) = harvest_panel(o.harvest.as_ref()?, source)?;
+                harvest_tabs =
+                    serde_json::json!([{"title":source["metricLabels"][0], "rows":rows}]);
+                &harvest_tabs
+            };
             let controls = if fish {
                 ["实时趋势", "场次对比", "版本对比", "策略分析"]
                     .iter()
@@ -148,11 +213,11 @@ pub(in crate::commands::overlay) fn tick(host: &mut Host, app: &tauri::AppHandle
     };
     if host
         .show(f, rect, avoid, o.anti_capture, |w, h, s| {
-            model::compute_fishing_anchor_position(rect, w, h, s, &o, None, None, None)
+            model::compute_fishing_anchor_position(rect, w, h, s, o, None, None, None)
         })
         .is_err()
     {
-        host.fallback();
+        host.presentation_failed();
     }
     host.send(app, false, o.is_desktop_mode(), rect);
     host.available()

@@ -194,13 +194,15 @@ fn ensure_coordinator_running(app: &AppHandle) {
 
             #[cfg(windows)]
             let mut host = super::super::island::Host::default();
+            #[cfg(windows)]
+            let mut request = super::model::NativeRequest::default();
             loop {
                 let existing = app_handle.get_webview_window(OVERLAY_WINDOW_LABEL);
                 let window_exists = existing.is_some();
 
                 #[cfg(windows)]
                 if !window_exists {
-                    if let Some(telemetry) = super::super::island::business::tick(&mut host, &app_handle) {
+                    if let Some(telemetry) = super::super::island::business::tick(&mut host, &app_handle, &mut request) {
                         if telemetry != last_island_telemetry {
                             super::super::debug::set_fishing_island_telemetry_consumer(&app_handle, telemetry);
                             last_island_telemetry = telemetry;

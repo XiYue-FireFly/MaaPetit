@@ -1267,10 +1267,57 @@ pub(super) fn sync(options: FishingOverlayOptions) -> Option<bool> {
     Some(need)
 }
 #[cfg(windows)]
-pub(in crate::commands::overlay) fn native_request() -> Option<FishingOverlayOptions> {
-    let st = lock_unpoisoned(&state_pair().0);
-    (!st.shutdown && st.options.enabled && st.options.visible && st.options.ui_mode == "dynamic-island" && !st.options.preview).then(|| st.options.clone())
+#[derive(Default)]
+pub(in crate::commands::overlay) struct NativeRequest {
+    cached: Option<(u64, FishingOverlayOptions)>,
 }
+
+#[cfg(windows)]
+impl NativeRequest {
+    pub(in crate::commands::overlay) fn current(&mut self) -> Option<&FishingOverlayOptions> {
+        self.read(&lock_unpoisoned(&state_pair().0))
+    }
+
+    fn read(&mut self, st: &OverlayState) -> Option<&FishingOverlayOptions> {
+        let o = &st.options;
+        if st.shutdown || !o.enabled || !o.visible || o.ui_mode != "dynamic-island" || o.preview {
+            self.cached = None;
+            return None;
+        }
+        // Drag and measurement can change geometry between configuration revisions.
+        if self.cached.as_ref().is_none_or(|(rev, old)| {
+            *rev != st.options_revision || old.position != o.position
+                || old.custom_x != o.custom_x || old.custom_y != o.custom_y
+                || old.desktop_custom_x != o.desktop_custom_x
+                || old.desktop_custom_y != o.desktop_custom_y
+                || old.header_height != o.header_height
+        }) {
+            self.cached = Some((st.options_revision, o.clone()));
+        }
+        self.cached.as_ref().map(|(_, options)| options)
+    }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn native_request_tracks_drag_revision_and_shutdown() {
+    let mut st = OverlayState::default();
+    st.options.enabled = true;
+    st.options.visible = true;
+    st.options.ui_mode = "dynamic-island".into();
+    st.options.preview = false;
+    let mut cache = NativeRequest::default();
+    assert!(cache.read(&st).is_some());
+    st.options.desktop_custom_x = Some(-500.);
+    assert_eq!(cache.read(&st).unwrap().desktop_custom_x, Some(-500.));
+    st.options_revision += 1;
+    st.options.native_summary = Some(serde_json::json!({"scene":"shore"}));
+    assert_eq!(cache.read(&st).unwrap().native_summary, st.options.native_summary);
+    st.shutdown = true;
+    assert!(cache.read(&st).is_none());
+    assert!(cache.cached.is_none());
+}
+
 pub(super) fn snapshot() -> FishingOverlayOptions {
     let (lock, _) = state_pair();
     let st = lock_unpoisoned(lock);

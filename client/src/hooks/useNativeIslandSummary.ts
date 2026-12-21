@@ -102,16 +102,10 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
       const latest = harvest.caught ? localizedCreatureName(harvest.name, uiLanguage()) : t('harvestIsland.attempt');
       return { ...base, scene: harvest.scene, session: title + ' · ' + latest,
         status: harvest.caught ? t('stats.harvest.common.newCount', { n: harvest.discoveries }) : '',
-        accent: harvest.scene === 'shore' ? 0x38bdf8 : 0x10b981,
-        tabs: [{ title: t('harvestIsland.session'), rows: harvest.caught
-          ? harvest.top.map(([name, count], index) =>
-              (index + 1) + '.   ' + (localizedCreatureName(name, uiLanguage()) || name) + '   × ' + count)
-          : [t('harvestIsland.attempt')] }],
-        metrics: harvest.caught ? [
-          [t('harvestIsland.session'), String(harvest.catches)], [t('harvestIsland.species'), String(harvest.species)],
-          [t('stats.harvest.rarity.purple'), String(harvest.purple)], [t('stats.harvest.rarity.gold'), String(harvest.gold)],
-          [t('stats.harvest.rarity.radiant'), String(harvest.radiant)],
-        ] : [] };
+        accent: 0, metricLabels: [t('harvestIsland.session'), t('harvestIsland.species'),
+          t('stats.harvest.rarity.purple'), t('stats.harvest.rarity.gold'), t('stats.harvest.rarity.radiant')],
+        rankNames: harvest.caught ? harvest.top.map(([name]) => localizedCreatureName(name, uiLanguage()) || name) : [],
+        attempt: t('harvestIsland.attempt') };
     }
     if (!vm || !drawer) return null;
     const live = buildIslandLiveActivity(telemetry, vm, active, false);

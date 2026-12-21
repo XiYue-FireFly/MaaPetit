@@ -32,6 +32,7 @@ pub(super) struct Input {
     down: Option<(POINT, (i32, i32), Action)>,
     pub drag: Option<(i32, i32)>,
     pub expanded: bool,
+    fishing_active: bool,
     pub hover: Option<std::time::Instant>,
     pub auto: bool,
     pub suppress_hover: bool,
@@ -48,6 +49,40 @@ pub(super) struct Input {
     pub frozen: Option<TraceSnapshot>,
     pub pending: Option<Action>,
     pub scene: String,
+}
+
+impl Input {
+    pub(super) fn sync_fishing(&mut self, active: bool, expand: bool, locked: bool) {
+        if locked {
+            self.expanded = false;
+            self.auto = false;
+            self.hover = None;
+        } else if active && !self.fishing_active && expand {
+            self.expanded = true;
+            self.auto = false;
+            self.hover = None;
+            self.page = 0;
+        }
+        self.fishing_active = active;
+    }
+}
+
+#[test]
+fn auto_expand_only_on_start_and_respect_manual_collapse() {
+    let mut input = Input::default();
+    input.sync_fishing(true, true, false);
+    assert!(input.expanded);
+    input.expanded = false;
+    input.sync_fishing(true, true, false);
+    assert!(!input.expanded);
+    input.sync_fishing(false, true, false);
+    input.sync_fishing(true, true, true);
+    assert!(!input.expanded);
+    input.sync_fishing(true, true, false);
+    assert!(!input.expanded);
+    input.sync_fishing(false, true, false);
+    input.sync_fishing(true, true, false);
+    assert!(input.expanded);
 }
 
 pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {

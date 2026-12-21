@@ -352,7 +352,7 @@ pub(in crate::commands::overlay) fn tick(
         })
         .is_err()
     {
-        host.fallback();
+        host.presentation_failed();
     }
     host.send(app, true, o.desktop, rect);
     host.available()
