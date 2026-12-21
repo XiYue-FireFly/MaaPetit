@@ -84,6 +84,24 @@ pub(crate) struct Metric {
     pub improvement: f64,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct VersionPage {
+    pub cards: Vec<VersionCard>,
+    pub page: String,
+    pub count: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct VersionCard {
+    pub title: String,
+    pub summary: String,
+    pub rate: String,
+    pub detail: String,
+    pub fraction: f32,
+    pub best: bool,
+    pub delta: Option<f64>,
+}
+
 #[derive(Clone, PartialEq,Default)]
 pub(crate) struct Drawer {
     pub details: Vec<String>,
@@ -91,6 +109,9 @@ pub(crate) struct Drawer {
     pub filters: Vec<String>,
     pub trend: Vec<[f32;5]>,
     pub history: Option<History>,
+    pub versions: Option<VersionPage>,
+    pub strategy: Option<[String;3]>,
+    pub mode: usize,
     pub metrics: Vec<Metric>,
     pub hidden: u8,
     pub point: Option<usize>,

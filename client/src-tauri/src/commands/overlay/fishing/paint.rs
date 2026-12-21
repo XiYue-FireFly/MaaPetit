@@ -440,7 +440,123 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                 text(label, area, 10., bold, rgb, true)?;
             }
         }
-        if let Some(history) = &drawer.history {
+        if let Some(versions) = &drawer.versions {
+            text(
+                &format!("版本对比 ({}个版本)", versions.count),
+                rect(16., y + 42., 210., 23.),
+                10.5,
+                bold,
+                ink,
+                false,
+            )?;
+            for (i, name) in ["全部", "海岸", "街市", "鱼塘", "定点", "常驻"]
+                .iter()
+                .enumerate()
+            {
+                let area = rect(259. + 35. * i as f32, y + 45., 33., 18.);
+                if drawer.mode == i {
+                    panel(area, 7., color(sky, 0.12), color(sky, 0.18));
+                }
+                text(
+                    name,
+                    area,
+                    9.5,
+                    bold,
+                    if drawer.mode == i { sky } else { muted },
+                    true,
+                )?;
+            }
+            for (i, v) in versions.cards.iter().enumerate() {
+                let top = y + 71. + 76. * i as f32;
+                card(rect(15., top, 454., 70.));
+                text(
+                    &v.title,
+                    rect(26., top + 3., 100., 23.),
+                    11.,
+                    bold,
+                    if v.best { amber } else { sky },
+                    false,
+                )?;
+                text(
+                    &v.summary,
+                    rect(128., top + 3., 155., 23.),
+                    10.,
+                    medium,
+                    muted,
+                    false,
+                )?;
+                text(
+                    &v.rate,
+                    rect(284., top + 3., 83., 23.),
+                    12.,
+                    bold,
+                    ink,
+                    true,
+                )?;
+                if let Some(delta) = v.delta {
+                    let rgb = if delta < 0. {
+                        pick(0xd61b53, 0xff849e)
+                    } else if delta > 0. {
+                        green
+                    } else {
+                        muted
+                    };
+                    let area = rect(375., top + 6., 80., 17.);
+                    panel(area, 8., color(rgb, 0.12), color(rgb, 0.2));
+                    text(&format!("{delta:+.1}%"), area, 10., bold, rgb, true)?;
+                }
+                panel(
+                    rect(26., top + 30., 430., 6.),
+                    3.,
+                    color(muted, 0.18),
+                    color(0, 0.),
+                );
+                gradient(
+                    target,
+                    rect(26., top + 30., 430. * v.fraction, 6.),
+                    if v.best { amber } else { sky },
+                    0x38dbab,
+                    false,
+                )?;
+                text(
+                    &v.detail,
+                    rect(26., top + 39., 356., 25.),
+                    10.,
+                    medium,
+                    ink,
+                    false,
+                )?;
+                if v.best {
+                    text(
+                        "效率最佳",
+                        rect(382., top + 39., 74., 25.),
+                        10.,
+                        bold,
+                        amber,
+                        true,
+                    )?;
+                }
+            }
+            for (x, label) in [(105., "‹"), (264., "›")] {
+                text(label, rect(x, h - 29., 42., 26.), 18., bold, ink, true)?;
+            }
+            text(
+                &versions.page,
+                rect(152., h - 23., 110., 18.),
+                10.,
+                medium,
+                muted,
+                true,
+            )?;
+            text(
+                &drawer.more,
+                rect(399., h - 29., 72., 24.),
+                11.,
+                bold,
+                sky,
+                true,
+            )?;
+        } else if let Some(history) = &drawer.history {
             let purple = pick(0x9333ea, 0xd8b4fe);
             let red = pick(0xd61b53, 0xff849e);
             let tint = |area, rgb| panel(area, 7., color(rgb, 0.12), color(rgb, 0.18));
@@ -847,7 +963,41 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                     text(label, a, 10., medium, ink, true)?;
                 }
             }
-            let top = y + if trend {
+            if let Some([label, winner, minimum]) = &drawer.strategy {
+                panel(
+                    rect(15., y + 72., 454., 76.),
+                    12.,
+                    color(green, 0.08),
+                    color(green, 0.26),
+                );
+                text(
+                    label,
+                    rect(27., y + 76., 425., 21.),
+                    10.,
+                    bold,
+                    muted,
+                    false,
+                )?;
+                text(
+                    winner,
+                    rect(27., y + 96., 425., 25.),
+                    12.,
+                    bold,
+                    green,
+                    false,
+                )?;
+                text(
+                    minimum,
+                    rect(27., y + 121., 425., 21.),
+                    10.,
+                    medium,
+                    muted,
+                    false,
+                )?;
+            }
+            let top = y + if drawer.strategy.is_some() {
+                159.
+            } else if trend {
                 215.
             } else if fish || drawer.debug {
                 69.

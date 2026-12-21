@@ -16,6 +16,7 @@ mod comparison;
 pub(super) mod diagnostics;
 mod filters;
 mod input;
+mod strategy;
 
 pub(super) fn enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -45,6 +46,7 @@ pub(super) struct Host {
     rebuild_attempted: bool,
     input: input::Input,
     comparison: comparison::Cache,
+    versions: comparison::Versions,
     scale: f64,
 }
 
@@ -57,6 +59,7 @@ impl Host {
         }
         self.input.pending = None;
         self.comparison = Default::default();
+        self.versions = Default::default();
         self.last = None;
         self.protected = None;
     }
@@ -81,6 +84,7 @@ impl Host {
     pub(super) fn hide(&mut self) {
         self.input = Default::default();
         self.comparison = Default::default();
+        self.versions = Default::default();
         self.popup.take();
         self.last = None;
         self.protected = None;
@@ -97,6 +101,7 @@ impl Host {
         self.last = None;
         self.input = Default::default();
         self.comparison = Default::default();
+        self.versions = Default::default();
         self.input.scene = scene.to_owned();
         if scene == "fish" {
             self.input.update(input::Action::Scope(false));

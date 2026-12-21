@@ -453,9 +453,7 @@ export interface VersionComparisonRow {
   latestStartedMs: number;
 }
 
-export function buildVersionComparison(
-  sessions: readonly ComparableFishingSession[],
-): VersionComparisonRow[] {
+export function groupFishingVersions(sessions: readonly ComparableFishingSession[]) {
   if (sessions.length === 0) return [];
 
   interface Acc {
@@ -520,8 +518,13 @@ export function buildVersionComparison(
     }
   }
 
-  const rows: VersionComparisonRow[] = [...groups.values()]
-    .sort((a, b) => compareAppVersionDesc(a.versionKey, b.versionKey))
+  return [...groups.values()].sort((a, b) => compareAppVersionDesc(a.versionKey, b.versionKey));
+}
+
+export function buildVersionComparison(
+  sessions: readonly ComparableFishingSession[],
+): VersionComparisonRow[] {
+  const rows: VersionComparisonRow[] = groupFishingVersions(sessions)
     .map((acc) => {
       const avgCph =
         acc.validCphSecs >= 30 && acc.validCphCatches > 0

@@ -1,11 +1,9 @@
-import { computeWeightedAverageCph, buildVersionComparison, extractComparableSessions, formatAppVersionTag } from './fishingComparison';
-import { compareStrategies, minimum, strategyScopes } from './fishingStrategy';
+import { computeWeightedAverageCph, groupFishingVersions, extractComparableSessions, formatAppVersionTag } from './fishingComparison';
+import { strategyGroups, minimum, strategyScopes } from './fishingStrategy';
 import type { FishingStatsResponse } from './fishingStats';
 
 const modes = ['all', 'coastal', 'bazaar_bridge', 'inland_lake', 'spot', 'assist'] as const;
 const labels = ['全部', '海岸', '街市', '鱼塘', '定点', '常驻'];
-const signed = (n: number | null) => n == null ? '—' : (n > 0 ? '+' : '') + n.toFixed(1) + '%';
-
 export const initialAnalysis = { tab: 0, mode: 0, b: 0, scope: 0, goal: 0, view: 0, today: false };
 // Keep the original calculators and sample eligibility. Only send display data.
 export function analysisPanel(stats: FishingStatsResponse | null, s: typeof initialAnalysis) {
@@ -16,8 +14,8 @@ export function analysisPanel(stats: FishingStatsResponse | null, s: typeof init
     if (!scopes.length) return { tab, filters: [], rows: ['还没有可分析的策略记录', '在鱼塘或海岸完成至少 30 秒的抛竿钓鱼后查看。'] };
     const [name, scope] = scopes[s.scope % scopes.length];
     const goal = s.goal ? 'rate' : 'speed';
-    const result = compareStrategies(scope, goal);
-    const { winner, overall, route, cast, pair, version, session } = result;
+    const result = strategyGroups(scope, goal);
+    const { overall, route, cast, pair, version, session } = result;
     const views = scope.pond ? ['总览', '寻路', '抛竿', '搭配'] : ['总览', '抛竿'];
     const view = views[s.view % views.length];
     const value = (n: number) => n.toFixed(1) + (s.goal ? '%' : ' 条/时');
@@ -26,20 +24,25 @@ export function analysisPanel(stats: FishingStatsResponse | null, s: typeof init
       ? summary.flatMap(([tag, r]) => r ? [tag + '   ·   ' + r.name + '   ' + value(r[goal])] : [])
       : (view === '寻路' ? route : view === '抛竿' ? cast : pair).map(r =>
           r.name + '   ·   ' + value(r[goal]) + '   ·   ' + r.count + ' 场 / ' + r.attempts + ' 竿' + (r.ready ? '' : '   样本不足'));
-    return { tab, filters: [name, s.goal ? '上鱼率优先' : '效率优先', view], rows: [
-      winner ? '推荐   ' + winner.name + '   ·   ' + value(winner[goal]) : '暂无明确推荐   ·   需两组达标且成绩不同',
-      '历史 ' + overall.count + ' 场   ·   均值 ' + value(overall[goal]) + '   ·   门槛 ' + minimum.sessions + ' 场 / ' + minimum.casts + ' 竿 / ' + minimum.seconds / 60 + ' 分',
-      ...rows] };
+    return { tab, filters: [name, s.goal ? '上鱼率优先' : '效率优先', view], rows,
+      strategy: {
+        minimum, pond: scope.pond, rate: goal === 'rate', count: overall.count, average: overall[goal],
+        candidates: pair.map(r => ({ name: r.name, count: r.count, attempts: r.attempts,
+          seconds: r.seconds, score: r[goal] })),
+      },
+    };
   }
   const sessions = extractComparableSessions(stats, { modeFilter: modes[s.mode] });
   const filters = [labels[s.mode]];
   if (tab === 2 && !sessions.length) return { tab, filters, rows: ['暂无可对比场次'] };
   if (tab === 2) {
-    const versions = buildVersionComparison(sessions);
-    return { tab, filters, rows: versions.flatMap(v => [
-      formatAppVersionTag(v.appVersion) + '   ·   ' + v.sessionCount + ' 场   ·   ' + v.avgCph.toFixed(1) + ' 条/时   ·   较前版 ' + signed(v.deltaCphPctVsPrev),
-      '上鱼率 ' + v.catchRatePct.toFixed(1) + '%   ·   失败率 ' + v.failRatePct.toFixed(1) + '%   ·   收益 ' + Math.round(v.avgRevenuePerHour) + '/时',
-    ]) };
+    const versions = groupFishingVersions(sessions).map(v => ({
+      title: v.appVersion ? formatAppVersionTag(v.appVersion) : '历史未标记版本',
+      count: v.sessionCount, catches: v.totalCatches, casts: v.totalCasts, failures: v.totalFailures,
+      seconds: v.totalDurationSecs, validCatches: v.validCphCatches, validSeconds: v.validCphSecs,
+      revenue: v.validRevTotal, revenueSeconds: v.validRevSecs,
+    }));
+    return { tab, filters, mode: s.mode, versions, rows: [] };
   }
   const count = sessions.length;
   const a = sessions[0];

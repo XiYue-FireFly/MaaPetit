@@ -69,6 +69,7 @@ pub(super) struct Input {
     pub drag: Option<(i32, i32)>,
     pub expanded: bool,
     pub extra: bool,
+    pub version_page: usize,
     fishing_active: bool,
     analysis: Analysis,
     analysis_dirty: bool,
@@ -137,6 +138,13 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
             if !drawer.debug && drawer.controls.len() == 4 {
                 if row < 36 {
                     return Action::Analysis(((x - 15).clamp(0, 453) / 114) as usize);
+                }
+                if drawer.versions.is_some() && (39..69).contains(&row) {
+                    return if (258..468).contains(&x) {
+                        Action::Mode(((x - 258) / 35) as u8)
+                    } else {
+                        Action::FirstPage
+                    };
                 }
                 if let Some(history) = &drawer.history {
                     if (39..69).contains(&row) && (258..468).contains(&x) {
@@ -251,6 +259,7 @@ impl Input {
                 self.auto = false;
             }
             Action::Mode(mode) => {
+                self.version_page = 0;
                 self.analysis.mode = mode;
                 self.analysis.b = 0;
                 self.analysis_dirty = true;
@@ -263,6 +272,7 @@ impl Input {
                 self.auto = false;
             }
             Action::Analysis(i) => {
+                self.version_page = 0;
                 self.analysis.change(i);
                 self.analysis_dirty = true;
                 self.page = 0;
@@ -277,6 +287,9 @@ impl Input {
                 self.analysis.today = today;
                 self.analysis_dirty = true;
                 self.page = 0;
+            }
+            Action::Scroll(n) if self.expanded && self.analysis.tab == 2 => {
+                self.version_page = self.version_page.saturating_add_signed(n as isize);
             }
             Action::Scroll(n) if self.expanded => {
                 self.page = self.page.saturating_add_signed(n as isize)

@@ -113,6 +113,42 @@ pub(in crate::commands::overlay) fn tick(
         host.fallback();
         return None;
     };
+    f = compose(host, o, f)?;
+    let anchor = if o.is_desktop_mode() {
+        let point = o
+            .desktop_custom_x
+            .zip(o.desktop_custom_y)
+            .filter(|_| o.position == "custom")
+            .map(|(x, y)| (x.round() as i32, y.round() as i32));
+        resolve_desktop_overlay_anchor(None, point)
+    } else {
+        resolve_overlay_anchor(None)
+    };
+    let (rect, avoid) = match anchor {
+        OverlayAnchor::DesktopFree {
+            work_area,
+            game_foreground_rect,
+        } => (work_area, game_foreground_rect),
+        OverlayAnchor::GameActive(r) => (r, None),
+        _ => {
+            host.release_surface();
+            return Some(o.watch_harvest);
+        }
+    };
+    if host
+        .show(f, rect, avoid, o.anti_capture, |w, h, s| {
+            model::compute_fishing_anchor_position(rect, w, h, s, o, None, None, None)
+        })
+        .is_err()
+    {
+        host.presentation_failed();
+    }
+    host.send(app, false, o.is_desktop_mode(), rect);
+    host.available()
+        .then_some(o.watch_harvest || (host.last.is_some() && o.harvest.is_none()))
+}
+
+fn compose(host: &mut Host, o: &FishingOverlayOptions, mut f: Capsule) -> Option<Capsule> {
     if let Some(data) = o.native_summary.as_ref() {
         let scene = data["scene"].as_str().unwrap_or_default();
         host.switch_scene(scene);
@@ -127,6 +163,9 @@ pub(in crate::commands::overlay) fn tick(
             } else {
                 0
             };
+            if tab != 2 {
+                host.versions = Default::default();
+            }
             let harvest_tabs;
             let tabs = if fish {
                 &source["tabs"]
@@ -198,45 +237,51 @@ pub(in crate::commands::overlay) fn tick(
                     if tab == 1 {
                         drawer.history = serde::Deserialize::deserialize(&analysis["history"]).ok();
                         f.height = if host.input.extra { 594 } else { 520 };
+                    } else if tab == 2 {
+                        drawer.versions = host
+                            .versions
+                            .page(&analysis["versions"], &mut host.input.version_page);
+                        if drawer.versions.is_some() {
+                            f.height = 520;
+                            drawer.mode = analysis["mode"].as_u64().unwrap_or_default() as usize;
+                        }
+                    } else if tab == 3 {
+                        drawer.strategy = super::strategy::recommend(&analysis["strategy"]);
+                        f.height = 520;
+                    } else {
+                        f.height += 32;
                     }
-                    f.height += 32;
                 }
                 f.height = f.height.max(438);
             }
         } else {
             host.comparison = Default::default();
+            host.versions = Default::default();
         }
     }
-    let anchor = if o.is_desktop_mode() {
-        let point = o
-            .desktop_custom_x
-            .zip(o.desktop_custom_y)
-            .filter(|_| o.position == "custom")
-            .map(|(x, y)| (x.round() as i32, y.round() as i32));
-        resolve_desktop_overlay_anchor(None, point)
-    } else {
-        resolve_overlay_anchor(None)
+    Some(f)
+}
+
+#[test]
+fn session_drawer_uses_exact_logical_height() {
+    let o = FishingOverlayOptions {
+        native_summary: Some(serde_json::json!({"scene":"fish","analysis":{"tab":1}})),
+        ..Default::default()
     };
-    let (rect, avoid) = match anchor {
-        OverlayAnchor::DesktopFree {
-            work_area,
-            game_foreground_rect,
-        } => (work_area, game_foreground_rect),
-        OverlayAnchor::GameActive(r) => (r, None),
-        _ => {
-            host.release_surface();
-            return Some(o.watch_harvest);
-        }
-    };
-    if host
-        .show(f, rect, avoid, o.anti_capture, |w, h, s| {
-            model::compute_fishing_anchor_position(rect, w, h, s, o, None, None, None)
-        })
-        .is_err()
-    {
-        host.presentation_failed();
+    let mut host = Host::default();
+    host.switch_scene("fish");
+    host.input.expanded = true;
+    for (extra, expected) in [(false, 520), (true, 594)] {
+        host.input.extra = extra;
+        let frame = compose(
+            &mut host,
+            &o,
+            Capsule {
+                height: 115,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(frame.height, expected);
     }
-    host.send(app, false, o.is_desktop_mode(), rect);
-    host.available()
-        .then_some(o.watch_harvest || (host.last.is_some() && o.harvest.is_none()))
 }

@@ -49,7 +49,7 @@ impl Session {
     }
 }
 
-use super::super::fishing::native::Metric;
+use super::super::fishing::native::{Metric, VersionCard, VersionPage};
 type Comparison = Vec<Metric>;
 
 // One numeric pair per open drawer. Telemetry refreshes do not change the pair.
@@ -121,6 +121,146 @@ fn compare([a, b]: &[Session; 2]) -> Comparison {
             }
         })
         .collect()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Group {
+    title: String,
+    count: usize,
+    catches: f64,
+    casts: f64,
+    failures: f64,
+    seconds: f64,
+    valid_catches: f64,
+    valid_seconds: f64,
+    revenue: f64,
+    revenue_seconds: f64,
+}
+
+impl Group {
+    fn efficiency(&self) -> f64 {
+        if self.valid_seconds >= 30. {
+            tenth(self.valid_catches / (self.valid_seconds / 3600.))
+        } else {
+            0.
+        }
+    }
+}
+
+// Keep just the four visible cards; a fifth group supplies the page-boundary delta.
+#[derive(Default)]
+pub(super) struct Versions {
+    cached: Option<(serde_json::Value, usize, VersionPage)>,
+}
+
+impl Versions {
+    pub(super) fn page(
+        &mut self,
+        data: &serde_json::Value,
+        page: &mut usize,
+    ) -> Option<VersionPage> {
+        let count = data.as_array()?.len();
+        if count == 0 {
+            return None;
+        }
+        let pages = count.div_ceil(4);
+        *page = (*page).min(pages - 1);
+        if let Some((source, previous, result)) = &self.cached {
+            if *previous == *page && source == data {
+                return Some(result.clone());
+            }
+        }
+        let groups = Vec::<Group>::deserialize(data).ok()?;
+        let mut peak = 0.;
+        let mut best = None;
+        for (i, g) in groups.iter().enumerate() {
+            if g.efficiency() > peak {
+                peak = g.efficiency();
+                best = Some(i);
+            }
+        }
+        let cards = groups
+            .iter()
+            .enumerate()
+            .skip(*page * 4)
+            .take(4)
+            .map(|(i, g)| {
+                let speed = g.efficiency();
+                let rate = |n| {
+                    if g.casts > 0. {
+                        tenth(n / g.casts * 100.).min(100.)
+                    } else {
+                        0.
+                    }
+                };
+                let income = if g.revenue_seconds >= 30. {
+                    (g.revenue / (g.revenue_seconds / 3600.)).round()
+                } else {
+                    0.
+                };
+                let previous = groups.get(i + 1).map(Group::efficiency).unwrap_or_default();
+                VersionCard {
+                    title: g.title.chars().take(64).collect(),
+                    summary: format!(
+                        "{} 场 · {} 条 · {:.0} 分",
+                        g.count,
+                        g.catches,
+                        (g.seconds / 60.).round()
+                    ),
+                    rate: if speed > 0. {
+                        format!("{speed:.1}/时")
+                    } else {
+                        "—".into()
+                    },
+                    detail: format!(
+                        "上鱼率 {:.1}%       失败率 {:.1}%       时均收益 ≈{income:.0}",
+                        rate(g.catches),
+                        rate(g.failures)
+                    ),
+                    fraction: if speed > 0. {
+                        (speed / peak).max(0.1) as f32
+                    } else {
+                        0.04
+                    },
+                    best: count > 1 && best == Some(i),
+                    delta: (speed > 0. && previous > 0.)
+                        .then(|| tenth((speed - previous) / previous * 100.)),
+                }
+            })
+            .collect();
+        let result = VersionPage {
+            cards,
+            count,
+            page: format!("{} / {}", *page + 1, pages),
+        };
+        self.cached = Some((data.clone(), *page, result.clone()));
+        Some(result)
+    }
+}
+
+#[test]
+fn version_cards_compare_across_pages_and_keep_first_best() {
+    let data = serde_json::Value::Array(
+        [20, 20, 15, 12, 10]
+            .map(|n| {
+                serde_json::json!({
+                    "title":"v1","count":2,"catches":n,"casts":25,"failures":2,"seconds":600,
+                    "validCatches":n,"validSeconds":600,"revenue":100,"revenueSeconds":300
+                })
+            })
+            .into(),
+    );
+    let mut cache = Versions::default();
+    let mut page = 0;
+    let first = cache.page(&data, &mut page).unwrap();
+    assert!(first.cards[0].best && !first.cards[1].best);
+    assert_eq!(first.cards[0].rate, "120.0/时");
+    assert_eq!(first.cards[3].delta, Some(20.));
+    page = 99;
+    let last = cache.page(&data, &mut page).unwrap();
+    assert_eq!(last.page, "2 / 2");
+    assert_eq!(last.cards[0].delta, None);
 }
 
 #[cfg(test)]

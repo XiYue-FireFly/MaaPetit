@@ -21,15 +21,22 @@ it('sends only two numeric session samples and switches comparison modes', () =>
   expect(result?.pair).toHaveLength(2);
   expect(analysisPanel(data(1), s)?.rows).toEqual(['需至少两场记录才能对比']);
   expect(analysisPanel(data(4), { ...s, mode: 1 })?.rows).toEqual(['暂无可对比场次']);
-  expect(analysisPanel(data(4), { ...s, tab: 2 })?.rows).toHaveLength(4);
+  expect(analysisPanel(data(4), { ...s, tab: 2 })?.versions).toMatchObject([
+    { title: 'v0.3.1', count: 2, validCatches: 20, validSeconds: 600 },
+    { title: 'v0.3.0', count: 2, validCatches: 16, validSeconds: 600 },
+  ]);
   expect(analysisPanel(null, initialAnalysis)).toBeNull();
 });
 
 it('never recommends a lone sample and respects the selected goal', () => {
   const s = { ...initialAnalysis, tab: 3 };
-  expect(analysisPanel(data(3), s)?.rows[0]).toContain('暂无明确推荐');
-  expect(analysisPanel(data(4), s)?.rows[0]).toContain('分段环塘内岸');
-  expect(analysisPanel(data(4), { ...s, goal: 1 })?.rows[0]).not.toContain('分段环塘内岸');
+  const partial = analysisPanel(data(3), s)?.strategy;
+  expect(partial?.candidates.filter(r => r.count >= partial.minimum.sessions)).toHaveLength(1);
+  const speed = analysisPanel(data(4), s)?.strategy;
+  expect(speed?.candidates[0].name).toContain('分段环塘内岸');
+  const rate = analysisPanel(data(4), { ...s, goal: 1 })?.strategy;
+  expect(rate?.candidates[0].name).not.toContain('分段环塘内岸');
+  expect(rate?.rate).toBe(true);
 });
 
 it('keeps the latest session as A and exposes eight recent bars and the best other session', () => {
