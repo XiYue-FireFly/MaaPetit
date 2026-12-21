@@ -1,21 +1,15 @@
-import { useIslandTrace } from '@/utils/islandTrace';
+import { lazy, Suspense } from 'react';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
 import { resolveIslandPanels, type HarvestActivity } from '@/utils/harvestIsland';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Fish, GripHorizontal, Lock, Sparkles, Unlock } from 'lucide-react';
 
 import type { FishingStatsResponse } from '@/components/FishingReportPanel';
 import { resolveLanguagePreference, uiLanguage, type LanguagePreference } from '@/i18n';
-import {
-  FishingDynamicIsland,
-  type IslandDrawerTab,
-  type IslandVisualState,
-} from '@/components/fishing/FishingDynamicIsland';
-import { useOverlayWindowSync } from '@/hooks/useOverlayWindowSync';
+import { useFishingSurface } from '@/hooks/useFishingSurface';
 import type {
   FishingIslandCollapseMode,
   FishingIslandTheme,
@@ -31,13 +25,11 @@ import {
 } from '@/utils/fishingOverlayProtocol';
 import {
   buildFishingOverlayViewModel,
-  buildFishingOverlayViewModelForScope,
-  type FishingOverlayDataScope,
   type OverlaySpeciesItem,
 } from '@/utils/fishingOverlayStats';
 import { isTauri } from '@/utils/paths';
 
-interface OverlayBackendConfig {
+export interface OverlayBackendConfig {
   enabled: boolean;
   visible: boolean;
   position: string;
@@ -138,18 +130,13 @@ function SpeciesRow({ item }: { item: OverlaySpeciesItem }) {
 }
 
 export function FishingOverlayApp() {
-  const { t, i18n } = useTranslation();
+  const { i18n } = useTranslation();
   const [windowConfig, setConfig] = useState<OverlayBackendConfig>(DEFAULT_CONFIG);
   const [snapshot, setSnapshot] = useState<{ response: FishingStatsResponse; owner?: string } | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
-  const [islandVisualState, setIslandVisualState] = useState<IslandVisualState>('pill');
-  const [islandScope, setIslandScope] = useState<FishingOverlayDataScope>('session');
-  const [islandDrawerTab, setIslandDrawerTab] = useState<IslandDrawerTab>('realtime');
-  const rootRef = useRef<HTMLDivElement>(null);
-  const headerRef = useRef<HTMLDivElement>(null);
-  const draggingRef = useRef(false);
   const visibleRef = useRef(false);
-  const { harvest, fishing: config } = resolveIslandPanels(windowConfig);
+  const config = import.meta.env.WINDOWS_NATIVE_ISLANDS
+    ? windowConfig : resolveIslandPanels(windowConfig).fishing;
   visibleRef.current = config.visible;
   const stats = config.fishingRunId && snapshot?.owner !== config.fishingRunId ? null : snapshot?.response ?? null;
   const sessionRun = config.fishingRunId ?? snapshot?.owner;
@@ -255,86 +242,45 @@ export function FishingOverlayApp() {
     return () => window.removeEventListener('storage', updateProfit);
   }, [config.visible]);
 
-  const vm = useMemo(
-    () => buildFishingOverlayViewModel(stats, new Date(nowTick)),
-    [stats, nowTick, i18n.language],
-  );
-  const islandVm = useMemo(
-    () => buildFishingOverlayViewModelForScope(stats, islandScope, new Date(nowTick), sessionRun),
-    [stats, islandScope, nowTick, i18n.language, sessionRun],
-  );
-
-  const shown = harvest ? (harvest.caught ? harvest : null) : islandVm.activeSession;
-  useIslandTrace('island', windowConfig.visible ? (harvest?.scene ?? 'fish') : undefined,
-    shown?.sessionId, shown?.revision);
-
-  // The isolated replay host reads this only between measurement intervals.
-  useLayoutEffect(() => {
-    const probe = (globalThis as { __MAAPETIT_REPLAY__?: object }).__MAAPETIT_REPLAY__;
-    if (probe) Object.assign(probe, {
-      visible: windowConfig.visible, active: config.fishingActive,
-      revision: shown?.revision ?? 0, seq: windowConfig.configSeq,
+  const toggleClickThroughLock = useCallback(() => {
+    setConfig((prev) => {
+      const next = !prev.clickThroughLocked;
+      void emit('fishing-overlay-lock-changed', { clickThroughLocked: next });
+      return { ...prev, clickThroughLocked: next };
     });
-  }, [windowConfig.visible, config.fishingActive, windowConfig.configSeq, shown?.revision]);
-
-  const isDynamicIsland = config.uiMode === 'dynamic-island';
-
-  // 监听内容自然尺寸、DPI/文本缩放与可用区域变化，同步原生窗口物理尺寸
-  const { fitTransformStyle, requestResync } = useOverlayWindowSync({
-    rootRef,
-    headerRef,
-    sizeCommand: 'fishing_overlay_set_size',
-    layoutEvent: 'fishing-overlay-layout',
-    fallbackHeaderHeight: isDynamicIsland ? 106 : 36,
-    layoutKey: isDynamicIsland
-      ? `island:${harvest?.scene ?? 'fish'}:${harvest?.caught ? harvest.top.length : -1}:${islandVisualState}:${islandScope}:${islandDrawerTab}:${islandVm.speciesCount}:${islandVm.hourlySlots.length}`
-      : `classic:${config.collapsed ? 'c' : 'e'}:${vm.speciesCount}:${vm.hourlySlots.length}`,
-  });
-
-  const handleIslandVisualStateChange = useCallback((next: IslandVisualState) => {
-    setIslandVisualState(next);
-  }, []);
-
-  const handleIslandDrawerTabChange = useCallback((next: IslandDrawerTab) => {
-    setIslandDrawerTab(next);
-  }, []);
-
-  const startOverlayDrag = useCallback(async () => {
-    draggingRef.current = true;
-    try {
-      await invoke('fishing_overlay_begin_drag');
-      await getCurrentWindow().startDragging();
-    } catch {
-      // 忽略取消拖动异常
-    } finally {
-      draggingRef.current = false;
-      await invoke('fishing_overlay_finish_drag').catch(() => {});
-      requestResync({ resetCalibration: false });
-    }
-  }, [requestResync]);
-
-  const handleIslandFocusGame = useCallback(() => {
     window.setTimeout(() => {
       void invoke('fishing_overlay_focus_game').catch(() => {});
     }, 30);
   }, []);
+
+  if (config.uiMode === 'dynamic-island') {
+    return ReferenceIsland ? <Suspense fallback={null}><ReferenceIsland {...{ windowConfig, stats, sessionRun, nowTick, toggleClickThroughLock }} /></Suspense> : null;
+  }
+  return <ClassicFishingOverlay {...{ config, stats, nowTick, setConfig, toggleClickThroughLock }} />;
+}
+
+function ClassicFishingOverlay({ config, stats, nowTick, setConfig, toggleClickThroughLock }: {
+  config: OverlayBackendConfig;
+  stats: FishingStatsResponse | null;
+  nowTick: number;
+  setConfig: React.Dispatch<React.SetStateAction<OverlayBackendConfig>>;
+  toggleClickThroughLock: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const vm = useMemo(
+    () => buildFishingOverlayViewModel(stats, new Date(nowTick)),
+    [stats, nowTick, i18n.language],
+  );
+  const { rootRef, headerRef, draggingRef, fitTransformStyle, startOverlayDrag } = useFishingSurface(
+    `classic:${config.collapsed ? 'c' : 'e'}:${vm.speciesCount}:${vm.hourlySlots.length}`,
+    36,
+  );
 
   const toggleCollapsed = useCallback(() => {
     setConfig((prev) => {
       const next = !prev.collapsed;
       void emit('fishing-overlay-collapsed-changed', { collapsed: next });
       return { ...prev, collapsed: next };
-    });
-    window.setTimeout(() => {
-      void invoke('fishing_overlay_focus_game').catch(() => {});
-    }, 30);
-  }, []);
-
-  const toggleClickThroughLock = useCallback(() => {
-    setConfig((prev) => {
-      const next = !prev.clickThroughLocked;
-      void emit('fishing-overlay-lock-changed', { clickThroughLocked: next });
-      return { ...prev, clickThroughLocked: next };
     });
     window.setTimeout(() => {
       void invoke('fishing_overlay_focus_game').catch(() => {});
@@ -401,40 +347,6 @@ export function FishingOverlayApp() {
   const normalPct = Math.max(0, 100 - goldPct - purplePct);
 
   const firstHourLabel = vm.hourlySlots[0]?.rangeLabel.slice(0, 5);
-
-  if (isDynamicIsland) {
-    return (
-      <FishingDynamicIsland
-        key={harvest?.scene ?? 'fish'}
-        harvest={harvest}
-        rootRef={rootRef}
-        headerRef={headerRef}
-        fitTransformStyle={fitTransformStyle}
-        vm={islandVm}
-        stats={stats}
-        dataScope={islandScope}
-        onDataScopeChange={setIslandScope}
-        visible={windowConfig.visible}
-        hasStats={!harvest && stats !== null}
-        position={config.position}
-        opacity={config.opacity}
-        fishingActive={config.fishingActive}
-        preview={Boolean(config.preview)}
-        clickThroughLocked={config.clickThroughLocked}
-        islandTheme={config.islandTheme ?? 'dark'}
-        appTheme={config.appTheme}
-        collapseMode={config.islandCollapseMode ?? 'pinned-header'}
-        autoCollapseSec={config.islandAutoCollapseSec ?? 15}
-        autoExpandOnFishing={config.islandAutoExpandOnFishing === true}
-        rareCatchToast={config.islandRareCatchToast !== false}
-        onToggleLock={toggleClickThroughLock}
-        onStartDrag={startOverlayDrag}
-        onFocusGame={handleIslandFocusGame}
-        onVisualStateChange={handleIslandVisualStateChange}
-        onDrawerTabChange={handleIslandDrawerTabChange}
-      />
-    );
-  }
 
   return (
     <div
@@ -810,3 +722,6 @@ export function FishingOverlayApp() {
     </div>
   );
 }
+
+const ReferenceIsland = import.meta.env.WINDOWS_NATIVE_ISLANDS ? null
+  : lazy(() => import('./fishing/ReferenceIsland'));

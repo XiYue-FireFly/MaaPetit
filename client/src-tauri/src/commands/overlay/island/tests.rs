@@ -44,9 +44,9 @@ fn wrong_scene_never_reuses_previous_counters() {
 fn debug_and_business_release_independently() {
     let mut debug = Host::default();
     let business = Host::default();
-    debug.fallback();
+    debug.suspend();
     assert!(!debug.available());
-    assert!(!business.fallback);
+    assert!(!business.suspended);
     assert!(debug.popup.is_none() && debug.last.is_none());
 }
 
@@ -154,7 +154,21 @@ fn live_popup_ownership() {
         unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_TRANSPARENT.0,
         0
     );
-    host.fallback();
+    host.basic = true;
+    host.show(
+        business::frame(&fixture("fish", "light")).unwrap(),
+        rect,
+        None,
+        true,
+        pos,
+    )
+    .unwrap();
+    assert_eq!(
+        host.last.as_ref().unwrap().0.height,
+        (44. * host.scale).round() as u32
+    );
+    assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+    host.suspend();
     assert!(!unsafe { IsWindow(Some(hwnd)).as_bool() });
     assert!(unsafe { IsWindowVisible(debug_hwnd).as_bool() });
     debug.hide();
@@ -180,14 +194,16 @@ fn drawer_input_and_limits() {
         "更多",
     );
     let drawer = f.drawer.as_ref().unwrap();
-    assert_eq!(drawer.page, "3 / 3");
-    assert_eq!(drawer.rows.len(), 3);
-    assert_eq!(hit(&f, 225, 127), Action::FirstPage);
-    assert_eq!(hit(&f, 330, 126), Action::Scroll(-1));
+    assert_eq!(drawer.offset, 11);
+    assert_eq!(drawer.rows[0].0, "11");
+    assert!(matches!(hit(&f, 470, 166), Action::Thumb(_)));
+    assert_eq!(drawer.rows.len(), 8);
+    assert_eq!(hit(&f, 225, 127), Action::Start);
+    assert_eq!(hit(&f, 330, 126), Action::Start);
     assert_eq!(hit(&f, 445, 126), Action::More);
     assert!(native::render(&f).is_ok());
-    host.input.update(Action::FirstPage);
-    assert_eq!(host.input.page, 0);
+    host.input.update(Action::Start);
+    assert_eq!(host.input.offset, 0);
     host.hide();
     assert!(!host.input.expanded && host.input.pending.is_none());
 }
@@ -407,15 +423,15 @@ fn desktop_drag_and_reconnect() {
 fn one_rebuild_preserves_drawer_then_stops_on_repeated_failure() {
     let mut host = Host::default();
     host.input.expanded = true;
-    host.input.page = 2;
+    host.input.offset = 2;
     host.input.pending = Some(input::Action::Lock);
     host.protected = Some(true);
     host.presentation_failed();
-    assert!(!host.fallback && host.input.expanded);
-    assert_eq!(host.input.page, 2);
+    assert!(!host.suspended && host.input.expanded);
+    assert_eq!(host.input.offset, 2);
     assert!(host.protected.is_none() && host.input.pending.is_none());
     host.presentation_failed();
-    assert!(host.fallback && host.popup.is_none());
+    assert!(host.suspended && host.popup.is_none());
 }
 
 #[test]
@@ -423,15 +439,84 @@ fn minimizing_keeps_selection_but_changing_scene_resets_it() {
     let mut host = Host::default();
     host.switch_scene("fish");
     host.input.expanded = true;
-    host.input.page = 3;
+    host.input.offset = 3;
     host.input.pending = Some(input::Action::Drag(1, 2));
     host.release_surface();
     host.switch_scene("fish");
     assert!(host.input.expanded && host.input.pending.is_none());
-    assert_eq!(host.input.page, 3);
+    assert_eq!(host.input.offset, 3);
     host.switch_scene("shore");
     assert!(!host.input.expanded);
-    assert_eq!(host.input.page, 0);
+    assert_eq!(host.input.offset, 0);
+}
+
+#[test]
+fn comparison_hit_targets_and_render_at_multiple_scales() {
+    use input::{hit, Action};
+    let mut host = Host::default();
+    let mut f = business::frame(&fixture("fish", "light")).unwrap();
+    host.drawer(
+        &mut f,
+        vec![("tab".into(), false); 4],
+        vec![],
+        false,
+        "更多",
+    );
+    let drawer = f.drawer.as_mut().unwrap();
+    drawer.history = Some(
+        serde_json::from_value(json!({
+            "count":9,"mode":0,"average":110,"best":33,"names":[],
+            "recent":[{"key":10,"time":"12:00","cph":100,"selected":true},
+                      {"key":0,"time":"13:00","cph":120,"selected":false}]
+        }))
+        .unwrap(),
+    );
+    for scale in [100, 125, 150, 175] {
+        f.width = (484 * scale + 50) / 100;
+        f.height = (520 * scale + 50) / 100;
+        assert_eq!(hit(&f, 300, 170), Action::Mode(1));
+        assert_eq!(hit(&f, 65, 263), Action::Compare(10));
+        assert_eq!(hit(&f, 410, 263), Action::Start);
+        assert_eq!(hit(&f, 420, 339), Action::Compare(33));
+        assert_eq!(hit(&f, 430, 498), Action::More);
+        assert!(native::render(&f).is_ok());
+    }
+}
+
+#[test]
+fn every_business_mode_accepts_preview_and_renders_at_multiple_scales() {
+    for mode in ["auto-dot", "hover-only", "never", "pinned-header"] {
+        let mut o = fixture("fish", "light");
+        o.preview = true;
+        o.island_collapse_mode = mode.into();
+        let mut frame = business::frame(&o).unwrap();
+        frame.show_dot = true;
+        for side in [44, 55, 66, 77] {
+            frame.width = side;
+            frame.height = side;
+            assert!(frame.valid());
+            assert_eq!(input::hit(&frame, 20, 20), input::Action::Expand);
+            assert_eq!(
+                native::render(&frame).unwrap().len(),
+                (side * side * 4) as usize
+            );
+        }
+    }
+}
+
+#[test]
+fn compact_popup_uses_its_own_bounds_instead_of_a_webview_hit_area() {
+    use input::{hit, Action};
+    let mut frame = business::frame(&fixture("fish", "dark")).unwrap();
+    frame.show_dot = true;
+    frame.width = 44;
+    frame.height = 44;
+    for (x, y) in [(0, 0), (22, 22), (43, 43), (430, 50)] {
+        assert_eq!(hit(&frame, x, y), Action::Expand);
+    }
+    frame.width = 484;
+    frame.height = 115;
+    assert_eq!(hit(&frame, 430, 50), Action::Lock);
 }
 
 #[test]
@@ -440,10 +525,10 @@ fn fresh_session_restores_retry_budget() {
     host.presentation_failed();
     host.hide();
     host.presentation_failed();
-    assert!(!host.fallback);
+    assert!(!host.suspended);
     host.switch_scene("shore");
     host.presentation_failed();
-    assert!(!host.fallback);
+    assert!(!host.suspended);
     host.presentation_failed();
-    assert!(host.fallback);
+    assert!(host.suspended);
 }

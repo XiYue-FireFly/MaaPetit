@@ -1,6 +1,6 @@
 //! Only this module owns the state lock. Native calls and event delivery run outside it.
 use super::super::{
-    build_layout_event, compute_anchor_position, rects_overlap, sanitize_scale, OrbAlign,
+    build_layout_event, compute_anchor_position, rects_overlap, sanitize_scale,
     OverlayAnchor, OverlayGeometryState, OverlayLayoutEvent, OverlaySizeLimits, ScreenRect,
 };
 use super::super::{compute_custom_drag_offset, Measurement, ResolvedOverlayGeometry};
@@ -428,6 +428,12 @@ impl CoordinatorGuard {
     ) -> Plan<'static> {
         let (lock, _) = state_pair();
         let mut st = lock_unpoisoned(lock);
+        // Recheck under the same lock as planning. A config change between
+        // the native tick and this plan must never create an island WebView.
+        #[cfg(windows)]
+        if let Some(action) = st.native_island_step(window_exists) {
+            return Plan { state: lock, action };
+        }
         Plan {
             state: lock,
             action: st.plan_reconcile_step(
@@ -468,9 +474,7 @@ pub(super) struct Poll {
     pub can_poll_cursor: bool,
     pub dragging: bool,
     pub locked: bool,
-    pub is_dynamic_island: bool,
     pub island_telemetry_active: bool,
-    pub island_orb_hit: Option<(i32, i32, OrbAlign)>,
     pub header_px: i32,
     pub cursor_dirty: bool,
     pub wait_duration: Duration,
@@ -500,6 +504,21 @@ impl OverlayState {
             self.coordinator_owner_id = Some(id);
             Some(id)
         }
+    }
+
+    #[cfg(windows)]
+    fn native_island_step(&mut self, window_exists: bool) -> Option<ReconcileAction> {
+        if self.shutdown || !self.options.enabled || self.options.ui_mode != "dynamic-island" {
+            return None;
+        }
+        // Consume the wakeup even when no snapshot is visible. Otherwise
+        // harvest standby will spin without ever waiting for the next change.
+        self.wakeup_requested = false;
+        if !window_exists {
+            self.destroying_since = None;
+            self.window_is_hidden = true;
+        }
+        Some(if window_exists { Destroy } else { NoAction })
     }
 
     fn harvest_standby(&self, window_exists: bool) -> bool {
@@ -556,35 +575,11 @@ impl OverlayState {
         // Resident catches must be able to wake a hidden island without creating a WebView.
         let island_telemetry_active = is_dynamic_island
             && (visible_now || (self.options.enabled && self.options.watch_harvest));
-        let island_orb_hit = if is_dynamic_island
-            && self.geometry.has_measured_size
-            && self.geometry.resolved.css_width <= 170.0
-            && self.geometry.resolved.css_height <= 50.0
-        {
-            let align = if self.options.preview && self.preview_custom_pos.is_some() {
-                OrbAlign::Center
-            } else {
-                match self.options.position.as_str() {
-                    "top-left" | "bottom-left" => OrbAlign::Left,
-                    "top-right" | "bottom-right" => OrbAlign::Right,
-                    _ => OrbAlign::Center,
-                }
-            };
-            let orb_px = (48.0 * self.geometry.resolved.fit_scale * self.geometry.resolved.pixel_ratio)
-                .ceil()
-                .max(1.0) as i32;
-            Some((orb_px, self.geometry.width_px(), align))
-        } else {
-            None
-        };
-
         Poll {
             can_poll_cursor: visible_now,
             dragging: self.drag_session.is_some(),
             locked: self.options.click_through_locked,
-            is_dynamic_island,
             island_telemetry_active,
-            island_orb_hit,
             header_px: self.geometry.header_height_px(),
             cursor_dirty: dirty_cursor,
             wait_duration: wait,
@@ -1294,7 +1289,7 @@ impl NativeRequest {
 
     fn read(&mut self, st: &OverlayState) -> Option<&FishingOverlayOptions> {
         let o = &st.options;
-        if st.shutdown || !o.enabled || !o.visible || o.ui_mode != "dynamic-island" || o.preview {
+        if st.shutdown || !o.enabled || !o.visible || o.ui_mode != "dynamic-island" {
             self.cached = None;
             return None;
         }
@@ -1319,7 +1314,15 @@ fn native_request_tracks_drag_revision_and_shutdown() {
     st.options.enabled = true;
     st.options.visible = true;
     st.options.ui_mode = "dynamic-island".into();
-    st.options.preview = false;
+    st.options.preview = true;
+    st.wakeup_requested = true;
+    assert!(matches!(st.native_island_step(true), Some(Destroy)));
+    st.options.visible = false;
+    st.options.watch_harvest = true;
+    st.wakeup_requested = true;
+    assert!(matches!(st.native_island_step(false), Some(NoAction)));
+    assert!(st.harvest_standby(false));
+    st.options.visible = true;
     let mut cache = NativeRequest::default();
     assert!(cache.read(&st).is_some());
     st.options.desktop_custom_x = Some(-500.);

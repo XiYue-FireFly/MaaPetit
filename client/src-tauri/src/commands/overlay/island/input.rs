@@ -12,12 +12,20 @@ pub(super) enum Action {
     Expand,
     More,
     Scope(bool),
-    FirstPage,
+    Start,
+    Ignore,
     Analysis(usize),
+    Mode(u8),
+    StrategyScope(u32),
+    StrategyGoal(u8),
+    StrategyView(u32),
+    Compare(u64),
+    Extra,
     Series(u8),
     Filter(usize),
     Inspect(usize),
     Scroll(i32),
+    Thumb(i32),
     Drag(i32, i32),
     Freeze,
     Issues,
@@ -27,31 +35,15 @@ pub(super) enum Action {
 
 // Fold every click before publishing one absolute selection per message pump.
 // A second filter click must not overwrite the first, or a pending drag/lock.
-#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 struct Analysis {
     tab: u8,
     mode: u8,
-    a: u32,
-    b: u32,
+    b: u64,
     scope: u32,
     goal: u8,
     view: u32,
     today: bool,
-}
-
-impl Default for Analysis {
-    fn default() -> Self {
-        Self {
-            tab: 0,
-            mode: 0,
-            a: 0,
-            b: 1,
-            scope: 0,
-            goal: 0,
-            view: 0,
-            today: false,
-        }
-    }
 }
 
 impl Analysis {
@@ -66,11 +58,9 @@ impl Analysis {
             (3, 6) => self.view = self.view.wrapping_add(1),
             (1 | 2, 4) => {
                 self.mode = (self.mode + 1) % 6;
-                self.a = 0;
-                self.b = 1;
+                self.b = 0;
             }
-            (1, 5) => self.a = self.a.wrapping_add(1),
-            (1, 6) => self.b = self.b.wrapping_add(1),
+
             _ => {}
         }
     }
@@ -83,13 +73,21 @@ pub(super) struct Input {
     down: Option<(POINT, (i32, i32), Action)>,
     pub drag: Option<(i32, i32)>,
     pub expanded: bool,
+    pub extra: bool,
+    pub menu: bool,
+    away_since: Option<std::time::Instant>,
+    pub preview: bool,
+    pub preview_nonce: Option<u64>,
+    pub preview_pos: Option<(f64, f64)>,
+    wheel: i32,
+    pub scroll_hover: bool,
     fishing_active: bool,
     analysis: Analysis,
     analysis_dirty: bool,
     pub hover: Option<std::time::Instant>,
     pub auto: bool,
     pub suppress_hover: bool,
-    pub page: usize,
+    pub offset: usize,
     pub point: Option<usize>,
     pub hidden: u8,
 
@@ -102,6 +100,7 @@ pub(super) struct Input {
     pub frozen: Option<TraceSnapshot>,
     pub pending: Option<Action>,
     pub scene: String,
+    pub rare: super::business::RareNotice,
 }
 
 impl Input {
@@ -114,7 +113,7 @@ impl Input {
             self.expanded = true;
             self.auto = false;
             self.hover = None;
-            self.page = 0;
+            self.offset = 0;
         }
         self.fishing_active = active;
     }
@@ -139,7 +138,34 @@ fn auto_expand_only_on_start_and_respect_manual_collapse() {
 }
 
 pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
+    if f.compact() {
+        return Action::Expand;
+    }
     if let Some(drawer) = &f.drawer {
+        if drawer.menu {
+            let row = y - drawer.top as i32;
+            return if (18..466).contains(&x) && (4..40).contains(&row) {
+                match (x - 18) / 112 {
+                    0 => Action::Start,
+                    1 => Action::Lock,
+                    2 => Action::Expand,
+                    _ => Action::More,
+                }
+            } else {
+                Action::More
+            };
+        }
+        if let Some(track) = drawer
+            .scrollbar()
+            .filter(|t| x >= 466 && (t.top..=t.top + t.height).contains(&(y as f32)))
+        {
+            let grab = if (track.thumb..track.thumb + track.length).contains(&(y as f32)) {
+                y as f32 - track.thumb
+            } else {
+                track.length / 2.
+            };
+            return Action::Thumb(grab.round() as i32);
+        }
         let row = y - drawer.top as i32;
         if row >= 0 {
             if drawer.debug && row >= 64 {
@@ -152,15 +178,72 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
                 if row < 36 {
                     return Action::Analysis(((x - 15).clamp(0, 453) / 114) as usize);
                 }
+                if let Some(s) = &drawer.strategy {
+                    if (43..75).contains(&row) {
+                        if (382..470).contains(&x) {
+                            return Action::StrategyGoal(u8::from(x >= 426));
+                        }
+                        if (15..375).contains(&x) && !s.scopes.is_empty() {
+                            let width = (360 / s.scopes.len() as i32).min(96);
+                            if width > 0 && (x - 15) / width < s.scopes.len() as i32 {
+                                return Action::StrategyScope(((x - 15) / width) as u32);
+                            }
+                        }
+                    }
+                    if (150..179).contains(&row) && x >= 15 && (x - 15) / 40 < s.views.len() as i32
+                    {
+                        return Action::StrategyView(((x - 15) / 40) as u32);
+                    }
+                    if row >= 314 && x >= 427 {
+                        return Action::More;
+                    }
+                    return Action::Ignore;
+                }
+                if drawer.versions.is_some() {
+                    return if (39..69).contains(&row) && (258..468).contains(&x) {
+                        Action::Mode(((x - 258) / 35) as u8)
+                    } else {
+                        Action::Ignore
+                    };
+                }
+                if let Some(history) = &drawer.history {
+                    if (39..69).contains(&row) && (258..468).contains(&x) {
+                        return Action::Mode(((x - 258) / 35) as u8);
+                    }
+                    if (98..198).contains(&row) && (23..461).contains(&x) {
+                        let slot = (x - 23) as usize * history.recent.len() / 438;
+                        if let Some(bar) = history.recent.get(slot).filter(|b| b.key != 0) {
+                            return Action::Compare(bar.key);
+                        }
+                    }
+                    if (207..236).contains(&row) && x >= 390 && history.best != 0 {
+                        return Action::Compare(history.best);
+                    }
+                    if row
+                        >= (f.height as f64 * 484. / f.width as f64).round() as i32
+                            - drawer.top as i32
+                            - 30
+                        && x >= 400
+                    {
+                        return Action::More;
+                    }
+                    if !drawer.metrics.is_empty()
+                        && (39..69).contains(&row)
+                        && (158..252).contains(&x)
+                    {
+                        return Action::Extra;
+                    }
+                    return Action::Ignore;
+                }
                 if row
                     >= (f.height as f64 * 484. / f.width as f64).round() as i32
                         - drawer.top as i32
                         - 28
                 {
-                    return match x {
-                        0..=173 => Action::Scroll(-1),
-                        174..=309 => Action::Scroll(1),
-                        _ => Action::More,
+                    return if x >= 399 {
+                        Action::More
+                    } else {
+                        Action::Ignore
                     };
                 }
                 if drawer.controls[0].1 && (40..68).contains(&row) && x >= 134 {
@@ -177,10 +260,8 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
                 Action::Expand
             } else if x >= 398 {
                 Action::More
-            } else if x >= 356 {
-                Action::Scroll(1)
             } else if x >= 314 {
-                Action::Scroll(-1)
+                Action::Start
             } else if drawer.debug {
                 match x {
                     0..=84 => Action::Freeze,
@@ -189,7 +270,7 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
                     _ => Action::Export,
                 }
             } else {
-                Action::FirstPage
+                Action::Start
             };
         }
     }
@@ -204,7 +285,28 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
 }
 
 impl Input {
+    pub fn compact(&self, mode: &str, seconds: u32, locked: bool) -> bool {
+        if self.expanded || (!locked && self.down.is_some()) {
+            return false;
+        }
+        let delay = match mode {
+            "hover-only" | "hover" => std::time::Duration::from_millis(320),
+            "auto-dot" | "auto" => std::time::Duration::from_secs(seconds.max(1) as u64),
+            _ => return false,
+        };
+        self.away_since.is_some_and(|t| t.elapsed() >= delay)
+    }
+
     pub fn update(&mut self, a: Action) {
+        if a == Action::Ignore {
+            return;
+        }
+        if a == Action::More {
+            self.menu = !self.menu;
+            self.auto = false;
+            return;
+        }
+        self.menu = false;
         if matches!(
             a,
             Action::Filter(_)
@@ -229,31 +331,64 @@ impl Input {
                 self.suppress_hover = true;
                 self.hover = None;
                 self.auto = false;
-                self.page = 0;
+                self.offset = 0;
+            }
+            Action::Extra => {
+                self.extra = !self.extra;
+                self.auto = false;
+            }
+            Action::StrategyScope(_) | Action::StrategyGoal(_) | Action::StrategyView(_) => {
+                match a {
+                    Action::StrategyScope(i) => {
+                        self.analysis.scope = i;
+                        self.analysis.view = 0;
+                    }
+                    Action::StrategyGoal(i) => self.analysis.goal = i,
+                    Action::StrategyView(i) => self.analysis.view = i,
+                    _ => unreachable!(),
+                }
+                self.offset = 0;
+                self.analysis_dirty = true;
+                self.auto = false;
+            }
+            Action::Mode(mode) => {
+                self.analysis.mode = mode;
+                self.analysis.b = 0;
+                self.offset = 0;
+                self.analysis_dirty = true;
+                self.auto = false;
+                self.offset = 0;
+            }
+            Action::Compare(key) => {
+                self.analysis.b = key;
+                self.offset = 0;
+                self.analysis_dirty = true;
+                self.auto = false;
             }
             Action::Analysis(i) => {
                 self.analysis.change(i);
+                self.offset = 0;
                 self.analysis_dirty = true;
-                self.page = 0;
                 self.auto = false;
             }
             Action::Series(i) => {
                 self.auto = false;
                 self.hidden ^= 1 << i;
             }
-            Action::FirstPage => self.page = 0,
+            Action::Start => self.offset = 0,
             Action::Scope(today) => {
                 self.analysis.today = today;
+                self.offset = 0;
                 self.analysis_dirty = true;
-                self.page = 0;
             }
+            Action::Thumb(_) => {}
             Action::Scroll(n) if self.expanded => {
-                self.page = self.page.saturating_add_signed(n as isize)
+                self.offset = self.offset.saturating_add_signed(n as isize)
             }
             Action::Scroll(_) => {}
             Action::Filter(index) => {
                 self.auto = false;
-                self.page = 0;
+                self.offset = 0;
                 self.filters.action = Some(index);
                 if index == 4 {
                     self.frozen = None;
@@ -264,12 +399,12 @@ impl Input {
             Action::Issues => {
                 self.auto = false;
                 self.issues = !self.issues;
-                self.page = 0;
+                self.offset = 0;
             }
             Action::Replay => {
                 self.auto = false;
                 self.replay = !self.replay;
-                self.page = 0;
+                self.offset = 0;
             }
             Action::Export => {
                 if self.export.is_none() {
@@ -281,7 +416,7 @@ impl Input {
                 if self.filters.archive.is_some() {
                     self.filters = Default::default();
                     self.frozen = None;
-                    self.page = 0;
+                    self.offset = 0;
                     return;
                 }
                 self.frozen = if self.frozen.is_some() {
@@ -289,7 +424,7 @@ impl Input {
                 } else {
                     Some(crate::debug_trace::snapshot())
                 };
-                self.page = 0;
+                self.offset = 0;
             }
             other => self.pending = Some(other),
         }
@@ -312,7 +447,8 @@ impl Input {
         last: Option<&(Capsule, (i32, i32))>,
         locked: bool,
     ) -> Result<()> {
-        let allowed = (!locked || win32_overlay::is_alt_pressed()) && !mouse_guard_armed();
+        let allowed =
+            last.is_some() && (!locked || win32_overlay::is_alt_pressed()) && !mouse_guard_armed();
         // SAFETY: hwnd belongs to this thread. SS_NOTIFY on the STATIC popup
         // permits hit testing, WS_EX_TRANSPARENT restores full pass-through.
         unsafe {
@@ -339,6 +475,23 @@ impl Input {
                     (*x..x.saturating_add(f.width as i32)).contains(&mouse.x)
                         && (*y..y.saturating_add(f.height as i32)).contains(&mouse.y)
                 });
+            if inside {
+                self.away_since = None;
+            } else {
+                self.away_since.get_or_insert_with(std::time::Instant::now);
+            }
+            self.scroll_hover = matches!(self.down, Some((_, _, Action::Thumb(_))))
+                || last.filter(|_| inside).is_some_and(|(f, (x, y))| {
+                    let scale = 484. / f.width as f32;
+                    f.drawer
+                        .as_ref()
+                        .and_then(|d| d.scrollbar())
+                        .is_some_and(|t| {
+                            let v = (mouse.y - y) as f32 * scale;
+                            (mouse.x - x) as f32 * scale >= 466.
+                                && (t.thumb..=t.thumb + t.length).contains(&v)
+                        })
+                });
             self.point = last.filter(|_| inside).and_then(|(f, (x, y))| {
                 let drawer = f.drawer.as_ref()?;
                 let n = drawer.trend.len().checked_sub(1)?;
@@ -354,7 +507,7 @@ impl Input {
                 if self.auto {
                     self.expanded = false;
                     self.auto = false;
-                    self.page = 0;
+                    self.offset = 0;
                 }
             } else if inside
                 && !self.suppress_hover
@@ -400,6 +553,21 @@ impl Input {
                     }
                     WM_MOUSEMOVE | WM_LBUTTONUP if allowed && self.down.is_some() => {
                         if let Some((start, origin, pressed)) = self.down {
+                            if let Action::Thumb(grab) = pressed {
+                                if let Some(t) = f.drawer.as_ref().and_then(|d| d.scrollbar()) {
+                                    self.offset = (((y - grab) as f32 - t.top)
+                                        / (t.height - t.length)
+                                        * t.max as f32)
+                                        .round()
+                                        .clamp(0., t.max as f32)
+                                        as usize;
+                                    self.selection = None;
+                                }
+                                if msg.message == WM_LBUTTONUP {
+                                    self.cancel(hwnd);
+                                }
+                                continue;
+                            }
                             let delta = (p.x - start.x, p.y - start.y);
                             if self.drag.is_some() || delta.0.abs().max(delta.1.abs()) >= 4 {
                                 self.drag = Some((origin.0 + delta.0, origin.1 + delta.1));
@@ -425,11 +593,15 @@ impl Input {
                         }
                     }
                     WM_MOUSEWHEEL if allowed => {
-                        self.update(Action::Scroll(if (msg.wParam.0 >> 16) as i16 > 0 {
-                            -1
-                        } else {
-                            1
-                        }))
+                        if let Some(t) = f.drawer.as_ref().and_then(|d| d.scrollbar()) {
+                            self.wheel -= (msg.wParam.0 >> 16) as i16 as i32;
+                            let steps = self.wheel / 120;
+                            self.wheel %= 120;
+                            if steps != 0 {
+                                self.update(Action::Scroll(steps));
+                                self.offset = self.offset.min(t.max);
+                            }
+                        }
                     }
                     WM_CANCELMODE => self.cancel(hwnd),
                     _ => {
@@ -475,10 +647,6 @@ impl Host {
         };
         let prefix = if debug { "debug" } else { "fishing" };
         let (event, payload) = match a {
-            Action::More => {
-                self.fallback();
-                return;
-            }
             Action::Lock => ("lock", json!({"clickThroughLocked":!frame.locked})),
             Action::Drag(x, y) => {
                 let w = frame.width as i32;
@@ -488,6 +656,10 @@ impl Host {
                 } else {
                     super::super::compute_custom_drag_offset(anchor, x, y, w, h, self.scale)
                 };
+                if self.input.preview && !desktop {
+                    self.input.preview_pos = Some((cx, cy));
+                    return;
+                }
                 (
                     "position",
                     json!({"desktop":desktop,"placementMode":if desktop {"desktop"}else{"game"},"position":"custom","customX":cx,"customY":cy}),
@@ -509,29 +681,51 @@ fn analysis_coalesces_clicks_without_losing_window_actions() {
     for action in [
         Action::Lock,
         Action::Analysis(1),
-        Action::Analysis(5),
-        Action::Analysis(5),
+        Action::Compare(1),
+        Action::Compare(2),
         Action::Scope(true),
     ] {
         input.update(action);
     }
     assert_eq!(input.pending, Some(Action::Lock));
     assert!(input.analysis_dirty && input.analysis.today);
-    assert_eq!(input.analysis.a, 2);
+    assert_eq!(input.analysis.b, 2);
     for _ in 0..6 {
         input.update(Action::Analysis(4));
     }
-    assert_eq!(
-        (input.analysis.mode, input.analysis.a, input.analysis.b),
-        (0, 0, 1)
-    );
+    assert_eq!((input.analysis.mode, input.analysis.b), (0, 0));
     for i in [3, 5, 6, 4] {
         input.update(Action::Analysis(i));
     }
     assert_eq!(
         serde_json::to_value(input.analysis).unwrap(),
         json!({
-            "tab":3, "mode":0, "a":0, "b":1, "scope":1, "goal":1, "view":0, "today":true
+            "tab":3, "mode":0, "b":0, "scope":1, "goal":1, "view":0, "today":true
         })
     );
+}
+
+#[test]
+fn compact_only_after_idle_and_even_when_locked_but_not_open() {
+    let mut input = Input::default();
+    assert!(!input.compact("hover-only", 15, false));
+    input.away_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
+    assert!(input.compact("hover-only", 15, false));
+    assert!(input.compact("hover", 15, false));
+    assert!(input.compact("auto-dot", 1, false));
+    assert!(!input.compact("auto", 15, false));
+    assert!(!input.compact("never", 1, false));
+    assert!(!input.compact("pinned-header", 1, false));
+    assert!(input.compact("hover", 1, true));
+    assert!(input.compact("auto-dot", 1, true));
+    input.offset = 42;
+    input.update(Action::Ignore);
+    assert_eq!(input.offset, 42);
+    input.expanded = true;
+    assert!(!input.compact("hover", 1, false));
+    input.update(Action::More);
+    assert!(input.menu && input.pending.is_none());
+    input.offset = 10;
+    input.update(Action::Start);
+    assert!(!input.menu && input.offset == 0);
 }

@@ -1257,7 +1257,7 @@ fn dynamic_island_custom_position_preserves_horizontal_center_across_syncs_and_d
 }
 
 #[test]
-fn dynamic_island_poll_reports_telemetry_and_orb_hit_only_when_visible() {
+fn dynamic_island_telemetry_tracks_visibility_and_harvest_standby() {
     let mut state = OverlayState::default();
     let anchor = work_rect();
     assert!(state.apply_synced_options(FishingOverlayOptions {
@@ -1301,20 +1301,10 @@ fn dynamic_island_poll_reports_telemetry_and_orb_hit_only_when_visible() {
     assert!(!state.poll(false, Instant::now()).island_telemetry_active);
     state.options.visible = true;
 
-    // Visible window activates telemetry and reports right-aligned orb hit area.
+    // Visible overlays still activate telemetry.
     state.window_is_hidden = false;
     let visible_poll = state.poll(true, Instant::now());
     assert!(visible_poll.island_telemetry_active);
-    assert_eq!(visible_poll.island_orb_hit, Some((48, 160, OrbAlign::Right)));
-
-    // Preview custom drag forces center-aligned orb matching horizontal center compensation.
-    state.options.preview = true;
-    state.preview_custom_pos = Some((400.0, 40.0));
-    let preview_drag_poll = state.poll(true, Instant::now());
-    assert_eq!(
-        preview_drag_poll.island_orb_hit,
-        Some((48, 160, OrbAlign::Center))
-    );
 }
 
 #[test]

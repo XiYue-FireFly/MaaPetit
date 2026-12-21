@@ -21,22 +21,15 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
   const { t, i18n } = useTranslation();
   const [selection, select] = useState(initialAnalysis);
   const { today } = selection;
-  const [fallback, setFallback] = useState(false);
   const [state, setState] = useState<{ response: FishingStatsResponse; owner?: string }>();
   const [telemetry, setTelemetry] = useState<DebugTelemetryState | null>(null);
-  const fish = enabled && !fallback && !harvest;
+  const fish = enabled && !harvest;
   const loader = useMemo(() => createFishingOverlayLoader(
     accountKey => withReadTimeout(invoke<FishingStatsResponse>('get_fishing_stats', { accountKey })),
     (response, owner) => setState({ response, owner }),
     accountKey => withReadTimeout(invoke<FishingStatsResponse>('get_fishing_stats_readonly', { accountKey })),
   ), []);
 
-  useEffect(() => {
-    if (!enabled) { setFallback(false); return; }
-    let disposed = false;
-    const off = listen('island-webview-handoff', () => { if (!disposed) setFallback(true); });
-    return () => { disposed = true; void off.then(fn => fn()); };
-  }, [enabled]);
   useEffect(() => {
     if (!fish) { select(initialAnalysis); return; }
     let disposed = false;
@@ -90,7 +83,7 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
     };
   }, [vm, today, t]);
   return useMemo(() => {
-    if (!enabled || fallback) return null;
+    if (!enabled) return null;
     const resolved = ['light', 'dark', 'aurora'].includes(theme) ? theme :
       appTheme === 'light' || (appTheme !== 'dark' && window.matchMedia?.('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
     const base = { more: t('common.more'), width: 484, height: 115, theme: resolved, opacity: 0.94, today: false,
@@ -112,6 +105,9 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
     const delta = s?.deltaVsAvgPct;
     const num = (n: number) => n.toLocaleString(uiLanguage());
     return { ...base, ...drawer, today, analysis,
+      catchNotice: { owner: JSON.stringify([run ?? state?.owner, today, s?.startedAtLabel]), count: vm.totalCatches,
+        label: vm.lastCatch && (vm.lastCatch.radiant || ['gold', 'purple'].includes(vm.lastCatch.rarity ?? ''))
+          ? localizedCreatureName(vm.lastCatch.name, uiLanguage()) || vm.lastCatch.name : '' },
       scene: 'fish', danger: live.danger,
       session: today ? `今日累计 · ${vm.sessionsCount}场` : s ? `${s.modeLabel} · ${s.startedAtLabel} · ${s.durationLabel}` : '本次自动化待开始',
       version: s?.appVersion ? formatAppVersionTag(s.appVersion) : '',
@@ -123,5 +119,5 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
         vm.hasAnyPricedFish ? '≈' + num(vm.estimatedRevenue) : '—'],
       status: live.badge, detail: [live.detail, live.meta].filter(Boolean).join('  '),
       progress: live.progressPct / 100, accent: parseInt(live.accentHex.slice(1), 16) };
-  }, [enabled, fallback, theme, appTheme, harvest, vm, active, telemetry, today, drawer, analysis, t]);
+  }, [enabled, theme, appTheme, harvest, vm, active, telemetry, today, drawer, analysis, t, run, state?.owner]);
 }

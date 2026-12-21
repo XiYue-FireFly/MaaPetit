@@ -144,13 +144,9 @@ pub(in crate::commands::overlay) fn tick(
     host: &mut Host,
     o: &DebugOverlayOptions,
     app: &tauri::AppHandle,
-) -> bool {
-    if !o.island
-        || !host.available()
-        || !matches!(o.island_mode.as_deref(), None | Some("summary" | "full"))
-    {
-        host.hide();
-        return false;
+) {
+    if !host.available() {
+        return;
     }
     let (rect, avoid) = if o.desktop {
         let point = o
@@ -163,22 +159,22 @@ pub(in crate::commands::overlay) fn tick(
             game_foreground_rect,
         } = resolve_desktop_overlay_anchor(None, point)
         else {
-            host.hide();
-            return false;
+            host.release_surface();
+            return;
         };
         (work_area, game_foreground_rect)
     } else {
         let (r, minimized) = resolve_anchor_rect(None);
         if minimized {
-            host.hide();
-            return true;
+            host.release_surface();
+            return;
         }
         (r, None)
     };
     if !host.input.expanded && host.input.pending == Some(Action::Export) {
         host.input.pending = None;
     }
-    let f = if host.input.expanded {
+    let mut f = if host.input.expanded {
         let live;
         let (events, gaps) = if let Some(events) = host.input.frozen.as_ref() {
             events
@@ -270,11 +266,11 @@ pub(in crate::commands::overlay) fn tick(
                 host.input.exported = Some(false);
             }
         }
-        let per_page = if host.input.replay { 2 } else { 8 };
-        let pages = indices.len().div_ceil(per_page).max(1);
-        host.input.page = host.input.page.min(pages - 1);
-        let selected_page = host.input.page;
-        for &idx in indices.iter().skip(selected_page * per_page).take(per_page) {
+        let limit = if host.input.replay { 2 } else { 8 };
+
+        host.input.offset = host.input.offset.min(indices.len().saturating_sub(limit));
+        let offset = host.input.offset;
+        for &idx in indices.iter().skip(offset).take(limit) {
             let e = &events[idx];
             if host.input.replay {
                 for item in &events[idx.saturating_sub(2)..idx] {
@@ -322,7 +318,7 @@ pub(in crate::commands::overlay) fn tick(
         let total = events.len();
         host.drawer(&mut f, controls, rows, true, &tr("更多", "More"));
         f.height = 438;
-        host.input.page = selected_page;
+        host.input.offset = offset;
         if let Some(drawer) = &mut f.drawer {
             drawer.details = details;
             drawer.selection = host.input.selection.clone().or_else(|| {
@@ -334,18 +330,16 @@ pub(in crate::commands::overlay) fn tick(
                 })
             });
             drawer.filters = host.input.filters.labels(zh);
-            drawer.page = format!(
-                "{} / {}     ·     {} / {}",
-                selected_page + 1,
-                pages,
-                indices.len(),
-                total
-            );
+            drawer.count = indices.len();
+            drawer.capacity = limit;
+            drawer.offset = offset;
+            drawer.status = format!("{} / {}", indices.len(), total);
         }
         f
     } else {
         frame(o)
     };
+    host.apply_collapse(&mut f, o.island_mode.as_deref().unwrap_or("full"), 15);
     if host
         .show(f, rect, avoid, o.anti_capture, |w, h, s| {
             compute_debug_anchor_position(rect, w, h, s, o)
@@ -355,7 +349,6 @@ pub(in crate::commands::overlay) fn tick(
         host.presentation_failed();
     }
     host.send(app, true, o.desktop, rect);
-    host.available()
 }
 
 #[cfg(test)]

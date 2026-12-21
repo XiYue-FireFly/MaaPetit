@@ -16,13 +16,7 @@ mod comparison;
 pub(super) mod diagnostics;
 mod filters;
 mod input;
-
-pub(super) fn enabled() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        !std::env::var_os("MAAPETIT_ISLAND_RENDERER").is_some_and(|v| v == "webview")
-    })
-}
+mod strategy;
 
 struct Popup(HWND);
 
@@ -41,10 +35,12 @@ pub(super) struct Host {
     popup: Option<Popup>,
     last: Option<(Capsule, (i32, i32))>,
     protected: Option<bool>,
-    fallback: bool,
+    suspended: bool,
+    basic: bool,
     rebuild_attempted: bool,
     input: input::Input,
     comparison: comparison::Cache,
+    versions: comparison::Versions,
     scale: f64,
 }
 
@@ -57,6 +53,7 @@ impl Host {
         }
         self.input.pending = None;
         self.comparison = Default::default();
+        self.versions = Default::default();
         self.last = None;
         self.protected = None;
     }
@@ -64,27 +61,26 @@ impl Host {
     fn presentation_failed(&mut self) {
         self.release_surface();
         if self.rebuild_attempted {
-            self.fallback();
+            self.suspend();
         } else {
             self.rebuild_attempted = true;
         }
     }
 
-    pub(super) fn fallback(&mut self) {
+    pub(super) fn suspend(&mut self) {
         self.hide();
-        // Sticky until this coordinator exits. Never rebuild over a live WebView.
-        self.fallback = true;
+        // Suspend after a bounded retry until the overlay is disabled.
+        self.suspended = true;
     }
     pub(super) fn available(&self) -> bool {
-        !self.fallback && enabled()
+        !self.suspended
     }
     pub(super) fn hide(&mut self) {
+        self.release_surface();
+        self.suspended = false;
+        self.basic = false;
         self.rebuild_attempted = false;
         self.input = Default::default();
-        self.comparison = Default::default();
-        self.popup.take();
-        self.last = None;
-        self.protected = None;
     }
 
     fn switch_scene(&mut self, scene: &str) {
@@ -99,6 +95,7 @@ impl Host {
         self.rebuild_attempted = false;
         self.input = Default::default();
         self.comparison = Default::default();
+        self.versions = Default::default();
         self.input.scene = scene.to_owned();
         if scene == "fish" {
             self.input.update(input::Action::Scope(false));
@@ -114,11 +111,11 @@ impl Host {
         more: &str,
     ) {
         const LIMIT: usize = 8;
-        let pages = rows.len().div_ceil(LIMIT).max(1);
-        self.input.page = self.input.page.min(pages - 1);
+        let count = rows.len();
+        self.input.offset = self.input.offset.min(count.saturating_sub(LIMIT));
         let visible: Vec<_> = rows
             .into_iter()
-            .skip(self.input.page * LIMIT)
+            .skip(self.input.offset)
             .take(LIMIT)
             .collect();
         let top = frame.height;
@@ -128,11 +125,22 @@ impl Host {
             debug,
             controls,
             rows: visible,
-            page: format!("{} / {}", self.input.page + 1, pages),
+            offset: self.input.offset,
+            count,
+            capacity: LIMIT,
             more: more.to_owned(),
             ..Default::default()
         });
     }
+    fn apply_collapse(&self, frame: &mut Capsule, mode: &str, seconds: u32) {
+        if self.input.compact(mode, seconds, frame.locked) {
+            frame.width = 44;
+            frame.height = 44;
+            frame.show_dot = true;
+            frame.drawer = None;
+        }
+    }
+
     pub(super) fn show(
         &mut self,
         mut frame: Capsule,
@@ -141,7 +149,14 @@ impl Host {
         protect: bool,
         position: impl Fn(i32, i32, f64) -> (i32, i32),
     ) -> Result<()> {
-        let (x, y) = position(484, frame.height as i32, 1.);
+        if self.basic {
+            frame.height = 44;
+            frame.width = 484;
+            frame.drawer = None;
+            frame.locked = true;
+        }
+        let logical_width = if frame.compact() { 44 } else { 484 };
+        let (x, y) = position(logical_width, frame.height as i32, 1.);
         // SAFETY: standard STATIC class, no custom callback. All operations, including
         // message dispatch and teardown, execute on the coordinator owning this popup.
         unsafe {
@@ -162,7 +177,15 @@ impl Host {
                 )?));
             }
             let hwnd = self.popup.as_ref().ok_or(E_FAIL)?.0;
-            self.input.pump(hwnd, self.last.as_ref(), frame.locked)?;
+            self.input.pump(
+                hwnd,
+                self.last.as_ref().filter(|_| !self.basic),
+                frame.locked,
+            )?;
+            if let Some(drawer) = frame.drawer.as_mut() {
+                drawer.scroll_hover = self.input.scroll_hover;
+                drawer.menu = self.input.menu;
+            }
             if !IsWindow(Some(hwnd)).as_bool() {
                 return Err(E_FAIL.into());
             }
@@ -191,7 +214,7 @@ impl Host {
             };
             let (left, top) = drag.unwrap_or((x, y));
             let center = POINT {
-                x: left.saturating_add(242),
+                x: left.saturating_add(logical_width / 2),
                 y: top.saturating_add(frame.height as i32 / 2),
             };
             let target = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
@@ -211,10 +234,10 @@ impl Host {
             let scale = dpi as f64 / 96.;
             self.scale = scale;
             let fit = scale
-                .min(anchor.width() as f64 / 484.)
+                .min(anchor.width() as f64 / logical_width as f64)
                 .min(anchor.height() as f64 / frame.height as f64)
                 .min(1024. / frame.height as f64);
-            frame.width = (484. * fit).round() as u32;
+            frame.width = (logical_width as f64 * fit).round() as u32;
             frame.height = (frame.height as f64 * fit).round() as u32;
             if !frame.valid() {
                 return Err(E_FAIL.into());
@@ -234,8 +257,21 @@ impl Host {
                 return Ok(());
             }
             if !self.last.as_ref().is_some_and(|(old, _)| old == &frame) {
-                let pixels = native::render(&frame).or_else(|_| native::render(&frame))?;
-                native::present_at(hwnd, &frame, &pixels, POINT { x: pos.0, y: pos.1 })?;
+                let position = POINT { x: pos.0, y: pos.1 };
+                if self.basic {
+                    native::present_basic(hwnd, &frame, position)?;
+                } else if let Ok(pixels) = native::render(&frame) {
+                    native::present_at(hwnd, &frame, &pixels, position)?;
+                } else {
+                    // Rebuild once. A repeated paint failure degrades to GDI on
+                    // the next tick. Affinity failures never enter this branch.
+                    if self.rebuild_attempted {
+                        self.basic = true;
+                        self.rebuild_attempted = false;
+                        log::warn!("Native island paint unavailable, using read-only status");
+                    }
+                    return Err(E_FAIL.into());
+                }
             }
             if !IsWindowVisible(hwnd).as_bool() || self.last.as_ref().is_none_or(|(_, p)| *p != pos)
             {

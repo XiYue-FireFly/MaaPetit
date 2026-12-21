@@ -4,6 +4,9 @@ mod island_trace;
 #[path = "island/ledger.rs"]
 mod ledger;
 #[cfg(windows)]
+#[path = "island/hybrid.rs"]
+mod hybrid;
+#[cfg(windows)]
 #[path = "../src/commands/overlay/fishing/native.rs"]
 mod native;
 #[cfg(windows)]
@@ -58,10 +61,10 @@ fn fishing_overlay_set_size() -> Value {
 #[tauri::command(rename = "native_capsule")]
 async fn replay_capsule(window: tauri::WebviewWindow, frame: Option<native::Capsule>) -> bool {
     if !std::env::args().any(|arg| arg == "--compare-values") {
-        return native::native_capsule(window, frame).await;
+        return hybrid::native_capsule(window, frame).await;
     }
     let values = frame.as_ref().map(|f| f.values.clone());
-    let painted = native::native_capsule(window, frame).await;
+    let painted = hybrid::native_capsule(window, frame).await;
     *LAST_VALUES.lock().unwrap() = values.filter(|_| painted);
     painted
 }
@@ -72,7 +75,7 @@ static LAST_VALUES: std::sync::Mutex<Option<[String; 4]>> = std::sync::Mutex::ne
 #[tauri::command]
 fn replay_check(state: Value) {
     #[cfg(windows)]
-    let state = if native::enabled() && std::env::args().any(|arg| arg == "--compare-values") {
+    let state = if hybrid::enabled() && std::env::args().any(|arg| arg == "--compare-values") {
         let mut state = state;
         state["values"] = json!(*LAST_VALUES.lock().unwrap());
         state
@@ -179,7 +182,7 @@ fn main() {
                             #[cfg(windows)]
                             { builder = builder.transparent(true).data_directory(root.join("webview")); }
                             #[cfg(windows)]
-                            if native::enabled() { builder = builder.initialization_script(native::INIT); }
+                            if hybrid::enabled() { builder = builder.initialization_script(hybrid::INIT); }
                             if trace::enabled() { builder = builder.initialization_script(island_trace::INIT); }
                             let window = builder.build()?;
                             island_trace::track(&window, trace::Source::Island);

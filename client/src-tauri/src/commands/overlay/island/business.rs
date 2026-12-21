@@ -74,9 +74,6 @@ pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
 }
 
 fn prepare(o: &FishingOverlayOptions) -> Option<(Capsule, Vec<String>)> {
-    if o.island_collapse_mode != "pinned-header" {
-        return None;
-    }
     let input = o.native_summary.as_ref()?;
     let mut f: Capsule = serde::Deserialize::deserialize(input).ok()?;
     f.height = 115;
@@ -114,12 +111,77 @@ pub(in crate::commands::overlay) fn tick(
         return None;
     };
     if !host.available() {
-        return None;
+        return Some(o.watch_harvest);
     }
-    let Some((mut f, rows)) = prepare(o) else {
-        host.fallback();
-        return None;
+    let Some(mut f) = prepare(o).and_then(|(f, rows)| compose(host, o, f, rows)) else {
+        // Incomplete snapshots can occur while changing account or scene.
+        host.release_surface();
+        return Some(o.watch_harvest);
     };
+    if !o.preview || host.input.preview_nonce != o.preview_reset_nonce {
+        host.input.preview_pos = None;
+    }
+    host.input.preview_nonce = o.preview_reset_nonce;
+    host.input.preview = o.preview;
+    let preview = host.input.preview_pos;
+    let anchor = if o.is_desktop_mode() {
+        let point = o
+            .desktop_custom_x
+            .zip(o.desktop_custom_y)
+            .filter(|_| o.position == "custom")
+            .map(|(x, y)| (x.round() as i32, y.round() as i32));
+        resolve_desktop_overlay_anchor(None, point)
+    } else {
+        resolve_overlay_anchor(None)
+    };
+    let (rect, avoid) = match anchor {
+        OverlayAnchor::DesktopFree {
+            work_area,
+            game_foreground_rect,
+        } => (work_area, game_foreground_rect),
+        OverlayAnchor::GameActive(r) => (r, None),
+        other if o.preview => (super::super::anchor_to_debug_rect(other).0, None),
+        _ => {
+            host.release_surface();
+            return Some(o.watch_harvest);
+        }
+    };
+    let compact = host.input.compact(
+        &o.island_collapse_mode,
+        o.island_auto_collapse_sec,
+        f.locked,
+    );
+    if let Some(label) = host.input.rare.update(
+        o.native_summary
+            .as_ref()
+            .map_or(&serde_json::Value::Null, |v| &v["catchNotice"]),
+        compact && o.island_rare_catch_toast,
+    ) {
+        f.detail = label.to_owned();
+        f.status = "★".into();
+        f.accent = 0xf59e0b;
+        f.progress = 0.;
+    } else {
+        host.apply_collapse(&mut f, &o.island_collapse_mode, o.island_auto_collapse_sec);
+    }
+    if host
+        .show(f, rect, avoid, o.anti_capture, |w, h, s| {
+            model::compute_fishing_anchor_position(rect, w, h, s, o, preview, None, None)
+        })
+        .is_err()
+    {
+        host.presentation_failed();
+    }
+    host.send(app, false, o.is_desktop_mode(), rect);
+    Some(o.watch_harvest || (host.last.is_some() && o.harvest.is_none()))
+}
+
+fn compose(
+    host: &mut Host,
+    o: &FishingOverlayOptions,
+    mut f: Capsule,
+    rows: Vec<String>,
+) -> Option<Capsule> {
     if let Some(data) = o.native_summary.as_ref() {
         let scene = data["scene"].as_str().unwrap_or_default();
         host.switch_scene(scene);
@@ -134,6 +196,9 @@ pub(in crate::commands::overlay) fn tick(
             } else {
                 0
             };
+            if tab != 2 {
+                host.versions = Default::default();
+            }
             let harvest_tabs;
             let tabs = if fish {
                 &source["tabs"]
@@ -162,8 +227,8 @@ pub(in crate::commands::overlay) fn tick(
                 host.comparison = Default::default();
                 None
             };
-            let (rows, bars) = if let Some(pair) = pair {
-                pair
+            let (rows, metrics) = if let Some(pair) = pair {
+                (Vec::new(), pair)
             } else {
                 let rows = if tab == 0 {
                     &tabs[0]["rows"]
@@ -178,6 +243,7 @@ pub(in crate::commands::overlay) fn tick(
                 .collect();
                 (rows, Vec::new())
             };
+            let offset = host.input.offset;
             host.drawer(
                 &mut f,
                 controls,
@@ -185,6 +251,9 @@ pub(in crate::commands::overlay) fn tick(
                 false,
                 source["more"].as_str().unwrap_or("…"),
             );
+            if matches!(tab, 2 | 3) {
+                host.input.offset = offset;
+            }
             if let Some(drawer) = f.drawer.as_mut().filter(|_| fish) {
                 if tab == 0 {
                     drawer.trend = numbers(&source["trend"], 0, 10);
@@ -200,45 +269,110 @@ pub(in crate::commands::overlay) fn tick(
                         .take(3)
                         .filter_map(|s| Some(s.as_str()?.chars().take(50).collect()))
                         .collect();
-                    drawer.bars = bars;
-                    f.height += 32;
+                    drawer.metrics = metrics;
+                    if tab == 1 {
+                        drawer.history = serde::Deserialize::deserialize(&analysis["history"]).ok();
+                        f.height = if host.input.extra { 594 } else { 520 };
+                    } else if tab == 2 {
+                        drawer.versions = host
+                            .versions
+                            .visible(&analysis["versions"], &mut host.input.offset);
+                        if drawer.versions.is_some() {
+                            f.height = 520;
+                            drawer.mode = analysis["mode"].as_u64().unwrap_or_default() as usize;
+                        }
+                    } else if tab == 3 {
+                        drawer.strategy = super::strategy::recommend(
+                            &analysis["strategy"],
+                            &mut host.input.offset,
+                        );
+                        f.height = if drawer.strategy.is_some() { 464 } else { 438 };
+                    } else {
+                        f.height += 32;
+                    }
                 }
                 f.height = f.height.max(438);
             }
         } else {
             host.comparison = Default::default();
+            host.versions = Default::default();
         }
     }
-    let anchor = if o.is_desktop_mode() {
-        let point = o
-            .desktop_custom_x
-            .zip(o.desktop_custom_y)
-            .filter(|_| o.position == "custom")
-            .map(|(x, y)| (x.round() as i32, y.round() as i32));
-        resolve_desktop_overlay_anchor(None, point)
-    } else {
-        resolve_overlay_anchor(None)
+    Some(f)
+}
+
+#[test]
+fn session_drawer_uses_exact_logical_height() {
+    let o = FishingOverlayOptions {
+        native_summary: Some(serde_json::json!({"scene":"fish","analysis":{"tab":1}})),
+        ..Default::default()
     };
-    let (rect, avoid) = match anchor {
-        OverlayAnchor::DesktopFree {
-            work_area,
-            game_foreground_rect,
-        } => (work_area, game_foreground_rect),
-        OverlayAnchor::GameActive(r) => (r, None),
-        _ => {
-            host.release_surface();
-            return Some(o.watch_harvest);
+    let mut host = Host::default();
+    host.switch_scene("fish");
+    host.input.expanded = true;
+    for (extra, expected) in [(false, 520), (true, 594)] {
+        host.input.extra = extra;
+        let frame = compose(
+            &mut host,
+            &o,
+            Capsule {
+                height: 115,
+                ..Default::default()
+            },
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(frame.height, expected);
+    }
+}
+
+#[derive(Default)]
+pub(super) struct RareNotice {
+    last: Option<(String, u64)>,
+    since: Option<std::time::Instant>,
+}
+
+impl RareNotice {
+    fn update<'a>(&mut self, event: &'a serde_json::Value, enabled: bool) -> Option<&'a str> {
+        let (Some(owner), Some(count)) = (event["owner"].as_str(), event["count"].as_u64()) else {
+            *self = Self::default();
+            return None;
+        };
+        let label = event["label"].as_str().filter(|s| !s.is_empty());
+        if !enabled || label.is_none() {
+            self.since = None;
         }
-    };
-    if host
-        .show(f, rect, avoid, o.anti_capture, |w, h, s| {
-            model::compute_fishing_anchor_position(rect, w, h, s, o, None, None, None)
+        if self
+            .last
+            .as_ref()
+            .is_none_or(|(k, n)| k != owner || count != *n)
+        {
+            self.since = (enabled
+                && label.is_some()
+                && self
+                    .last
+                    .as_ref()
+                    .is_some_and(|(k, n)| k == owner && count > *n))
+            .then(std::time::Instant::now);
+            self.last = Some((owner.into(), count));
+        }
+        label.filter(|_| {
+            self.since
+                .is_some_and(|start| start.elapsed().as_millis() < 2800)
         })
-        .is_err()
-    {
-        host.presentation_failed();
     }
-    host.send(app, false, o.is_desktop_mode(), rect);
-    host.available()
-        .then_some(o.watch_harvest || (host.last.is_some() && o.harvest.is_none()))
+}
+
+#[test]
+fn rare_notice_tracks_only_new_catches_in_the_same_session() {
+    let mut state = RareNotice::default();
+    let mut e = serde_json::json!({"owner":"a","count":1,"label":"fish"});
+    assert_eq!(state.update(&e, true), None);
+    e["count"] = 2.into();
+    assert_eq!(state.update(&e, true), Some("fish"));
+    assert_eq!(state.update(&e, false), None);
+    assert_eq!(state.update(&e, true), None);
+    e["owner"] = "b".into();
+    e["count"] = 4.into();
+    assert_eq!(state.update(&e, true), None);
 }

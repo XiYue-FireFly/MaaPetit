@@ -82,7 +82,7 @@ cargo test --locked
 ```powershell
 uv sync --frozen
 pnpm --dir client install --frozen-lockfile
-pnpm --dir client run build
+pnpm --dir client run build --mode island-replay
 cargo build --manifest-path client/src-tauri/Cargo.toml --release --locked --example island_baseline --features island-replay
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "client/src-tauri/target" }
 $exe = Join-Path $target 'release/examples/island_baseline.exe'
@@ -166,13 +166,13 @@ GitHub Release 公开后，可通过独立的 `Sync update mirrors` 工作流（
 
 ### Windows 钓鱼胶囊原型对照
 
-实验构建使用 `native-capsule` 功能。仅在启动前显式设置 `$env:MAAPETIT_NATIVE_CAPSULE = '1'` 时请求原生绘制。退出后移除该变量并重启即可回滚。非 Windows 及默认构建继续使用 WebView。实验仅替换静态钓鱼胶囊，Direct2D 在 WIC 位图上绘制，DirectWrite 排版，透明子窗口随原窗口显示和销毁。悬停、键盘聚焦、展开、其他场景和动效由原界面处理。WebView 仍承担布局、交互和数据订阅，须计入资源总量。
+Windows 正式构建使用 Rust 原生业务和调试灵动岛。Direct2D 连续绘制失败后降级为只读 GDI 摘要，截图保护失败时安全隐藏。下列命令仅用于离线对照，使用独立的 WebView2 回放程序和实验性子窗口。完成后运行 `pnpm --dir client run build` 恢复正式前端资源。
 
 每次指定新目录。关闭其他编译和负载，在同一台机器上交替测量关闭、WebView 和原生胶囊。每轮检查可见状态和隐藏回执，回退不计原生样本。打开与重建时间含首次状态查询前的 500 毫秒及 IPC 往返，不能用来判定屏幕呈现延迟。采样按阶段保留原始值，精确空闲唤醒需另采 ETW 线程唤醒事件。若未采集则为 `null`，不以线程切换率替代。
 
 ```powershell
 pnpm --dir client install --frozen-lockfile
-pnpm --dir client run build
+pnpm --dir client run build --mode island-replay
 cargo build --manifest-path client/src-tauri/Cargo.toml --release --locked --example island_baseline --features island-replay
 $target = (cargo metadata --manifest-path client/src-tauri/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json).target_directory
 $exe = Join-Path $target 'release/examples/island_baseline.exe'
