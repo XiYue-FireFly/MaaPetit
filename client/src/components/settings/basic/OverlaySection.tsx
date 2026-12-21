@@ -114,7 +114,26 @@ export function OverlaySection() {
 
                   {/* 灵动岛专属外观与交互设置 */}
                   {fishingOverlay.uiMode === 'dynamic-island' && (
-                    <div hidden={!show('settings.fishingIslandTheme', 'settings.fishingIslandCollapseMode', 'settings.fishingIslandAutoCollapseSec', 'settings.fishingIslandAutoExpand', 'settings.fishingIslandRareToast')} className="rounded-xl border border-border bg-bg-elevated/70 p-3.5 space-y-3.5">
+                    <div hidden={!show('settings.islandScene', 'settings.fishingIslandTheme', 'settings.fishingIslandCollapseMode', 'settings.fishingIslandAutoCollapseSec', 'settings.fishingIslandAutoExpand', 'settings.fishingIslandRareToast')} className="rounded-xl border border-border bg-bg-elevated/70 p-3.5 space-y-3.5">
+                      <div hidden={!show('settings.islandScene')} className="flex flex-wrap items-center justify-between gap-3">
+                        <span className="text-xs font-semibold text-text-primary">{t('settings.islandScene')}</span>
+                        <SelectDropdown
+                          ariaLabel={t('settings.islandScene')}
+                          value={fishingOverlay.islandScene}
+                          onChange={value => setFishingOverlay({
+                            islandScene: value === 'fish' || value === 'insect' || value === 'shore' ? value : 'auto',
+                          })}
+                          className="w-[216px]"
+                          triggerClassName="mp-control-sm"
+                          minMenuWidth={216}
+                          options={[
+                            { value: 'auto', label: t('settings.islandAuto') },
+                            { value: 'fish', label: t('settings.islandFish') },
+                            { value: 'insect', label: t('stats.harvest.kinds.insect.shortLabel') },
+                            { value: 'shore', label: t('stats.harvest.kinds.shore.shortLabel') },
+                          ]}
+                        />
+                      </div>
                       {/* 灵动岛主题 */}
                       <div hidden={!show('settings.fishingIslandTheme')} className="space-y-2">
                         <span className="text-xs font-semibold text-text-primary block">
@@ -311,7 +330,7 @@ export function OverlaySection() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-caption leading-relaxed text-text-secondary">
                         {fishingOverlay.placementMode === 'desktop'
-                          ? t('settings.fishingOverlayDesktopOnlyHint')
+                          ? t(fishingOverlay.uiMode === 'dynamic-island' ? 'settings.islandDesktopHint' : 'settings.fishingOverlayDesktopOnlyHint')
                           : t('settings.fishingOverlayGameOnlyHint')}
                       </p>
                       <button
@@ -348,7 +367,7 @@ export function OverlaySection() {
                           </span>
                           <HelpTip
                             alwaysVisible
-                            content={t('settings.fishingOverlayPlacementModeHint')}
+                            content={t(fishingOverlay.uiMode === 'dynamic-island' ? 'settings.islandDesktopHint' : 'settings.fishingOverlayPlacementModeHint')}
                           />
                         </div>
                         <div
@@ -364,7 +383,7 @@ export function OverlaySection() {
                               },
                               {
                                 value: 'desktop',
-                                label: t('settings.fishingOverlayPlacementDesktop'),
+                                label: t(fishingOverlay.uiMode === 'dynamic-island' ? 'settings.islandDesktop' : 'settings.fishingOverlayPlacementDesktop'),
                               },
                             ] as const
                           ).map((opt) => (

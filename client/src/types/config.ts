@@ -408,6 +408,9 @@ export type FishingOverlayPosition =
 export type FishingOverlayPlacementMode = 'game' | 'desktop';
 
 /** 钓鱼悬浮窗显示时机 */
+export type IslandScene = 'fish' | 'insect' | 'shore';
+export type IslandSceneMode = 'auto' | IslandScene;
+
 export type FishingOverlayShowMode = 'fishing' | 'always';
 
 /** 钓鱼悬浮窗 UI 样式：原版数据面板 / 灵动岛（极光液态玻璃） */
@@ -447,6 +450,7 @@ export interface FishingOverlaySettings {
   /** UI 样式：原版保留不变，通过下拉框切换灵动岛 */
   uiMode: FishingOverlayUiMode;
   /** 灵动岛磨砂玻璃主题 */
+  islandScene: IslandSceneMode;
   islandTheme: FishingIslandTheme;
   /** 灵动岛收缩/唤醒方式 */
   islandCollapseMode: FishingIslandCollapseMode;
@@ -468,6 +472,7 @@ export const defaultFishingOverlaySettings: FishingOverlaySettings = {
   antiCapture: true,
   opacity: 84,
   uiMode: 'dynamic-island',
+  islandScene: 'auto',
   islandTheme: 'dark',
   islandCollapseMode: 'pinned-header',
   islandAutoCollapseSec: 15,

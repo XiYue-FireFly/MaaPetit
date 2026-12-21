@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  islandTask,
   isFishingOverlayActive,
   shouldShowFishingOverlay,
 } from '@/hooks/useFishingOverlaySync';
@@ -440,5 +441,31 @@ describe('fishing overlay sync queue and config ordering', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('native scene ownership', () => {
+  const state = {
+    instances: [
+      { ...makeInstance('a', true, [makeTask('s', 'beachcombing')]), activeRunId: 'shore-run' },
+      { ...makeInstance('b', true, [makeTask('f', 'fishing_coastal')]), activeRunId: 'fish-run' },
+    ],
+    instanceTaskRunStatus: { a: { s: 'running' }, b: { f: 'running' } } as const,
+    projectInterface: PROJECT_INTERFACE,
+  };
+  it('selects only a running step and binds its run and instance', () => {
+    expect(islandTask(state, 'auto')).toEqual({ scene: 'shore', run: 'shore-run', instance: 'a' });
+    expect(islandTask(state, 'fish')?.run).toBe('fish-run');
+    expect(islandTask(state, 'insect')).toBeNull();
+    expect(islandTask({ ...state, instanceTaskRunStatus: { a: { s: 'pending' } } }, 'auto')).toBeNull();
+    expect(islandTask({ ...state, activeInstanceId: 'b' }, 'auto')?.scene).toBe('fish');
+  });
+  it('does not switch when a different running task is renamed', () => {
+    const instances = [makeInstance('a', true, [makeTask('s', 'auto_cook', true, '钓鱼')])];
+    expect(islandTask({ ...state, instances }, 'auto')).toBeNull();
+  });
+
+  it('keeps a non-selected running instance from driving the island', () => {
+    expect(islandTask({ ...state, activeInstanceId: 'missing' }, 'auto')).toBeNull();
   });
 });
