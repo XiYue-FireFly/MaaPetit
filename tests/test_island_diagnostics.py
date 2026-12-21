@@ -205,3 +205,16 @@ def test_compare_rotates_fresh_hosts_and_excludes_unavailable_metrics(tmp_path, 
         assert idle['switches_per_s']['n'] == 3
         assert idle['private_mib']['n'] == 2
         assert idle['dedicated_mib'] is None
+
+def test_rust_replay_requires_exact_draw_sequence():
+    from island_baseline import validate_draws
+
+    draws = [1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 10]
+    validate_draws([{'draws': value} for value in draws], 3)
+    for index, drift in [(1, 1), (3, 1), (8, -1), (10, -1)]:
+        invalid = draws.copy()
+        invalid[index] += drift
+        with pytest.raises(RuntimeError, match='unexpected native submissions'):
+            validate_draws([{'draws': value} for value in invalid], 3)
+    with pytest.raises(RuntimeError):
+        validate_draws([], 3)

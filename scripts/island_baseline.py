@@ -1,4 +1,8 @@
-"""Isolated Windows WebView2 replay and offline, redacted timeline analysis (#1105)."""
+"""Isolated Windows WebView2 replay and offline, redacted timeline analysis (#1105).
+
+For the synthetic Win32 count-only arm, pass --compare --include-rust --without-trace.
+The result measures an isolated prototype, not feature parity with the live overlay.
+"""
 from __future__ import annotations
 
 import argparse
@@ -246,8 +250,8 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
         gpu = Gpu()
         launched = time.monotonic()
         command_line = [str(exe)]
-        if arm == 'ledger':
-            command_line.append('--ledger-only')
+        if arm in ('ledger', 'rust'):
+            command_line.append('--ledger-only' if arm == 'ledger' else '--rust-window')
         host = subprocess.Popen(command_line, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 text=True, encoding='utf-8', env=env)
         assert host.stdin and host.stdout
@@ -287,11 +291,13 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
             while time.monotonic() < deadline:
                 send('check')
                 state = json.loads(reply())
-                if arm == 'ledger':
+                if arm in ('ledger', 'rust'):
                     # This synthetic scenario writes exactly one successful catch per cast.
                     target = dict(expected, catches=revision, casts=revision)
                     if {key: state.get(key) for key in target} != target:
                         raise RuntimeError(f'Rust ledger did not match fixture at revision {revision}')
+                    if arm == 'rust' and state.get('nativePaint') is not expected['visible']:
+                        raise RuntimeError('native surface visibility mismatch')
                     checks.append(state)
                     return
                 if check_state(state, expected, arm):
@@ -394,10 +400,12 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
         if compare:
             report.update(arm=arm, timings=timings, idle_wakeups_per_s=None,
                           phases=summarize_samples([report]))
-        if arm == 'ledger':
+        if arm in ('ledger', 'rust'):
             report['ledger_checks'] = report.pop('react_checks')
-            if any(row["processes"] != 1 for row in samples):
-                raise RuntimeError('headless ledger unexpectedly spawned a child process')
+            if any(row["processes"] != 1 or row["failed"] for row in samples):
+                raise RuntimeError('Rust replay requires one fully sampled process')
+            if arm == 'rust':
+                validate_draws(checks, seconds)
             # Recovery reads are allowed for open, show, stop and reopen only.
             if checks[-1]['reads'] != 7 + seconds:
                 raise RuntimeError('unexpected duplicate or omitted ledger read')
@@ -428,8 +436,18 @@ def summarize_samples(reports: list[dict[str, Any]]) -> dict[str, Any]:
     return summary
 
 
-def compare_arms(exe: Path, out: Path, seconds: int, repeat: int, diagnostics: bool) -> dict[str, Any]:
+def validate_draws(checks: list[dict[str, Any]], seconds: int) -> None:
+    # open, idle, hide, hidden, show, 101, 102, 104, stop, reopen, sustained catches
+    actual = [item.get('draws') for item in checks]
+    expected = [1, 1, 1, 1, 2, 3, 4, 5, 6, 7, 7 + seconds]
+    if actual != expected:
+        raise RuntimeError(f'unexpected native submissions: {actual}')
+
+
+def compare_arms(exe: Path, out: Path, seconds: int, repeat: int, diagnostics: bool, *, rust: bool = False) -> dict[str, Any]:
     arms = ['off', 'webview', 'native']
+    if rust:
+        arms.append('rust')
     groups: dict[str, list[dict[str, Any]]] = {arm: [] for arm in arms}
     for index in range(repeat):
         # Rotate first launch to distribute warm-cache and order effects.
@@ -444,6 +462,9 @@ def compare_arms(exe: Path, out: Path, seconds: int, repeat: int, diagnostics: b
         'wakeups_note': 'Unavailable. Context switches are reported separately as switches_per_s.',
         'timing_note': 'Open to confirmed state, including IPC and a 500 ms initial wait. Not display scanout.',
     }
+    if rust:
+        summary['rust_renderer'] = 'Win32 + Direct2D, synthetic counts only, no WebView2'
+        summary['draws'] = [report['ledger_checks'][-1]['draws'] for report in groups['rust']]
     for arm, reports in groups.items():
         summary[arm] = {
             'phases': summarize_samples(reports),
@@ -465,6 +486,7 @@ def main():
     parser.add_argument('--seconds', type=int, default=10)
     parser.add_argument('--repeat', type=int, default=3)
     parser.add_argument('--ledger-only', action='store_true', help='verify Rust ledger replay without a UI')
+    parser.add_argument('--include-rust', action='store_true', help='add standalone Windows capsule to untraced comparison')
     parser.add_argument('--compare', action='store_true', help='rotate off, WebView and hybrid native runs')
     parser.add_argument('--without-trace', action='store_true')
     args = parser.parse_args()
@@ -477,6 +499,8 @@ def main():
     os.environ.update(PI_MAAPETIT_RUN_PLAN=json.dumps({'schema_version': 1, 'id': 'island-replay'}),
                       PI_MAAPETIT_ACCOUNT_REF_KEY='synthetic-only', PI_MAAPETIT_FISHING_STATS='1',
                       PI_MAAPETIT_ISLAND_TIMING='0' if args.without_trace or args.ledger_only else '1')
+    if args.include_rust and not (args.compare and args.without_trace):
+        parser.error('--include-rust requires --compare --without-trace')
     if args.ledger_only:
         if args.compare:
             parser.error('--ledger-only and --compare are mutually exclusive')
@@ -484,7 +508,7 @@ def main():
                    for i in range(args.repeat)]
         summary = {'renderer': 'none', 'ledger_checks': [r['ledger_checks'] for r in reports]}
     elif args.compare:
-        summary = compare_arms(args.exe.resolve(), args.out, args.seconds, args.repeat, not args.without_trace)
+        summary = compare_arms(args.exe.resolve(), args.out, args.seconds, args.repeat, not args.without_trace, rust=args.include_rust)
     else:
         reports = [run(args.exe.resolve(), args.out / f'run-{i + 1}', args.seconds, not args.without_trace)
                    for i in range(args.repeat)]

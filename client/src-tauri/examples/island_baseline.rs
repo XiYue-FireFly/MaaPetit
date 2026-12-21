@@ -4,6 +4,9 @@ mod island_trace;
 #[path = "island/ledger.rs"]
 mod ledger;
 #[cfg(windows)]
+#[path = "island/window.rs"]
+mod window;
+#[cfg(windows)]
 #[path = "../src/commands/overlay/fishing/native.rs"]
 mod native;
 
@@ -56,23 +59,44 @@ fn replay_check(state: Value) {
     println!("{state}");
 }
 
-fn ledger_only() -> Result<(), Box<dyn std::error::Error>> {
+fn rust_replay(app: Option<&tauri::AppHandle>) -> Result<(), Box<dyn std::error::Error>> {
     let mut driver = ledger::Driver::new();
+    #[cfg(windows)]
+    let mut presentation = (false, 0);
+    #[cfg(not(windows))]
+    let _ = app;
     println!("host-ready");
     for line in io::stdin().lock().lines() {
         let line = line?;
         match line.as_str() {
-            "quit" => return Ok(()),
-            "check" => println!("{}", driver.report()),
+            "quit" => break,
+            "check" => {
+                #[cfg_attr(not(windows), allow(unused_mut))]
+                let mut report = driver.report();
+                #[cfg(windows)]
+                if app.is_some() {
+                    report["nativePaint"] = json!(presentation.0);
+                    report["draws"] = json!(presentation.1);
+                }
+                println!("{report}");
+            }
             _ => {
                 driver.apply(&line)?;
+                #[cfg(windows)]
+                if let Some(handle) = app {
+                    presentation = window::sync(handle, &driver, line == "close")?;
+                }
                 if matches!(line.as_str(), "open" | "hide" | "show" | "close" | "stop") {
                     println!("ok");
                 }
             }
         }
     }
-    Err("unexpected end of ledger replay".into())
+    #[cfg(windows)]
+    if let Some(handle) = app {
+        window::sync(handle, &driver, true)?;
+    }
+    Ok(())
 }
 
 fn main() {
@@ -84,7 +108,7 @@ fn main() {
     );
     maapetit_storage::set_runtime_dirs(Some(root.clone()), Some(root.clone()));
     if std::env::args().nth(1).as_deref() == Some("--ledger-only") {
-        ledger_only().expect("isolated ledger replay");
+        rust_replay(None).expect("isolated ledger replay");
         return;
     }
     trace::start(&root).unwrap();
@@ -101,6 +125,18 @@ fn main() {
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            #[cfg(windows)]
+            if std::env::args().nth(1).as_deref() == Some("--rust-window") {
+                std::thread::spawn(move || {
+                    if let Err(error) = rust_replay(Some(&handle)) {
+                        eprintln!("Rust replay failed: {error}");
+                        handle.exit(1);
+                    } else {
+                        handle.exit(0);
+                    }
+                });
+                return Ok(());
+            }
             let bus = EventBus::with_sink(32, Arc::new(Sink(handle.clone())));
             let replay = Replay::new("baseline", RUN);
             std::thread::spawn(move || {

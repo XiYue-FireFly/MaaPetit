@@ -22,23 +22,23 @@ pub fn enabled() -> bool {
 
 #[derive(Deserialize)]
 pub struct Capsule {
-    width: u32,
-    height: u32,
-    theme: String,
-    opacity: f32,
-    today: bool,
-    locked: bool,
-    show_dot: bool,
-    danger: bool,
-    session: String,
-    version: String,
-    delta: String,
-    labels: [String; 4],
-    values: [String; 4],
-    status: String,
-    detail: String,
-    progress: f32,
-    accent: u32,
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) theme: String,
+    pub(super) opacity: f32,
+    pub(super) today: bool,
+    pub(super) locked: bool,
+    pub(super) show_dot: bool,
+    pub(super) danger: bool,
+    pub(super) session: String,
+    pub(super) version: String,
+    pub(super) delta: String,
+    pub(super) labels: [String; 4],
+    pub(super) values: [String; 4],
+    pub(super) status: String,
+    pub(super) detail: String,
+    pub(super) progress: f32,
+    pub(super) accent: u32,
 }
 
 impl Capsule {
@@ -64,7 +64,7 @@ impl Capsule {
 }
 
 // A temporary top-down DIB. Never keep an HDC or a selected bitmap across calls.
-fn present(hwnd: HWND, frame: &Capsule, pixels: &[u8]) -> Result<()> {
+pub(super) fn present(hwnd: HWND, frame: &Capsule, pixels: &[u8]) -> Result<()> {
     let (cx, cy) = (frame.width as i32, frame.height as i32);
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -121,7 +121,7 @@ fn present(hwnd: HWND, frame: &Capsule, pixels: &[u8]) -> Result<()> {
     }
 }
 
-fn render(frame: &Capsule) -> Result<Vec<u8>> {
+pub(super) fn render(frame: &Capsule) -> Result<Vec<u8>> {
     // Fault injection is confined to opt-in builds. The device case fails after
     // the first successful paint so the cleanup path owns an existing surface.
     #[cfg(feature = "native-capsule")]

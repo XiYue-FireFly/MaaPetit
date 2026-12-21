@@ -153,13 +153,16 @@ impl Driver {
         }
         Ok(())
     }
+    pub fn active(&self) -> bool {
+        self.seq != 4 && self.seq != 0
+    }
     pub fn report(&self) -> Value {
         let s = if self.visible {
             self.snapshot
         } else {
             Snapshot::default()
         };
-        json!({"seq":self.seq,"visible":self.visible,"active":self.seq!=4 && self.seq!=0,
+        json!({"seq":self.seq,"visible":self.visible,"active":self.active(),
             "revision":s.revision,"catches":s.catches,"casts":s.casts,"reads":self.reads})
     }
 }
