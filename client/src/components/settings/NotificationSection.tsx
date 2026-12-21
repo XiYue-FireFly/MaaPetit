@@ -2,22 +2,23 @@ import { useSettingMatch } from '@/components/settings/settingFilter';
 import { ActionMenu } from '../ui/ActionMenu';
 import { SegmentedButton } from '../ui/Segmented';
 import { DisclosureChevron } from '@/components/ui/Disclosure';
+import { defaultWebhookBody } from '@/notifications/webhook';
 import { NotificationPreview } from './notification/NotificationPreview';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { isTauri } from '@/utils/paths';
 import { hasLockedSecrets, isChannelLocked } from '@/utils/lockedSecrets';
 import { Plus, QrCode, Send } from 'lucide-react';
-import { command } from '@/services/hostClient';
+import { createQqBinding, type BindingView } from './notification/qqBinding';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import clsx from 'clsx';
 
 import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import { generateId } from '@/stores/helpers';
-import type { ExternalNotificationConfig, QqBotNotificationConfig } from '@/types/config';
+import type { ExternalNotificationConfig } from '@/types/config';
 import { duplicateChannelIds, inspectChannel } from '@/notifications/channel';
 import { availableChannels, channelLabels } from './notification/channelLabels';
 import { FishingNotifications, SubscriptionLinks } from './notification/FishingNotifications';
@@ -35,17 +36,15 @@ import { useNotificationHistory } from './notification/useNotificationHistory';
 import { testKey } from '@/utils/notificationDeliveryHistory';
 import { testExternalNotification } from '@/utils/sendExternalNotification';
 
-type BindState = {
-  phase: 'waiting' | 'scanned' | 'expired' | 'error';
-  qrImage: string;
-  qrUrl: string;
-  message?: string;
-};
+function scanning(phase?: BindingView['phase']) {
+  return phase === 'waiting' || phase === 'scanned';
+}
 
 const bindingLabels = {
   scanned: 'notification.qqBindScanned',
   waiting: 'notification.qqBindWaiting',
   expired: 'notification.qqBindExpired',
+  changed: 'notification.qqBindChanged',
   error: 'notification.failedBind',
 };
 
@@ -91,25 +90,17 @@ export function NotificationSection() {
   const hasLocked = hasLockedSecrets(lockedSecrets);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resettingLocked, setResettingLocked] = useState(false);
-  const [bindStates, setBindStates] = useState<Record<string, BindState>>({});
+  const [binding, setBinding] = useState<BindingView>();
   // 已配渠道默认折叠为摘要行，新建或未配置/扫码中自动展开
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({});
-  const pollTimers = useRef<Record<string, ReturnType<typeof setInterval>>>({});
-  const mountedRef = useRef(true);
-  const bindSeqRef = useRef<Record<string, number>>({});
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      Object.values(pollTimers.current).forEach(clearInterval);
-      pollTimers.current = {};
-    };
-  }, []);
+  const [{ start: startBind, stop: stopBindPolling }] = useState(() =>
+    createQqBinding(setBinding, id => setExpandedOverrides(prev => ({ ...prev, [id]: false }))),
+  );
+  useEffect(() => () => stopBindPolling(), [stopBindPolling]);
 
   const isChannelExpanded = (config: ExternalNotificationConfig, configured: boolean): boolean => {
-    const bindPhase = bindStates[config.id]?.phase;
-    if (bindPhase === 'waiting' || bindPhase === 'scanned') return true;
+    const bindPhase = binding?.id === config.id ? binding.phase : undefined;
+    if (scanning(bindPhase)) return true;
     if (config.id in expandedOverrides) return expandedOverrides[config.id];
     return !configured && (
       config.type === 'qqBot'
@@ -124,15 +115,7 @@ export function NotificationSection() {
 
   const toggleChannelExpanded = (config: ExternalNotificationConfig, configured: boolean) => {
     const next = !isChannelExpanded(config, configured);
-    if (!next && bindStates[config.id]) {
-      stopBindPolling(config.id);
-      setBindStates((prev) => {
-        if (!(config.id in prev)) return prev;
-        const copy = { ...prev };
-        delete copy[config.id];
-        return copy;
-      });
-    }
+    if (!next) stopBindPolling(config.id);
     setExpandedOverrides((prev) => ({ ...prev, [config.id]: next }));
   };
 
@@ -148,7 +131,7 @@ export function NotificationSection() {
       type: 'customWebhook',
       url: '',
       headers: '',
-      body: '{"title":"{title}","content":"{content}"}',
+      body: defaultWebhookBody(),
     };
     addExternalNotificationConfig(config);
     setExpandedOverrides((prev) => ({ ...prev, [id]: true }));
@@ -180,115 +163,6 @@ export function NotificationSection() {
     addExternalNotificationConfig(config);
     setExpandedOverrides((prev) => ({ ...prev, [id]: true }));
     enableDeliveryOnFirstAdd();
-  };
-
-  const stopBindPolling = (id: string) => {
-    bindSeqRef.current[id] = (bindSeqRef.current[id] ?? 0) + 1;
-    const timer = pollTimers.current[id];
-    if (timer) {
-      clearInterval(timer);
-      delete pollTimers.current[id];
-    }
-  };
-
-  /** 发起 QQ 扫码绑定：拿到二维码后每 2.5 秒轮询，绑定成功即回填凭据到渠道配置。 */
-  const startBind = async (config: QqBotNotificationConfig) => {
-    if (hasLockedSecrets(useAppStore.getState().lockedSecrets)) return;
-    stopBindPolling(config.id);
-    const seq = bindSeqRef.current[config.id];
-    let start: { sessionId: string; qrUrl: string; qrImage: string };
-    try {
-      start = await command('qq_bind_start', '/notifications/qq/start');
-    } catch (error) {
-      if (!mountedRef.current || bindSeqRef.current[config.id] !== seq) return;
-      setBindStates((prev) => ({
-        ...prev,
-        [config.id]: { phase: 'error', qrImage: '', qrUrl: '', message: String(error) },
-      }));
-      return;
-    }
-    const stillPresent = useAppStore
-      .getState()
-      .externalNotification.configs.some((c) => c.id === config.id);
-    if (!mountedRef.current || bindSeqRef.current[config.id] !== seq || !stillPresent) return;
-    setBindStates((prev) => ({
-      ...prev,
-      [config.id]: { phase: 'waiting', qrImage: start.qrImage, qrUrl: start.qrUrl },
-    }));
-    let polling = false;
-    const timer = setInterval(() => {
-      if (!mountedRef.current || bindSeqRef.current[config.id] !== seq) {
-        clearInterval(timer);
-        return;
-      }
-      // 上一轮轮询未返回时跳过本轮，避免慢网络下请求重叠、旧响应覆盖新状态
-      if (polling) return;
-      polling = true;
-      void (async () => {
-        let result: {
-          state: string;
-          message?: string | null;
-          appId?: string | null;
-          appSecret?: string | null;
-          userOpenid?: string | null;
-        };
-        try {
-          result = await command('qq_bind_poll', '/notifications/qq/poll', { sessionId: start.sessionId });
-        } catch {
-          // 单次轮询失败不中断绑定流程，等下一轮
-          return;
-        }
-        if (!mountedRef.current || bindSeqRef.current[config.id] !== seq) return;
-        if (result.state === 'bound' && result.appId && result.appSecret && result.userOpenid) {
-          stopBindPolling(config.id);
-          const latest = useAppStore
-            .getState()
-            .externalNotification.configs.find((c) => c.id === config.id);
-          if (latest?.type === 'qqBot' && !hasLockedSecrets(useAppStore.getState().lockedSecrets)) {
-            updateExternalNotificationConfig(config.id, {
-              ...latest,
-              appId: result.appId,
-              appSecret: result.appSecret,
-              userOpenid: result.userOpenid,
-            });
-          }
-          setBindStates((prev) => {
-            const next = { ...prev };
-            delete next[config.id];
-            return next;
-          });
-          // 绑定成功后自动折叠为单行摘要
-          setExpandedOverrides((prev) => ({ ...prev, [config.id]: false }));
-        } else if (result.state === 'waiting' || result.state === 'scanned') {
-          setBindStates((prev) =>
-            prev[config.id]
-              ? {
-                  ...prev,
-                  [config.id]: {
-                    ...prev[config.id],
-                    phase: result.state as 'waiting' | 'scanned',
-                    message: result.message ?? undefined,
-                  },
-                }
-              : prev,
-          );
-        } else {
-          stopBindPolling(config.id);
-          setBindStates((prev) => ({
-            ...prev,
-            [config.id]: {
-              phase: result.state === 'expired' ? 'expired' : 'error',
-              qrImage: '',
-              qrUrl: start.qrUrl,
-              message: result.message ?? undefined,
-            },
-          }));
-        }
-      })().finally(() => {
-        polling = false;
-      });
-    }, 2500);
-    pollTimers.current[config.id] = timer;
   };
 
   const channelName = (config: ExternalNotificationConfig) => {
@@ -491,7 +365,7 @@ export function NotificationSection() {
                 ) : (
                   <pre className="whitespace-pre-wrap break-words font-sans">
                     {previewFormat === 'json'
-                      ? JSON.stringify({ title: example.title, content: example.content }, null, 2)
+                      ? defaultWebhookBody(example, 2)
                       : [example.title, example.content].join('\n')}
                   </pre>
                 )}
@@ -581,10 +455,11 @@ export function NotificationSection() {
         );
         const channelDelivery = notificationHistory.manual.get(testKey(config));
         const testing = channelDelivery?.result === null;
-        const bindState = config.type === 'qqBot' ? bindStates[config.id] : undefined;
+        const bindState = config.type === 'qqBot' && binding?.id === config.id ? binding : undefined;
         const expanded = !duplicate && !channelLocked && isChannelExpanded(config, configured);
+        const awaitingScan = scanning(bindState?.phase);
         const statusText = duplicate ? t('notification.duplicateId') : channelLocked ? t('config.lockedBadge')
-          : bindState ? t(bindingLabels[bindState.phase])
+          : bindState ? (expanded && !awaitingScan ? null : t(bindingLabels[bindState.phase]))
           : issue && (desktop || issue !== 'missing') ? t(`notification.${issue}`)
           : !desktop ? t('notification.unavailable') : null;
 
@@ -605,9 +480,9 @@ export function NotificationSection() {
                       configured && 'font-mono',
                     )}
                   >
-                    {bindState && !channelLocked
+                    {awaitingScan && !channelLocked
                       ? t('notification.qqScanTip')
-                      : summary ?? t(desktop ? 'notification.setup' : 'notification.desktopStatus')}
+                      : summary ?? (!bindState && t(desktop ? 'notification.setup' : 'notification.desktopStatus'))}
                   </div>
                 </div>
               </div>
@@ -825,7 +700,7 @@ export function NotificationSection() {
 
                       {bindState && (
                         <div className="flex flex-wrap items-start gap-5">
-                          {(bindState.phase === 'waiting' || bindState.phase === 'scanned') &&
+                          {awaitingScan &&
                             bindState.qrImage && (
                               <div className="w-[144px] h-[144px] p-2 rounded-md border border-border-strong bg-white shrink-0 flex items-center justify-center">
                                 <img
@@ -836,7 +711,7 @@ export function NotificationSection() {
                               </div>
                             )}
                           <div className="flex-1 min-w-[220px] space-y-2">
-                            {(bindState.phase === 'waiting' || bindState.phase === 'scanned') && (
+                            {awaitingScan && (
                               <>
                                 <div className="text-sm font-semibold text-text-primary">
                                   {t('notification.qqScanTip')} ·{' '}
@@ -858,27 +733,12 @@ export function NotificationSection() {
                                 )}
                               </>
                             )}
-                            {bindState.phase === 'expired' && (
+                            {!awaitingScan && (
                               <>
-                                <p className="text-xs text-error">
-                                  {t('notification.qqBindExpired')}
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => void startBind(config)}
-                                  className="mp-btn mp-btn-sm"
-                                >
-                                  <QrCode className="w-3.5 h-3.5" />
-                                  <span>{t('notification.qqBindButton')}</span>
-                                </button>
-                              </>
-                            )}
-                            {bindState.phase === 'error' && (
-                              <>
-                                <p className="text-xs text-error">
-                                  {t('notification.qqBindFailed', {
-                                    error: bindState.message ?? '',
-                                  })}
+                                <p role="status" className="text-xs text-error">
+                                  {bindState.phase === 'error' && bindState.message
+                                    ? t('notification.qqBindFailed', { error: bindState.message })
+                                    : t(bindingLabels[bindState.phase])}
                                 </p>
                                 <button
                                   type="button"

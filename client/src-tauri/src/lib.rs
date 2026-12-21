@@ -402,24 +402,23 @@ pub fn run() {
             // Install the clock before constructing any WebView. A reload never relaunches work.
             let autostart = runtime::is_autostart();
             let requested = autostart.then(runtime::get_start_instance).flatten();
-            let startup = maapetit_app::schedule::startup(
-                &app_config.snapshot().value,
+            let snapshot = app_config.snapshot();
+            let mut startup = maapetit_app::schedule::startup(
+                &snapshot.value,
                 autostart,
                 requested.as_deref(),
             );
             app.manage(startup.clone());
-            let quit = runtime::has_quit_after_run_flag();
+            app.manage(commands::system::DesktopStartup::split(&mut startup, |id| {
+                maapetit_app::prepare::desktop_startup_queue(&app_config, &snapshot, id)
+            }));
             let app_handle = app.handle().clone();
             let clock = tauri::async_runtime::spawn(maapetit_app::unattended(
                 app_config.clone(),
                 maa_state.clone(),
                 events.clone(),
                 startup,
-                move || {
-                    if quit {
-                        app_handle.exit(0);
-                    }
-                },
+                move || commands::system::startup_finished(&app_handle),
             ));
             app.manage(std::sync::OnceLock::from(clock));
             // QQ 指令网关：有已配置的 QQ 机器人渠道时自动连 QQ 网关收私聊指令
