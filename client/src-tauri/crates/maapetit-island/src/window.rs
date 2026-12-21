@@ -90,7 +90,10 @@ impl Popup {
     pub fn show_at(&self, pos: (i32, i32), moved: bool) -> Result<()> {
         // SAFETY: this thread owns the popup, and showing it must not activate it.
         unsafe {
-            if moved || !IsWindowVisible(self.0).as_bool() {
+            if moved
+                || !IsWindowVisible(self.0).as_bool()
+                || GetWindowLongW(self.0, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0
+            {
                 SetWindowPos(
                     self.0,
                     Some(HWND_TOPMOST),
@@ -113,5 +116,37 @@ impl Drop for Popup {
             let _ = ShowWindow(self.0, SW_HIDE);
             let _ = DestroyWindow(self.0);
         }
+    }
+}
+
+#[test]
+#[ignore = "requires an interactive Windows desktop"]
+fn restores_topmost_without_moving_or_activating() {
+    let popup = Popup::new(20, 20).unwrap();
+    let hwnd = popup.hwnd();
+    // SAFETY: only the test-owned popup is reordered.
+    unsafe {
+        let foreground = GetForegroundWindow();
+        popup.show_at((20, 20), true).unwrap();
+        SetWindowPos(
+            hwnd,
+            Some(HWND_NOTOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+        )
+        .unwrap();
+        assert_eq!(
+            GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0,
+            0
+        );
+        popup.show_at((20, 20), false).unwrap();
+        assert_ne!(
+            GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0,
+            0
+        );
+        assert_eq!(GetForegroundWindow(), foreground);
     }
 }
