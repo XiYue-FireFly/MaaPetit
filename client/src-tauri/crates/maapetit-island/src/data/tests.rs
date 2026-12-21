@@ -24,8 +24,8 @@ fn isolates_accounts_sessions_and_hourly_data() {
     let frame = view(sel, "run3");
     let c: Capsule = serde_json::from_value(frame.clone()).unwrap();
     assert_eq!(c.values, ["10条", "120.0/时", "120.0/时", "—"]);
-    assert_eq!(frame["trend"][0][3], 10);
-    assert_eq!(frame["trend"][0][4], 3);
+    assert_eq!(frame["trend"][0][3], 10.0);
+    assert_eq!(frame["trend"][0][4], 3.0);
     assert_eq!(view(sel, "different")["values"][0], "0条");
     assert_eq!(
         view(Selection { today: true, ..sel }, "run3")["values"][0],
