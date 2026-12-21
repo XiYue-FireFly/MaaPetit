@@ -433,3 +433,17 @@ fn minimizing_keeps_selection_but_changing_scene_resets_it() {
     assert!(!host.input.expanded);
     assert_eq!(host.input.page, 0);
 }
+
+#[test]
+fn fresh_session_restores_retry_budget() {
+    let mut host = Host::default();
+    host.presentation_failed();
+    host.hide();
+    host.presentation_failed();
+    assert!(!host.fallback);
+    host.switch_scene("shore");
+    host.presentation_failed();
+    assert!(!host.fallback);
+    host.presentation_failed();
+    assert!(host.fallback);
+}

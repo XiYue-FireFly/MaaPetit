@@ -79,6 +79,7 @@ impl Host {
         !self.fallback && enabled()
     }
     pub(super) fn hide(&mut self) {
+        self.rebuild_attempted = false;
         self.input = Default::default();
         self.comparison = Default::default();
         self.popup.take();
@@ -95,6 +96,7 @@ impl Host {
         }
         // Never hit-test queued pointer messages against the old drawer.
         self.last = None;
+        self.rebuild_attempted = false;
         self.input = Default::default();
         self.comparison = Default::default();
         self.input.scene = scene.to_owned();

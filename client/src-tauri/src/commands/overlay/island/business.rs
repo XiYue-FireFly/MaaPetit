@@ -68,7 +68,12 @@ fn harvest_uses_committed_counts_only() {
     );
 }
 
+#[cfg(test)]
 pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
+    prepare(o).map(|(frame, _)| frame)
+}
+
+fn prepare(o: &FishingOverlayOptions) -> Option<(Capsule, Vec<String>)> {
     if o.island_collapse_mode != "pinned-header" {
         return None;
     }
@@ -77,13 +82,15 @@ pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
     f.height = 115;
     f.opacity = (o.opacity as f32).clamp(0.45, 0.95);
     f.locked = o.click_through_locked;
+    let mut rows = Vec::new();
     if let Some(h) = o.harvest.as_ref().filter(|_| !o.fishing_active) {
         if !matches!(h["scene"].as_str(), Some("insect" | "shore"))
             || h.get("scene")? != input.get("scene")?
         {
             return None;
         }
-        let (metrics, _) = harvest_panel(h, input)?;
+        let (metrics, names) = harvest_panel(h, input)?;
+        rows = names;
         f.accent = if h["scene"] == "shore" {
             0x38bdf8
         } else {
@@ -94,7 +101,7 @@ pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
     } else if input["scene"] != "fish" {
         return None;
     }
-    Some(f)
+    Some((f, rows))
 }
 
 pub(in crate::commands::overlay) fn tick(
@@ -109,7 +116,7 @@ pub(in crate::commands::overlay) fn tick(
     if !host.available() {
         return None;
     }
-    let Some(mut f) = frame(o) else {
+    let Some((mut f, rows)) = prepare(o) else {
         host.fallback();
         return None;
     };
@@ -131,7 +138,6 @@ pub(in crate::commands::overlay) fn tick(
             let tabs = if fish {
                 &source["tabs"]
             } else {
-                let (_, rows) = harvest_panel(o.harvest.as_ref()?, source)?;
                 harvest_tabs =
                     serde_json::json!([{"title":source["metricLabels"][0], "rows":rows}]);
                 &harvest_tabs
