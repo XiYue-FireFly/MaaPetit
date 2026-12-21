@@ -719,6 +719,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
     }
     Ok(())
 }
+type LinePainter<'a> = dyn Fn(&[(f32, f32)], u32) + 'a;
 type TextPainter<'a> =
     dyn Fn(&str, D2D_RECT_F, f32, DWRITE_FONT_WEIGHT, u32, bool) -> Result<()> + 'a;
 struct DrawerPaint<'a> {
@@ -727,7 +728,7 @@ struct DrawerPaint<'a> {
     pick: &'a dyn Fn(u32, u32) -> u32,
     panel: &'a dyn Fn(D2D_RECT_F, f32, D2D1_COLOR_F, D2D1_COLOR_F),
     solid: &'a dyn Fn(D2D_RECT_F, f32, u32),
-    line: &'a dyn Fn(&[(f32, f32)], u32),
+    line: &'a LinePainter<'a>,
     text: &'a TextPainter<'a>,
     bold: DWRITE_FONT_WEIGHT,
     medium: DWRITE_FONT_WEIGHT,
