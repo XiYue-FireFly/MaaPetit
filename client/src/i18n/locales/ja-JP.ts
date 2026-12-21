@@ -906,6 +906,8 @@ export default {
     language: '言語',
     backgroundImage: '背景画像',
     backgroundOpacity: '不透明度',
+    winterSnow: '冬の降雪',
+    winterSnowHint: '冬季期間に軽量な降雪効果を表示します。いつでも無効にできます',
     changeBackgroundImage: '画像を変更',
     backgroundBlur: 'ぼかし',
     matchWallpaper: '壁紙に合わせる',

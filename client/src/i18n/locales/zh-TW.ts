@@ -906,6 +906,8 @@ export default {
     language: '語言',
     backgroundImage: '背景圖片',
     backgroundOpacity: '不透明度',
+    winterSnow: '冬季降雪',
+    winterSnowHint: '在冬季活動期間顯示輕量降雪效果，可隨時關閉',
     changeBackgroundImage: '更換圖片',
     backgroundBlur: '磨砂',
     matchWallpaper: '配合桌布',

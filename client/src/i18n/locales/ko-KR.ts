@@ -906,6 +906,8 @@ export default {
     language: '언어',
     backgroundImage: '배경 이미지',
     backgroundOpacity: '불투명도',
+    winterSnow: '겨울 눈 내림',
+    winterSnowHint: '겨울 기간에 가벼운 눈 내림 효과를 표시합니다. 언제든 끌 수 있습니다',
     changeBackgroundImage: '이미지 변경',
     backgroundBlur: '흐림',
     matchWallpaper: '배경에 맞추기',

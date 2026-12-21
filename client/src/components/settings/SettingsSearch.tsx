@@ -19,7 +19,7 @@ function settingsKeys(desktop: boolean, windows: boolean): Record<string, string
   const island = fishingOverlay.uiMode === 'dynamic-island';
   return {
     appearance: [
-      'settings.language', 'settings.theme', 'settings.accentColor', 'settings.backgroundImage',
+      'settings.language', 'settings.theme', 'settings.accentColor', 'settings.backgroundImage', 'settings.winterSnow',
       'settings.interfaceMotionEnabled', 'settings.showOptionPreview', 'settings.confirmBeforeDelete',
       ...(desktop ? ['settings.uiScale', 'settings.resetWindowLayout'] : []),
     ],

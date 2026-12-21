@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'rea
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { BackgroundOverlay } from '@/components/BackgroundOverlay';
+import { SnowfallOverlay } from '@/components/SnowfallOverlay';
+import { isWinterSnowSeason } from '@/utils/winterSnow';
 import { ConnectionLostOverlay } from '@/components/app/ConnectionLostOverlay';
 import { WebUIBetaBanner } from '@/components/app/WebUIBetaBanner';
 import { TitleBar } from '@/components/TitleBar';
@@ -73,6 +75,7 @@ export function DesktopAppShell({
   const { t } = useTranslation();
   const currentPage = useAppStore((s) => s.currentPage);
   const interfaceMotionEnabled = useAppStore((s) => s.interfaceMotionEnabled);
+  const winterSnowEnabled = useAppStore((s) => s.winterSnowEnabled);
   const setCurrentPage = useAppStore((s) => s.setCurrentPage);
   const rawDialogueHotkey = useAppStore((s) => s.hotkeys?.toggleDialogue || 'F9');
 
@@ -232,6 +235,7 @@ export function DesktopAppShell({
     >
       <div className={`${currentPage === 'aggregator' ? 'min-w-0' : 'min-w-[375px] md:min-w-0'} w-full flex-1 min-h-0 flex flex-col relative`}>
         <BackgroundOverlay imageDataUrl={backgroundImageDataUrl} onError={onBackgroundError}>
+          <SnowfallOverlay enabled={winterSnowEnabled && isWinterSnowSeason()} interfaceMotionEnabled={interfaceMotionEnabled} />
 
         <ConnectionLostOverlay />
 

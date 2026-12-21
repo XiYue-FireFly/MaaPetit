@@ -1,0 +1,1 @@
+- Add an optional low-overhead winter snowfall layer that is active from the winter release window through early February and can be disabled in Appearance settings.

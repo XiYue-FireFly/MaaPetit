@@ -909,6 +909,8 @@ export default {
     language: 'Ngôn ngữ',
     backgroundImage: 'Ảnh nền',
     backgroundOpacity: 'Độ đục',
+    winterSnow: 'Tuyết mùa đông',
+    winterSnowHint: 'Hiển thị hiệu ứng tuyết nhẹ trong mùa đông. Bạn có thể tắt bất cứ lúc nào',
     changeBackgroundImage: 'Đổi ảnh',
     backgroundBlur: 'Làm mờ',
     matchWallpaper: 'Khớp hình nền',

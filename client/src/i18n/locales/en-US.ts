@@ -906,6 +906,8 @@ export default {
     language: 'Language',
     backgroundImage: 'Background Image',
     backgroundOpacity: 'Opacity',
+    winterSnow: 'Winter snowfall',
+    winterSnowHint: 'Show the lightweight winter snowfall during the seasonal period. You can turn it off at any time.',
     changeBackgroundImage: 'Change image',
     backgroundBlur: 'Blur',
     matchWallpaper: 'Match wallpaper',

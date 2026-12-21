@@ -24,6 +24,7 @@ import { SelectDropdown } from '../../ui/SelectDropdown';
 import { Segmented } from '../../ui/Segmented';
 import { isTauri } from '@/utils/windowUtils';
 import { getApiBase } from '@/utils/backendApi';
+import { SwitchButton } from '@/components/FormControls';
 
 interface AppearanceSectionProps {
   onOpenCreateAccentModal: () => void;
@@ -49,6 +50,8 @@ export function AppearanceSection({
     setLanguage,
     backgroundImage,
     setBackgroundImage,
+    winterSnowEnabled,
+    setWinterSnowEnabled,
   } = useAppStore(
     useShallow((state) => ({
       theme: state.theme,
@@ -61,6 +64,8 @@ export function AppearanceSection({
       setLanguage: state.setLanguage,
       backgroundImage: state.backgroundImage,
       setBackgroundImage: state.setBackgroundImage,
+      winterSnowEnabled: state.winterSnowEnabled,
+      setWinterSnowEnabled: state.setWinterSnowEnabled,
     })),
   );
 
@@ -254,6 +259,15 @@ export function AppearanceSection({
           setBackgroundImage(undefined);
         }}
       />}
+      <div hidden={!show('settings.winterSnow')} className="mp-card">
+        <div className="mp-set-row">
+          <div className="mp-set-row-left">
+            <div className="mp-set-row-label">{t('settings.winterSnow')}</div>
+            <div className="text-xs text-text-muted">{t('settings.winterSnowHint')}</div>
+          </div>
+          <SwitchButton value={winterSnowEnabled} onChange={setWinterSnowEnabled} ariaLabel={t('settings.winterSnow')} />
+        </div>
+      </div>
       <InteractionCard />
     </section>
   );
