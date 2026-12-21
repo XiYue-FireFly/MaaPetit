@@ -4,7 +4,7 @@ use super::super::{
     resolve_overlay_anchor, sanitize_scale,
     win32_overlay::{configure_overlay_window, focus_game_window, hide_window, show_no_activate},
     window_origin_px,
-    HitArea::{Header, Island, IslandOrb},
+    HitArea::Header,
     Measurement, OverlayAnchor, OverlaySizeResult,
 };
 use super::{
@@ -71,10 +71,6 @@ fn create_overlay_window_for_coordinator(app: &AppHandle) {
         }
     }
 
-    #[cfg(all(windows, feature = "native-capsule"))]
-    if super::native::enabled() {
-        builder = builder.initialization_script(super::native::INIT);
-    }
     if maapetit_maa::island_trace::enabled() {
         builder = builder.initialization_script(crate::island_trace::INIT);
     }
@@ -238,8 +234,6 @@ fn ensure_coordinator_running(app: &AppHandle) {
                             last_ignore = None;
                         }
                         Create => {
-                            #[cfg(windows)]
-                            let _ = app_handle.emit_to("main", "island-webview-handoff", ());
                             applied_capture = None;
                             create_overlay_window_for_coordinator(&app_handle);
                             last_ignore = None;
@@ -262,9 +256,7 @@ fn ensure_coordinator_running(app: &AppHandle) {
                     can_poll_cursor,
                     dragging,
                     locked,
-                    is_dynamic_island,
                     island_telemetry_active,
-                    island_orb_hit,
                     header_px,
                     cursor_dirty,
                     wait_duration,
@@ -298,14 +290,7 @@ fn ensure_coordinator_running(app: &AppHandle) {
 
                 if can_poll_cursor {
                     if let Some(window) = live_window.as_ref() {
-                        let area = if let Some((orb_px, content_w_px, align)) = island_orb_hit {
-                            IslandOrb(orb_px, content_w_px, align)
-                        } else if is_dynamic_island {
-                            Island
-                        } else {
-                            Header
-                        };
-                        area.update(window, dragging, locked, header_px, &mut last_ignore);
+                        Header.update(window, dragging, locked, header_px, &mut last_ignore);
                     }
                 }
 

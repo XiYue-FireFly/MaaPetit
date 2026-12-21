@@ -1,13 +1,8 @@
-//! Shared Direct2D raster and layered presentation. The legacy hybrid
-//! path owns a child HWND. The standalone host owns its protected popup.
+//! Shared Direct2D raster and protected popup presentation.
 #[path = "paint.rs"]
 mod paint;
 
 use serde::Deserialize;
-#[cfg(feature = "native-capsule")]
-use windows::core::w;
-#[cfg(feature = "native-capsule")]
-use tauri::WebviewWindow;
 use windows::{
     core::Result,
     Win32::{
@@ -16,13 +11,6 @@ use windows::{
         UI::WindowsAndMessaging::*,
     },
 };
-
-#[cfg(feature = "native-capsule")]
-pub const INIT: &str = "window.__MAAPETIT_NATIVE_CAPSULE__ = true;";
-#[cfg(feature = "native-capsule")]
-pub fn enabled() -> bool {
-    std::env::var_os("MAAPETIT_NATIVE_CAPSULE").is_some_and(|v| v == "1")
-}
 
 #[derive(Clone, PartialEq, Deserialize, Default)]
 pub struct Capsule {
@@ -139,12 +127,17 @@ pub(crate) struct Drawer {
     pub capacity:usize,
     pub status:String,
     pub scroll_hover: bool,
+    pub menu: bool,
     pub more:String,
 }
 
 impl Capsule {
+    pub(crate) fn compact(&self) -> bool {
+        self.show_dot && self.width == self.height
+    }
+
     pub(crate) fn valid(&self) -> bool {
-        (120..=4096).contains(&self.width)
+        (self.compact() || (120..=4096).contains(&self.width))
             && (32..=1024).contains(&self.height)
             && (0.0..=1.0).contains(&self.progress)
             && (0.45..=0.95).contains(&self.opacity)
@@ -165,12 +158,26 @@ impl Capsule {
 }
 
 // A temporary top-down DIB. Never keep an HDC or a selected bitmap across calls.
-#[cfg(feature = "native-capsule")]
+#[cfg(feature = "island-replay")]
 pub(crate) fn present(hwnd: HWND, frame: &Capsule, pixels: &[u8]) -> Result<()> {
     present_at(hwnd, frame, pixels, POINT::default())
 }
 
 pub(crate) fn present_at(hwnd: HWND, frame: &Capsule, pixels: &[u8], position: POINT) -> Result<()> {
+    present_dib(hwnd, frame, Some(pixels), position)
+}
+
+// Device-independent, read-only status when Direct2D/DirectWrite cannot start.
+// Use the same protected popup, never a second window or an unprotected DC.
+#[cfg_attr(feature = "island-replay", allow(dead_code))]
+pub(crate) fn present_basic(hwnd: HWND, frame: &Capsule, position: POINT) -> Result<()> {
+    present_dib(hwnd, frame, None, position)
+}
+
+fn present_dib(hwnd: HWND, frame: &Capsule, pixels: Option<&[u8]>, position: POINT) -> Result<()> {
+    if !frame.valid() {
+        return Err(windows::Win32::Foundation::E_FAIL.into());
+    }
     let (cx, cy) = (frame.width as i32, frame.height as i32);
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -191,13 +198,34 @@ pub(crate) fn present_at(hwnd: HWND, frame: &Capsule, pixels: &[u8], position: P
         let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
         let dc = CreateCompatibleDC(None);
         let result = (|| {
-            if bits.is_null() || dc.is_invalid() || pixels.len() != (cx * cy * 4) as usize {
+            if bits.is_null() || dc.is_invalid() || pixels.is_some_and(|p| p.len() != (cx * cy * 4) as usize) {
                 return Err(windows::core::Error::from_win32());
             }
-            std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast(), pixels.len());
             let old = SelectObject(dc, bitmap.into());
             if old.is_invalid() {
                 return Err(windows::core::Error::from_win32());
+            }
+            if let Some(pixels) = pixels {
+                std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast(), pixels.len());
+            } else {
+                let count = (cx * cy) as usize;
+                std::slice::from_raw_parts_mut(bits.cast::<u32>(), count).fill(0xff172438);
+                let _ = SetBkMode(dc, TRANSPARENT);
+                let _ = SetTextColor(dc, COLORREF(0xffffff));
+                let mut area = windows::Win32::Foundation::RECT {
+                    left: 6, top: 0, right: cx - 6, bottom: cy,
+                };
+                let mut label: Vec<u16> = format!("{}   {}   {}", frame.session, frame.status, frame.values.join("   "))
+                    .encode_utf16().collect();
+                let drawn = DrawTextW(dc, &mut label, &mut area, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+                let flushed = GdiFlush().as_bool();
+                if !flushed || drawn == 0 {
+                    SelectObject(dc, old);
+                    return Err(windows::Win32::Foundation::E_FAIL.into());
+                }
+                for pixel in std::slice::from_raw_parts_mut(bits.cast::<u32>(), count) {
+                    *pixel |= 0xff000000;
+                }
             }
             let blend = BLENDFUNCTION {
                 BlendOp: AC_SRC_OVER as u8,
@@ -230,7 +258,7 @@ pub(crate) fn present_at(hwnd: HWND, frame: &Capsule, pixels: &[u8], position: P
 pub(crate) fn render(frame: &Capsule) -> Result<Vec<u8>> {
     // Fault injection is confined to opt-in builds. The device case fails after
     // the first successful paint so the cleanup path owns an existing surface.
-    #[cfg(feature = "native-capsule")]
+    #[cfg(feature = "island-replay")]
     {
         use std::sync::atomic::{AtomicBool, Ordering};
         static STARTED: AtomicBool = AtomicBool::new(false);
@@ -242,84 +270,8 @@ pub(crate) fn render(frame: &Capsule) -> Result<Vec<u8>> {
         STARTED.store(true, Ordering::Relaxed);
         Ok(pixels)
     }
-    #[cfg(not(feature = "native-capsule"))]
+    #[cfg(not(feature = "island-replay"))]
     paint::paint(frame)
-}
-
-#[cfg(feature = "native-capsule")]
-fn surface(parent: HWND, frame: Option<&Capsule>) -> Result<()> {
-    let title = w!("MaaPetit.NativeCapsule");
-    // SAFETY: always on the owning UI thread. The child is presentation only.
-    // Windows tears it down with the parent, including on abnormal overlay closure.
-    unsafe {
-        let child = FindWindowExW(Some(parent), None, w!("STATIC"), title).ok();
-        let Some(frame) = frame.filter(|f| f.valid()) else {
-            if let Some(child) = child {
-                // Hide before release. Even if destruction fails a stale surface must not obscure controls.
-                let _ = ShowWindow(child, SW_HIDE);
-                DestroyWindow(child)?;
-            }
-            return Ok(());
-        };
-        let child = match child {
-            Some(h) => h,
-            None => CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                w!("STATIC"),
-                title,
-                WS_CHILD,
-                0,
-                0,
-                1,
-                1,
-                Some(parent),
-                None,
-                None,
-                None,
-            )?,
-        };
-        let outcome = render(frame)
-            .and_then(|pixels| present(child, frame, &pixels))
-            .and_then(|()| {
-                SetWindowPos(
-                    child,
-                    Some(HWND_TOP),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                )
-            });
-        if outcome.is_err() {
-            let _ = ShowWindow(child, SW_HIDE);
-            let _ = DestroyWindow(child);
-        }
-        outcome
-    }
-}
-
-#[cfg(feature = "native-capsule")]
-#[tauri::command]
-pub async fn native_capsule(window: WebviewWindow, frame: Option<Capsule>) -> bool {
-    if window.label() != "fishing-overlay" || !enabled() {
-        return false;
-    }
-    let (send, recv) = tokio::sync::oneshot::channel();
-    let owner = window.clone();
-    if window
-        .run_on_main_thread(move || {
-            let ok = owner.hwnd().is_ok_and(|parent| {
-                let valid = frame.as_ref().is_none_or(Capsule::valid);
-                surface(parent, frame.as_ref()).is_ok() && valid
-            });
-            let _ = send.send(ok);
-        })
-        .is_err()
-    {
-        return false;
-    }
-    recv.await.unwrap_or(false)
 }
 
 #[derive(Clone, Copy)]

@@ -206,9 +206,8 @@ export function useFishingOverlaySync(ready: boolean) {
   const fishingRunId = fishingTask?.activeRunId ?? (residentFishing ? runId : null) ?? null;
 
   const nativeSummary = useNativeIslandSummary(
-    trackActive && fishingOverlay.uiMode === 'dynamic-island' && !fishingOverlayPreview &&
-      fishingOverlay.islandCollapseMode === 'pinned-header' &&
-      (fishingOverlay.showMode === 'always' || fishingActive || !!harvest),
+    trackActive && fishingOverlay.uiMode === 'dynamic-island' &&
+      (fishingOverlayPreview || fishingOverlay.showMode === 'always' || fishingActive || !!harvest),
     fishingActive, fishingRunId, fishingActive ? null : harvest, fishingOverlay.islandTheme, theme,
   );
 

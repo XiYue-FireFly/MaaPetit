@@ -69,9 +69,6 @@ fn harvest_uses_committed_counts_only() {
 }
 
 pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
-    if o.island_collapse_mode != "pinned-header" {
-        return None;
-    }
     let input = o.native_summary.as_ref()?;
     let mut f: Capsule = serde::Deserialize::deserialize(input).ok()?;
     f.height = 115;
@@ -107,13 +104,19 @@ pub(in crate::commands::overlay) fn tick(
         return None;
     };
     if !host.available() {
-        return None;
+        return Some(o.watch_harvest);
     }
-    let Some(mut f) = frame(o) else {
-        host.fallback();
-        return None;
+    let Some(mut f) = frame(o).and_then(|f| compose(host, o, f)) else {
+        // Incomplete snapshots can occur while changing account or scene.
+        host.release_surface();
+        return Some(o.watch_harvest);
     };
-    f = compose(host, o, f)?;
+    if !o.preview || host.input.preview_nonce != o.preview_reset_nonce {
+        host.input.preview_pos = None;
+    }
+    host.input.preview_nonce = o.preview_reset_nonce;
+    host.input.preview = o.preview;
+    let preview = host.input.preview_pos;
     let anchor = if o.is_desktop_mode() {
         let point = o
             .desktop_custom_x
@@ -130,22 +133,23 @@ pub(in crate::commands::overlay) fn tick(
             game_foreground_rect,
         } => (work_area, game_foreground_rect),
         OverlayAnchor::GameActive(r) => (r, None),
+        other if o.preview => (super::super::anchor_to_debug_rect(other).0, None),
         _ => {
             host.release_surface();
             return Some(o.watch_harvest);
         }
     };
+    host.apply_collapse(&mut f, &o.island_collapse_mode, o.island_auto_collapse_sec);
     if host
         .show(f, rect, avoid, o.anti_capture, |w, h, s| {
-            model::compute_fishing_anchor_position(rect, w, h, s, o, None, None, None)
+            model::compute_fishing_anchor_position(rect, w, h, s, o, preview, None, None)
         })
         .is_err()
     {
         host.presentation_failed();
     }
     host.send(app, false, o.is_desktop_mode(), rect);
-    host.available()
-        .then_some(o.watch_harvest || (host.last.is_some() && o.harvest.is_none()))
+    Some(o.watch_harvest || (host.last.is_some() && o.harvest.is_none()))
 }
 
 fn compose(host: &mut Host, o: &FishingOverlayOptions, mut f: Capsule) -> Option<Capsule> {

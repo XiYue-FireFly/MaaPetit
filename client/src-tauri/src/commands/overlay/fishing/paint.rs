@@ -120,7 +120,7 @@ pub fn paint(frame: &Capsule) -> Result<Vec<u8>> {
             WICBitmapCacheOnLoad,
         )?;
         let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-        let dpi = 96. * width as f32 / 484.;
+        let dpi = 96. * width as f32 / if frame.compact() { 44. } else { 484. };
         let target = d2d.CreateWicBitmapRenderTarget(
             &bitmap,
             &D2D1_RENDER_TARGET_PROPERTIES {
@@ -268,7 +268,9 @@ fn glass(target: &ID2D1RenderTarget, f: &Capsule, h: f32) -> Result<()> {
 }
 
 fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f32) -> Result<()> {
-    glass(target, f, h)?;
+    if !f.compact() {
+        glass(target, f, h)?;
+    }
     let light = f.theme == "light";
     let pick = |day, night| if light { day } else { night };
     let ink = pick(0x0f172a, 0xf1f5f9);
@@ -341,6 +343,21 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
     };
     let bold = DWRITE_FONT_WEIGHT_BOLD;
     let medium = DWRITE_FONT_WEIGHT_MEDIUM;
+    if f.compact() {
+        panel(
+            rect(1., 1., 42., 42.),
+            21.,
+            color(pick(0xf7faff, 0x152236), f.opacity),
+            color(muted, 0.28),
+        );
+        panel(
+            rect(14., 14., 16., 16.),
+            8.,
+            color(f.accent, 1.),
+            color(0, 0.),
+        );
+        return Ok(());
+    }
     if let Some(drawer) = &f.drawer {
         let y = drawer.top as f32;
         let fish = !drawer.debug && drawer.controls.len() == 4;
@@ -1204,6 +1221,39 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                 muted,
                 true,
             )?;
+        }
+        if drawer.menu {
+            panel(
+                rect(18., y + 4., 448., 36.),
+                12.,
+                color(surface, 1.),
+                border,
+            );
+            let labels = if drawer.more.chars().any(|c| ('一'..='鿿').contains(&c)) {
+                [
+                    "返回顶部",
+                    if f.locked { "解锁" } else { "锁定" },
+                    "收起",
+                    "关闭菜单",
+                ]
+            } else {
+                [
+                    "Top",
+                    if f.locked { "Unlock" } else { "Lock" },
+                    "Collapse",
+                    "Close",
+                ]
+            };
+            for (i, label) in labels.iter().enumerate() {
+                text(
+                    label,
+                    rect(18. + i as f32 * 112., y + 4., 112., 36.),
+                    11.,
+                    bold,
+                    ink,
+                    true,
+                )?;
+            }
         }
         if let Some(t) = drawer.scrollbar() {
             // Match the transparent track and neutral thumb of the WebView theme.

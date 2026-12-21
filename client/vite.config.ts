@@ -1,3 +1,4 @@
+import { env, platform } from 'node:process';
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -42,8 +43,26 @@ function aggregatorLocalIcons(): Plugin {
 }
 
 // https://vite.dev/config/
-export default defineConfig(async () => ({
-  plugins: [devProjectFiles(path.resolve(__dirname, "..")), aggregatorLocalIcons(), react(), tailwindcss()],
+const windowsNativeIslands = (mode: string) =>
+  mode !== 'island-replay' && (env.TAURI_ENV_PLATFORM ? env.TAURI_ENV_PLATFORM === 'windows' : platform === 'win32');
+
+function checkNativeIslands(): Plugin {
+  return {
+    name: 'check-native-island-bundle',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      for (const file of Object.values(bundle)) {
+        if (file.type !== 'chunk') continue;
+        const legacy = Object.keys(file.modules).find(id =>
+          /\/components\/(?:fishing\/(?:ReferenceIsland|FishingDynamicIsland)|DebugIsland)\.(?:tsx|css)(?:\?|$)/.test(id));
+        if (legacy) this.error(`Windows native build includes legacy island module: ${legacy}`);
+      }
+    },
+  };
+}
+
+export default defineConfig(async ({ mode }) => ({
+  plugins: [windowsNativeIslands(mode) && checkNativeIslands(), devProjectFiles(path.resolve(__dirname, "..")), aggregatorLocalIcons(), react(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -51,6 +70,7 @@ export default defineConfig(async () => ({
     },
   },
   define: {
+    'import.meta.env.WINDOWS_NATIVE_ISLANDS': JSON.stringify(windowsNativeIslands(mode)),
     __MXU_VERSION__: JSON.stringify(mxuVersion),
   },
   build: {

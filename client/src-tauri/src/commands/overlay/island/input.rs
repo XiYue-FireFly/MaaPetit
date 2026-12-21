@@ -73,6 +73,11 @@ pub(super) struct Input {
     pub drag: Option<(i32, i32)>,
     pub expanded: bool,
     pub extra: bool,
+    pub menu: bool,
+    away_since: Option<std::time::Instant>,
+    pub preview: bool,
+    pub preview_nonce: Option<u64>,
+    pub preview_pos: Option<(f64, f64)>,
     wheel: i32,
     pub scroll_hover: bool,
     fishing_active: bool,
@@ -131,7 +136,23 @@ fn auto_expand_only_on_start_and_respect_manual_collapse() {
 }
 
 pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
+    if f.compact() {
+        return Action::Expand;
+    }
     if let Some(drawer) = &f.drawer {
+        if drawer.menu {
+            let row = y - drawer.top as i32;
+            return if (18..466).contains(&x) && (4..40).contains(&row) {
+                match (x - 18) / 112 {
+                    0 => Action::Start,
+                    1 => Action::Lock,
+                    2 => Action::Expand,
+                    _ => Action::More,
+                }
+            } else {
+                Action::More
+            };
+        }
         if let Some(track) = drawer
             .scrollbar()
             .filter(|t| x >= 466 && (t.top..=t.top + t.height).contains(&(y as f32)))
@@ -262,7 +283,25 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
 }
 
 impl Input {
+    pub fn compact(&self, mode: &str, seconds: u32, locked: bool) -> bool {
+        if locked || self.expanded || self.down.is_some() {
+            return false;
+        }
+        let delay = match mode {
+            "hover-only" | "hover" => std::time::Duration::from_millis(320),
+            "auto-dot" | "auto" => std::time::Duration::from_secs(seconds.max(1) as u64),
+            _ => return false,
+        };
+        self.away_since.is_some_and(|t| t.elapsed() >= delay)
+    }
+
     pub fn update(&mut self, a: Action) {
+        if a == Action::More {
+            self.menu = !self.menu;
+            self.auto = false;
+            return;
+        }
+        self.menu = false;
         if matches!(
             a,
             Action::Filter(_)
@@ -403,7 +442,8 @@ impl Input {
         last: Option<&(Capsule, (i32, i32))>,
         locked: bool,
     ) -> Result<()> {
-        let allowed = (!locked || win32_overlay::is_alt_pressed()) && !mouse_guard_armed();
+        let allowed =
+            last.is_some() && (!locked || win32_overlay::is_alt_pressed()) && !mouse_guard_armed();
         // SAFETY: hwnd belongs to this thread. SS_NOTIFY on the STATIC popup
         // permits hit testing, WS_EX_TRANSPARENT restores full pass-through.
         unsafe {
@@ -430,6 +470,11 @@ impl Input {
                     (*x..x.saturating_add(f.width as i32)).contains(&mouse.x)
                         && (*y..y.saturating_add(f.height as i32)).contains(&mouse.y)
                 });
+            if inside {
+                self.away_since = None;
+            } else {
+                self.away_since.get_or_insert_with(std::time::Instant::now);
+            }
             self.scroll_hover = matches!(self.down, Some((_, _, Action::Thumb(_))))
                 || last.filter(|_| inside).is_some_and(|(f, (x, y))| {
                     let scale = 484. / f.width as f32;
@@ -597,10 +642,6 @@ impl Host {
         };
         let prefix = if debug { "debug" } else { "fishing" };
         let (event, payload) = match a {
-            Action::More => {
-                self.fallback();
-                return;
-            }
             Action::Lock => ("lock", json!({"clickThroughLocked":!frame.locked})),
             Action::Drag(x, y) => {
                 let w = frame.width as i32;
@@ -610,6 +651,10 @@ impl Host {
                 } else {
                     super::super::compute_custom_drag_offset(anchor, x, y, w, h, self.scale)
                 };
+                if self.input.preview && !desktop {
+                    self.input.preview_pos = Some((cx, cy));
+                    return;
+                }
                 (
                     "position",
                     json!({"desktop":desktop,"placementMode":if desktop {"desktop"}else{"game"},"position":"custom","customX":cx,"customY":cy}),
@@ -653,4 +698,25 @@ fn analysis_coalesces_clicks_without_losing_window_actions() {
             "tab":3, "mode":0, "b":0, "scope":1, "goal":1, "view":0, "today":true
         })
     );
+}
+
+#[test]
+fn compact_only_after_idle_and_never_while_locked_or_open() {
+    let mut input = Input::default();
+    assert!(!input.compact("hover-only", 15, false));
+    input.away_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
+    assert!(input.compact("hover-only", 15, false));
+    assert!(input.compact("hover", 15, false));
+    assert!(input.compact("auto-dot", 1, false));
+    assert!(!input.compact("auto", 15, false));
+    assert!(!input.compact("never", 1, false));
+    assert!(!input.compact("pinned-header", 1, false));
+    assert!(!input.compact("hover", 1, true));
+    input.expanded = true;
+    assert!(!input.compact("hover", 1, false));
+    input.update(Action::More);
+    assert!(input.menu && input.pending.is_none());
+    input.offset = 10;
+    input.update(Action::Start);
+    assert!(!input.menu && input.offset == 0);
 }

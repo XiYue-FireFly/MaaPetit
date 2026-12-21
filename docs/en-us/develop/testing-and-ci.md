@@ -76,7 +76,7 @@ Build from the repository root in this order and use fresh output folders. The o
 ```powershell
 uv sync --frozen
 pnpm --dir client install --frozen-lockfile
-pnpm --dir client run build
+pnpm --dir client run build --mode island-replay
 cargo build --manifest-path client/src-tauri/Cargo.toml --release --locked --example island_baseline --features island-replay
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "client/src-tauri/target" }
 $exe = Join-Path $target 'release/examples/island_baseline.exe'
@@ -168,13 +168,13 @@ When `build/update-mirrors.json` sets `"sourceforge_project"` to a non-null proj
 
 ### Windows fishing capsule prototype comparison
 
-Build with the experimental `native-capsule` feature and set `$env:MAAPETIT_NATIVE_CAPSULE = '1'` before launch to request native painting. Remove the variable and restart to roll back. Default builds and non-Windows platforms retain WebView. Only the static fishing capsule changes. Direct2D paints a WIC bitmap with DirectWrite text. A transparent child follows the existing window lifetime. Hover, keyboard focus, expansion, other scenes and transitions use the existing interface. Include the retained WebView for layout, input and data subscriptions in all resource totals.
+Windows production builds use native Rust business and debug islands. Repeated Direct2D paint failures degrade to a read-only GDI summary. The popup stays hidden if capture protection fails. The following offline comparison uses a separate WebView2 replay executable and an experimental child window. Run `pnpm --dir client run build` afterwards to restore production assets.
 
 Use a fresh directory and stop other workloads. The driver rotates disabled, WebView and native runs on the same machine. It verifies visible and hidden acknowledgements and rejects fallback samples. Opening and rebuilding include a 500 ms initial wait and IPC round trips. They cannot establish display latency. Samples are grouped by phase. Collect ETW thread wake events separately for actual idle wakeups. Missing wakeup measurements remain `null`. Context switching is a separate metric.
 
 ```powershell
 pnpm --dir client install --frozen-lockfile
-pnpm --dir client run build
+pnpm --dir client run build --mode island-replay
 cargo build --manifest-path client/src-tauri/Cargo.toml --release --locked --example island_baseline --features island-replay
 $target = (cargo metadata --manifest-path client/src-tauri/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json).target_directory
 $exe = Join-Path $target 'release/examples/island_baseline.exe'

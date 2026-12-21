@@ -49,7 +49,7 @@ function DebugOverlayActiveBridge() {
       else unlisteners.push(fn);
     });
 
-    void listen<string>('debug-island-mode', ({ payload }) => {
+    if (!import.meta.env.WINDOWS_NATIVE_ISLANDS) void listen<string>('debug-island-mode', ({ payload }) => {
       if (!disposed && isDebugMode(payload)) setDebugOverlay({ islandMode: payload });
     }).then(fn => {
       if (disposed) fn();
@@ -199,11 +199,14 @@ export function DebugOverlaySyncBridge({ ready }: { ready: boolean }) {
     })),
   );
 
-  const metadata = useAppStore(useShallow(state => state.debugOverlay.enabled && state.debugOverlay.island ? {
+  // Only the reference WebView resolves translated labels through the main store.
+  const metadata = useAppStore(useShallow(state =>
+    !import.meta.env.WINDOWS_NATIVE_ISLANDS && state.debugOverlay.enabled && state.debugOverlay.island ? {
     language: state.language, projectInterface: state.projectInterface, interfaceTranslations: state.interfaceTranslations,
     instances: state.instances, maaTaskIdMapping: state.maaTaskIdMapping, taskIdToName: state.taskIdToName,
   } : null));
   const labels = useMemo(() => {
+    if (import.meta.env.WINDOWS_NATIVE_ISLANDS) return undefined;
     const state = metadata;
     const result: Record<string, string> = {};
     if (!state) return result;

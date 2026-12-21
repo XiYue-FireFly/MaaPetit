@@ -491,19 +491,7 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
                                             &payload,
                                         );
                                     }
-                                    if send_island
-                                        && app_handle
-                                            .get_webview_window(
-                                                super::FISHING_OVERLAY_WINDOW_LABEL,
-                                            )
-                                            .is_some()
-                                    {
-                                        let _ = app_handle.emit_to(
-                                            super::FISHING_OVERLAY_WINDOW_LABEL,
-                                            "debug-overlay-telemetry",
-                                            &payload,
-                                        );
-                                    } else if send_island {
+                                    if send_island {
                                         let _ = app_handle.emit_to("main", "island-native-telemetry", &payload);
                                     }
                                 }
@@ -714,7 +702,7 @@ fn ensure_tracker_running(app: &AppHandle) {
             #[cfg(windows)]
             let mut host = super::island::Host::default();
             while !stop_flag.load(Ordering::Acquire) {
-                let (enabled, visible, dragging, locked, header_px, mut hidden_by_min, island) = {
+                let (enabled, visible, dragging, locked, header_px, mut hidden_by_min, _island) = {
                     let st = lock_state();
                     (
                         st.options.enabled,
@@ -732,14 +720,26 @@ fn ensure_tracker_running(app: &AppHandle) {
                 }
 
                 #[cfg(windows)]
+                if _island {
+                    if let Some(old) = app_handle.get_webview_window(OVERLAY_WINDOW_LABEL) {
+                        win32_overlay::hide_window(&old);
+                        let _ = old.destroy();
+                    } else {
+                        let options = lock_state().options.clone();
+                        if options.enabled && options.visible && options.island {
+                            super::island::diagnostics::tick(&mut host, &options, &app_handle);
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(TRACKER_POLL_MS));
+                    continue;
+                } else {
+                    host.hide();
+                }
+                #[cfg(windows)]
                 if app_handle.get_webview_window(OVERLAY_WINDOW_LABEL).is_none() {
                     let options = lock_state().options.clone();
                     if !options.enabled || !options.visible || stop_flag.load(Ordering::Acquire) { break; }
-                    if super::island::diagnostics::tick(&mut host, &options, &app_handle) {
-                        std::thread::sleep(Duration::from_millis(TRACKER_POLL_MS));
-                        continue;
-                    }
-                    if stop_flag.load(Ordering::Acquire) { break; }
+                    if options.island { continue; }
                     match create_overlay_window(&app_handle, &options) {
                         Ok(window) => {
                             if stop_flag.load(Ordering::Acquire) {
@@ -778,8 +778,7 @@ fn ensure_tracker_running(app: &AppHandle) {
                 // - 按住 Alt 且光标位于调试窗任意区域时允许交互（方便滚动日志或临时解锁）；
                 // - 未锁定时仅抬头栏允许点击与拖动（直接使用已下发的物理抬头高度），日志主体始终穿透。
                 if !hidden_by_min {
-                    let area = if island { HitArea::Island } else { HitArea::Log };
-                    area.update(&window, dragging, locked, header_px, &mut last_ignore);
+                    HitArea::Log.update(&window, dragging, locked, header_px, &mut last_ignore);
                 }
 
                 std::thread::sleep(Duration::from_millis(TRACKER_POLL_MS));
@@ -901,7 +900,7 @@ pub async fn sync_debug_overlay(
     }
 
     #[cfg(windows)]
-    if app.get_webview_window(OVERLAY_WINDOW_LABEL).is_none() {
+    if effective_options.island || app.get_webview_window(OVERLAY_WINDOW_LABEL).is_none() {
         ensure_tracker_running(&app);
         return Ok(());
     }

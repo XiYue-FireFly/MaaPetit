@@ -144,13 +144,9 @@ pub(in crate::commands::overlay) fn tick(
     host: &mut Host,
     o: &DebugOverlayOptions,
     app: &tauri::AppHandle,
-) -> bool {
-    if !o.island
-        || !host.available()
-        || !matches!(o.island_mode.as_deref(), None | Some("summary" | "full"))
-    {
-        host.hide();
-        return false;
+) {
+    if !host.available() {
+        return;
     }
     let (rect, avoid) = if o.desktop {
         let point = o
@@ -163,22 +159,22 @@ pub(in crate::commands::overlay) fn tick(
             game_foreground_rect,
         } = resolve_desktop_overlay_anchor(None, point)
         else {
-            host.hide();
-            return false;
+            host.release_surface();
+            return;
         };
         (work_area, game_foreground_rect)
     } else {
         let (r, minimized) = resolve_anchor_rect(None);
         if minimized {
-            host.hide();
-            return true;
+            host.release_surface();
+            return;
         }
         (r, None)
     };
     if !host.input.expanded && host.input.pending == Some(Action::Export) {
         host.input.pending = None;
     }
-    let f = if host.input.expanded {
+    let mut f = if host.input.expanded {
         let live;
         let (events, gaps) = if let Some(events) = host.input.frozen.as_ref() {
             events
@@ -343,6 +339,7 @@ pub(in crate::commands::overlay) fn tick(
     } else {
         frame(o)
     };
+    host.apply_collapse(&mut f, o.island_mode.as_deref().unwrap_or("full"), 15);
     if host
         .show(f, rect, avoid, o.anti_capture, |w, h, s| {
             compute_debug_anchor_position(rect, w, h, s, o)
@@ -352,7 +349,6 @@ pub(in crate::commands::overlay) fn tick(
         host.presentation_failed();
     }
     host.send(app, true, o.desktop, rect);
-    host.available()
 }
 
 #[cfg(test)]
