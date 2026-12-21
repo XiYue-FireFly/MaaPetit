@@ -1073,8 +1073,6 @@ export default {
     islandAuto: '自動フローに連動',
     islandFish: '釣り',
     islandWaiting: '収穫データを待機中',
-    islandDesktop: 'デスクトップ（最前面）',
-    islandDesktopHint: 'モニター間をドラッグでき、最前面に表示します。キャプチャ保護がオフの場合、前面のゲームと重なると非表示になります。',
     fishingIslandTheme: 'アイランドテーマ',
     fishingIslandThemeDark: 'ダークガラス',
     fishingIslandThemeLight: 'ライトフロスト',

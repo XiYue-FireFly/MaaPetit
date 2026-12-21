@@ -1080,8 +1080,6 @@ export default {
     islandAuto: 'Theo luồng tự động',
     islandFish: 'Câu cá',
     islandWaiting: 'Đang chờ dữ liệu thu hoạch',
-    islandDesktop: 'Màn hình nền (luôn ở trên)',
-    islandDesktopHint: 'Có thể kéo qua các màn hình và luôn hiển thị trên cùng. Khi tắt chống chụp, đảo sẽ ẩn nếu chồng lên trò chơi đang ở phía trước.',
     fishingIslandTheme: 'Chủ đề Dynamic Island',
     fishingIslandThemeDark: 'Kính mờ tối',
     fishingIslandThemeLight: 'Kính mờ sáng',

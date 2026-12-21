@@ -1078,8 +1078,6 @@ export default {
     islandAuto: 'Follow workflow',
     islandFish: 'Fishing',
     islandWaiting: 'Waiting for harvest data',
-    islandDesktop: 'Desktop (always on top)',
-    islandDesktopHint: 'Drag across monitors and stay on top. With capture protection off, the island hides where it overlaps the foreground game.',
     fishingIslandTheme: 'Dynamic Island Theme',
     fishingIslandThemeDark: 'Dark Liquid Glass',
     fishingIslandThemeLight: 'Light Frosted Glass',

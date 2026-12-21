@@ -1071,8 +1071,6 @@ export default {
     islandAuto: '跟隨自動流',
     islandFish: '釣魚',
     islandWaiting: '等待收穫資料',
-    islandDesktop: '電腦桌面（置頂）',
-    islandDesktopHint: '桌面模式可跨螢幕拖曳並保持置頂。關閉防截圖後，與前景遊戲重疊時會自動隱藏。',
     fishingIslandTheme: '靈動島主題風格',
     fishingIslandThemeDark: '深色液態玻璃',
     fishingIslandThemeLight: '淺色冰霜玻璃',

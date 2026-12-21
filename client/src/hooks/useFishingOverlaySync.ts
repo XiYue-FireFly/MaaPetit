@@ -7,7 +7,12 @@ import { useShallow } from 'zustand/react/shallow';
 import { useExplorationStore } from '@/services/explorationService';
 import { useAppStore } from '@/stores/appStore';
 import type { TaskRunStatus } from '@/stores/types';
-import type { FishingOverlayShowMode, IslandScene, IslandSceneMode } from '@/types/config';
+import type {
+  FishingOverlayShowMode,
+  FishingOverlayUiMode,
+  IslandScene,
+  IslandSceneMode,
+} from '@/types/config';
 import type { Instance, ProjectInterface, SelectedTask } from '@/types/interface';
 import { createOverlaySyncQueue, type OverlaySyncQueue } from '@/utils/fishingOverlayProtocol';
 import { isTauri, isWindowsOS } from '@/utils/paths';
@@ -51,7 +56,7 @@ export function islandTask(state: FishingTaskState, mode: IslandSceneMode) {
   const entries = new Map(state.projectInterface?.task.map(def => [def.name, def.entry]));
   const selected = state.instances.find(inst => inst.id === state.activeInstanceId);
   // A running secondary instance must never replace the user-selected workflow.
-    const candidates = state.activeInstanceId ? (selected ? [selected] : []) : state.instances;
+  const candidates = state.activeInstanceId ? (selected ? [selected] : []) : state.instances;
   for (const inst of candidates) {
     if (!inst.isRunning) continue;
     const statuses = state.instanceTaskRunStatus?.[inst.id];
@@ -111,6 +116,59 @@ export function fishingInstance(params: FishingTaskState) {
   }
 
   return null;
+}
+
+export interface OverlaySyncInput {
+  enabled: boolean;
+  trackActive: boolean;
+  uiMode: FishingOverlayUiMode;
+  islandSceneMode: IslandSceneMode;
+  showMode: FishingOverlayShowMode;
+  preview: boolean;
+  activeTaskState: FishingTaskState | null;
+  residentRun: string | null;
+}
+
+export function resolveOverlaySyncState(input: OverlaySyncInput) {
+  const native = input.uiMode === 'dynamic-island';
+  const mode = input.islandSceneMode;
+  const task = !input.activeTaskState
+    ? null
+    : native
+      ? islandTask(input.activeTaskState, mode)
+      : (() => {
+          const inst = fishingInstance(input.activeTaskState);
+          return inst && { scene: 'fish' as const, run: inst.activeRunId ?? null, instance: inst.id };
+        })();
+  const islandScene: IslandSceneMode = !native ? 'fish' : (task?.scene ?? mode);
+  const fishingActive = task?.scene === 'fish';
+  const harvestInstance = native && task?.scene === 'shore' ? task.instance : null;
+  const watchResident =
+    input.trackActive &&
+    native &&
+    !task &&
+    !input.preview &&
+    !!input.residentRun &&
+    (mode === 'insect' || mode === 'shore');
+  const watchHarvest =
+    watchResident || (input.trackActive && native && !input.preview && !!harvestInstance);
+  const fishingRunId = task?.run ?? (watchHarvest ? input.residentRun || null : null);
+  const taskActive = !!task;
+  const preview = input.enabled && input.preview;
+  const visible = shouldShowFishingOverlay(input.enabled, input.showMode, taskActive, preview);
+  const loadResources = input.trackActive && native && (visible || watchHarvest);
+  return {
+    task,
+    islandScene,
+    fishingActive,
+    harvestInstance,
+    watchHarvest,
+    fishingRunId,
+    taskActive,
+    preview,
+    visible,
+    loadResources,
+  };
 }
 
 export function shouldShowFishingOverlay(
@@ -219,39 +277,46 @@ export function useFishingOverlaySync(ready: boolean) {
     };
   }, []);
 
-  const native = fishingOverlay.uiMode === 'dynamic-island';
-  const mode = fishingOverlay.islandScene;
-  const task = useMemo(() => {
-    if (!activeTaskState) return null;
-    if (native) return islandTask(activeTaskState, mode);
-    const inst = fishingInstance(activeTaskState);
-    return inst && { scene: 'fish' as const, run: inst.activeRunId ?? null, instance: inst.id };
-  }, [activeTaskState, native, mode]);
-  const islandScene: IslandSceneMode = !native ? 'fish' : mode;
   const residentRun = useExplorationStore(state =>
-    state.enabled && state.status === 'running' ? state.runId : null);
-  const fishingActive = task?.scene === 'fish';
-  const dailyResident = activeTaskState?.instances
-    .filter(inst => inst.isRunning && (!activeTaskState.activeInstanceId || inst.id === activeTaskState.activeInstanceId))
-    .flatMap(inst => inst.selectedTasks
-      .filter(item => activeTaskState.instanceTaskRunStatus?.[inst.id]?.[item.id] === 'running' &&
-        activeTaskState.projectInterface?.task.find(def => def.name === item.taskName)?.entry === 'MaaPetit_DailyRoutine')
-      .map(() => ({ instance: inst.id, run: inst.activeRunId ?? null })))[0] ?? null;
-  const harvestInstance = task?.scene === 'shore' ? task.instance : dailyResident?.instance ?? null;
-  const dailyResidentRunning = dailyResident !== null;
-  const authorizedResidentRun = dailyResident?.run ?? residentRun;
-  const watchResident = trackActive && native && !task &&
-    !fishingOverlayPreview && !!authorizedResidentRun &&
-    (mode === 'insect' || mode === 'shore' || dailyResidentRunning);
-  const watchHarvest = watchResident || !!harvestInstance;
-  const fishingRunId = task?.run ?? authorizedResidentRun ?? null;
-  const taskActive = !!task;
-  const sceneSelected = native && mode !== 'auto';
+    state.enabled && state.status === 'running' ? state.runId ?? null : null);
+  const syncState = useMemo(
+    () =>
+      resolveOverlaySyncState({
+        enabled: fishingOverlay.enabled,
+        trackActive,
+        uiMode: fishingOverlay.uiMode,
+        islandSceneMode: fishingOverlay.islandScene,
+        showMode: fishingOverlay.showMode,
+        preview: fishingOverlayPreview,
+        activeTaskState,
+        residentRun,
+      }),
+    [
+      fishingOverlay.enabled,
+      trackActive,
+      fishingOverlay.uiMode,
+      fishingOverlay.islandScene,
+      fishingOverlay.showMode,
+      fishingOverlayPreview,
+      activeTaskState,
+      residentRun,
+    ],
+  );
+  const {
+    islandScene,
+    fishingActive,
+    harvestInstance,
+    watchHarvest,
+    fishingRunId,
+    preview,
+    visible,
+    loadResources,
+  } = syncState;
 
   const nativeSummary = useIslandResources(
-    trackActive && fishingOverlay.uiMode === 'dynamic-island' &&
-      (fishingOverlayPreview || fishingOverlay.showMode === 'always' || fishingActive || watchHarvest),
-    fishingOverlay.islandTheme, theme,
+    loadResources,
+    fishingOverlay.islandTheme,
+    theme,
   );
 
   // 监听悬浮窗内的交互回写（仅在 Windows 桌面端且悬浮窗开启时挂载，关闭时零订阅开销）
@@ -325,14 +390,6 @@ export function useFishingOverlaySync(ready: boolean) {
     if (!isWindowsTauri) return;
     if (!fishingOverlay.enabled && !hasActivatedRef.current) return;
 
-    const preview = fishingOverlay.enabled && fishingOverlayPreview;
-    const visible = shouldShowFishingOverlay(
-      fishingOverlay.enabled,
-      fishingOverlay.showMode,
-      taskActive || sceneSelected || watchHarvest,
-      preview,
-    );
-
     syncQueueRef.current?.enqueue({
       enabled: fishingOverlay.enabled,
       visible,
@@ -369,11 +426,11 @@ export function useFishingOverlaySync(ready: boolean) {
   }, [
     isWindowsTauri,
     fishingOverlay,
-    fishingOverlayPreview,
     fishingOverlayPreviewResetNonce,
     fishingActive,
     fishingRunId,
-    taskActive,
+    visible,
+    preview,
     islandScene,
     harvestInstance,
     watchHarvest,

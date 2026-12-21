@@ -1073,8 +1073,6 @@ export default {
     islandAuto: '자동 흐름 따르기',
     islandFish: '낚시',
     islandWaiting: '수확 데이터 대기 중',
-    islandDesktop: '바탕화면 (항상 위)',
-    islandDesktopHint: '모니터 간에 드래그할 수 있고 항상 위에 표시됩니다. 캡처 방지를 끄면 전면 게임과 겹칠 때 숨겨집니다.',
     fishingIslandTheme: '아일랜드 테마',
     fishingIslandThemeDark: '다크 리퀴드 글래스',
     fishingIslandThemeLight: '라이트 프로스트 글래스',

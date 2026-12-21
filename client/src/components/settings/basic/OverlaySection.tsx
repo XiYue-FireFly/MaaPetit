@@ -330,7 +330,7 @@ export function OverlaySection() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-caption leading-relaxed text-text-secondary">
                         {fishingOverlay.placementMode === 'desktop'
-                          ? t(fishingOverlay.uiMode === 'dynamic-island' ? 'settings.islandDesktopHint' : 'settings.fishingOverlayDesktopOnlyHint')
+                          ? t('settings.fishingOverlayDesktopOnlyHint')
                           : t('settings.fishingOverlayGameOnlyHint')}
                       </p>
                       <button
@@ -367,7 +367,7 @@ export function OverlaySection() {
                           </span>
                           <HelpTip
                             alwaysVisible
-                            content={t(fishingOverlay.uiMode === 'dynamic-island' ? 'settings.islandDesktopHint' : 'settings.fishingOverlayPlacementModeHint')}
+                            content={t('settings.fishingOverlayPlacementModeHint')}
                           />
                         </div>
                         <div
@@ -383,7 +383,7 @@ export function OverlaySection() {
                               },
                               {
                                 value: 'desktop',
-                                label: t(fishingOverlay.uiMode === 'dynamic-island' ? 'settings.islandDesktop' : 'settings.fishingOverlayPlacementDesktop'),
+                                label: t('settings.fishingOverlayPlacementDesktop'),
                               },
                             ] as const
                           ).map((opt) => (
