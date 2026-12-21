@@ -451,6 +451,33 @@ fn minimizing_keeps_selection_but_changing_scene_resets_it() {
 }
 
 #[test]
+fn version_cards_ignore_clicks_but_footer_opens_menu() {
+    use input::{hit, Action};
+    let mut host = Host::default();
+    let mut f = business::frame(&fixture("fish", "light")).unwrap();
+    host.drawer(
+        &mut f,
+        vec![("tab".into(), false); 4],
+        vec![],
+        false,
+        "More",
+    );
+    f.drawer.as_mut().unwrap().versions = Some(native::VersionList {
+        cards: vec![],
+        offset: 0,
+        count: 0,
+    });
+    for scale in [100, 125, 150, 175] {
+        f.width = (484 * scale + 50) / 100;
+        f.height = (520 * scale + 50) / 100;
+        assert_eq!(hit(&f, 300, 170), Action::Mode(1));
+        assert_eq!(hit(&f, 410, 263), Action::Ignore);
+        assert_eq!(hit(&f, 430, 498), Action::More);
+        assert_eq!(hit(&f, 398, 498), Action::Ignore);
+    }
+}
+
+#[test]
 fn comparison_hit_targets_and_render_at_multiple_scales() {
     use input::{hit, Action};
     let mut host = Host::default();
