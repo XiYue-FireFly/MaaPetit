@@ -293,18 +293,6 @@ pub fn project(
         format!("{mode} · {time} · {duration}")
     };
     let trend = &hourly[hourly.len().saturating_sub(10)..];
-    let counts: Vec<_> = trend
-        .iter()
-        .map(|v| {
-            format!(
-                "{} {} · {} {}",
-                l("seriesCatches"),
-                l("catchesShort").replace("{{n}}", &v[3].to_string()),
-                l("seriesFails"),
-                l("failsShort").replace("{{n}}", &v[4].to_string())
-            )
-        })
-        .collect();
     let last = &doc["last_catch"];
     let raw = s(last, "name");
     let item = prices::lookup(c, raw);
@@ -352,7 +340,7 @@ pub fn project(
  "values":[format!("{}{}",prices::number(hits,s(c,"lang")),l("countUnit")),speed(actual),speed(estimated),income],
  "tabs":[{"title":l(if today{"speciesToday"}else{"speciesSession"}),"rows":rows}],
  "catchNotice":{"owner":format!("{}:{}",today,s(row,"started_at")),"count":hits,"label":if rare{name}else{""}},
- "trendTitle":l("trendTitle"),"trendEmpty":l("trendEmpty"),"perHour":l("perHour"),"trend":trend,"trendCounts":counts,"trendLabels":[l("seriesActual"),l("seriesEst"),l("seriesCatches"),l("seriesFails")],"analysis":analysis::panel(days,c,sel)})
+ "trendTitle":l("trendTitle"),"trendEmpty":l("trendEmpty"),"perHour":l("perHour"),"trend":trend,"trendLabels":[l("seriesActual"),l("seriesEst"),l("seriesCatches"),l("seriesFails")],"analysis":analysis::panel(days,c,sel)})
 }
 
 impl Selection {

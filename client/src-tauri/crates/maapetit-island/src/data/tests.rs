@@ -9,7 +9,7 @@ fn fixture() -> Value {
 fn view(sel: Selection, run: &str) -> Value {
     project(
         &fixture(),
-        &json!({"theme":"dark","more":"more","unpriced":"—","words":{"countUnit":"条","perHour":"/时","seriesCatches":"钓鱼数","seriesFails":"失败数","catchesShort":"{{n}}条","failsShort":"{{n}}次"}}),
+        &json!({"theme":"dark","more":"more","unpriced":"—","words":{"countUnit":"条","perHour":"/时","seriesCatches":"钓鱼数","seriesFails":"失败数"}}),
         sel,
         Some(run),
         true,
@@ -24,7 +24,8 @@ fn isolates_accounts_sessions_and_hourly_data() {
     let frame = view(sel, "run3");
     let c: Capsule = serde_json::from_value(frame.clone()).unwrap();
     assert_eq!(c.values, ["10条", "120.0/时", "120.0/时", "—"]);
-    assert_eq!(frame["trendCounts"][0], "钓鱼数 10条 · 失败数 3次");
+    assert_eq!(frame["trend"][0][3], 10);
+    assert_eq!(frame["trend"][0][4], 3);
     assert_eq!(view(sel, "different")["values"][0], "0条");
     assert_eq!(
         view(Selection { today: true, ..sel }, "run3")["values"][0],

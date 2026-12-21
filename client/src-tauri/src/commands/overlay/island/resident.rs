@@ -285,9 +285,17 @@ impl Resident {
                 Ok((t, result)) => {
                     self.pending = None;
                     if self.target.as_ref() == Some(&t) {
-                        if let Ok(Some((key, row))) = result {
-                            self.account = Some(key);
-                            self.accept(t, row);
+                        match result {
+                            Ok(Some((key, row))) => {
+                                self.account = Some(key);
+                                self.accept(t, row);
+                            }
+                            Ok(None) => {
+                                self.account = None;
+                                self.accept(t, Value::Null);
+                            }
+                            // A transient read failure does not mean the ledger was cleared.
+                            Err(_) => {}
                         }
                     }
                 }
@@ -472,6 +480,35 @@ mod tests {
             NOW,
         );
         assert_eq!(r.current["caught"], false);
+    }
+    #[test]
+    fn missing_ledger_clears_only_the_matching_card_and_account() {
+        let mut r = fixture();
+        r.committed(&commit(NOW, 2), NOW);
+        r.account = Some("cached".into());
+        r.next = NOW + 1;
+        let target = r.target.clone().unwrap();
+        let (tx, rx) = mpsc::sync_channel(1);
+        r.pending = Some(rx);
+        tx.send((
+            Target {
+                revision: 1,
+                ..target.clone()
+            },
+            Ok(None),
+        ))
+        .unwrap();
+        r.poll(NOW);
+        assert_eq!(r.account.as_deref(), Some("cached"));
+        assert!(!r.current.is_null());
+
+        let (tx, rx) = mpsc::sync_channel(1);
+        r.pending = Some(rx);
+        tx.send((target, Ok(None))).unwrap();
+        r.poll(NOW);
+        assert!(r.target.is_none());
+        assert!(r.account.is_none());
+        assert!(r.current.is_null());
     }
     #[test]
     fn recovery_cannot_steal_new_scene_or_revive_idle() {
