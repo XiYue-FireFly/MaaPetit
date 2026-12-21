@@ -57,13 +57,41 @@ pub(crate) enum Panel {
     Debug { rows: Vec<(String, bool)> },
 }
 
+#[derive(Clone, PartialEq, Default, serde::Deserialize)]
+pub(crate) struct History {
+    pub count: usize,
+    pub average: f32,
+    pub mode: usize,
+    pub best: u64,
+    pub recent: Vec<Recent>,
+    pub names: Vec<[String; 2]>,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize)]
+pub(crate) struct Recent {
+    pub key: u64,
+    pub cph: f32,
+    pub time: String,
+    pub selected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Metric {
+    pub label: &'static str,
+    pub values: [String; 2],
+    pub bars: [f32; 2],
+    pub delta: String,
+    pub improvement: f64,
+}
+
 #[derive(Clone, PartialEq,Default)]
 pub(crate) struct Drawer {
     pub details: Vec<String>,
     pub selection: Option<(String,String)>,
     pub filters: Vec<String>,
     pub trend: Vec<[f32;5]>,
-    pub bars: Vec<[f32;2]>,
+    pub history: Option<History>,
+    pub metrics: Vec<Metric>,
     pub hidden: u8,
     pub point: Option<usize>,
     pub top:u32,

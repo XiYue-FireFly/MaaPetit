@@ -33,6 +33,62 @@ fn rect(x: f32, y: f32, width: f32, height: f32) -> D2D_RECT_F {
     }
 }
 
+fn gradient(
+    target: &ID2D1RenderTarget,
+    area: D2D_RECT_F,
+    from: u32,
+    to: u32,
+    vertical: bool,
+) -> Result<()> {
+    let mut axis = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default();
+    axis.startPoint.X = area.left;
+    axis.startPoint.Y = area.top;
+    axis.endPoint.X = if vertical { area.left } else { area.right };
+    axis.endPoint.Y = if vertical { area.bottom } else { area.top };
+    let radius = if vertical {
+        6_f32.min((area.bottom - area.top) / 2.)
+    } else {
+        2.5
+    };
+    // SAFETY: target and brushes belong to this paint pass. The square base
+    // shares the same gradient axis as the rounded top of each column.
+    unsafe {
+        let stops = target.CreateGradientStopCollection(
+            &[
+                D2D1_GRADIENT_STOP {
+                    position: 0.,
+                    color: color(from, 1.),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.,
+                    color: color(to, 1.),
+                },
+            ],
+            D2D1_GAMMA_2_2,
+            D2D1_EXTEND_MODE_CLAMP,
+        )?;
+        let fill = target.CreateLinearGradientBrush(&axis, None, &stops)?;
+        target.FillRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: area,
+                radiusX: radius,
+                radiusY: radius,
+            },
+            &fill,
+        );
+        if vertical {
+            target.FillRectangle(
+                &D2D_RECT_F {
+                    top: area.bottom - radius,
+                    ..area
+                },
+                &fill,
+            );
+        }
+    }
+    Ok(())
+}
+
 struct Apartment;
 impl Drop for Apartment {
     fn drop(&mut self) {
@@ -317,7 +373,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
             }
             let rgb = if *selected { sky } else { muted };
             if fish {
-                let x = 30. + i as f32 * width;
+                let x = 45. + i as f32 * width;
                 let v = y + 22.;
                 match i {
                     0 => line(
@@ -374,7 +430,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                 }
                 text(
                     label,
-                    rect(x + 14., v - 11., 68., 22.),
+                    rect(x + 14., v - 11., 53., 22.),
                     10.,
                     bold,
                     rgb,
@@ -384,237 +440,481 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                 text(label, area, 10., bold, rgb, true)?;
             }
         }
-        let footer = if fish { h - 29. } else { y + 2. };
-        for (x, s) in [
-            (if fish { 105. } else { 314. }, "‹"),
-            (if fish { 264. } else { 356. }, "›"),
-        ] {
-            text(s, rect(x, footer, 42., 26.), 18., bold, ink, true)?;
-        }
-        text(
-            &drawer.more,
-            rect(399., footer, 72., 24.),
-            11.,
-            bold,
-            sky,
-            true,
-        )?;
-        if trend {
-            card(rect(15., y + 44., 454., 142.));
+        if let Some(history) = &drawer.history {
+            let purple = pick(0x9333ea, 0xd8b4fe);
+            let red = pick(0xd61b53, 0xff849e);
+            let tint = |area, rgb| panel(area, 7., color(rgb, 0.12), color(rgb, 0.18));
             text(
-                "每小时走势",
-                rect(29., y + 47., 105., 20.),
-                11.,
+                &format!("单次场次对比 ({}场)", history.count),
+                rect(16., y + 42., 141., 23.),
+                10.5,
                 bold,
                 ink,
                 false,
             )?;
-            let palette = [0x34d399, 0x38bdf8, 0xfbbf24, 0xfb7185];
-            for (i, label) in ["实际效率", "预估效率", "钓鱼数", "失败数"]
-                .iter()
-                .enumerate()
-            {
-                let x = 134. + 84. * i as f32;
-                let active = drawer.hidden & (1 << i) == 0;
-                panel(rect(x, y + 49., 79., 17.), 8., color(surface, 0.6), border);
-                solid(
-                    rect(x + 6., y + 55., 6., 6.),
-                    3.,
-                    if active { palette[i] } else { muted },
-                );
+            let extra = h > 555.;
+            if !drawer.metrics.is_empty() {
                 text(
-                    label,
-                    rect(x + 13., y + 48., 63., 18.),
+                    if extra {
+                        "收起指标  −"
+                    } else {
+                        "更多指标  +"
+                    },
+                    rect(160., y + 42., 88., 23.),
                     9.,
-                    medium,
-                    if active { ink } else { muted },
-                    true,
-                )?;
-            }
-            let pts = &drawer.trend;
-            if pts.is_empty() {
-                text(
-                    "开始挂机钓鱼后，显示每小时效率与渔获曲线",
-                    rect(24., y + 90., 436., 62.),
-                    11.,
                     medium,
                     muted,
                     true,
                 )?;
-            } else {
-                let rate = (pts.iter().fold(10_f32, |m, p| m.max(p[1]).max(p[2])) * 1.15 / 10.)
-                    .ceil()
-                    * 10.;
-                let count =
-                    (pts.iter().fold(6_f32, |m, p| m.max(p[3]).max(p[4])) * 1.18 / 5.).ceil() * 5.;
-                for n in 0..=2 {
-                    let a = n as f32 / 2.;
-                    let gy = y + 153. - a * 75.;
-                    panel(rect(61., gy, 362., 1.), 0., border, color(0, 0.));
-                    for (x, peak) in [(20., rate), (424., count)] {
+            }
+            for (i, name) in ["全部", "海岸", "街市", "鱼塘", "定点", "常驻"]
+                .iter()
+                .enumerate()
+            {
+                let area = rect(259. + 35. * i as f32, y + 45., 33., 18.);
+                if history.mode == i {
+                    tint(area, sky);
+                }
+                text(
+                    name,
+                    area,
+                    9.5,
+                    bold,
+                    if history.mode == i { sky } else { muted },
+                    true,
+                )?;
+            }
+            card(rect(15., y + 71., 454., 128.));
+            text(
+                "近期场次效率 (条/时) · 点击柱子设为对比项 B",
+                rect(26., y + 76., 300., 20.),
+                9.5,
+                medium,
+                muted,
+                false,
+            )?;
+            if history.average > 0. {
+                text(
+                    &format!("均效 {:.1}/时", history.average),
+                    rect(355., y + 76., 106., 20.),
+                    10.,
+                    bold,
+                    amber,
+                    true,
+                )?;
+            }
+            let peak = history
+                .recent
+                .iter()
+                .fold(history.average, |m, b| m.max(b.cph));
+            let max = (peak * 1.15 / 10.).ceil().max(1.) * 10.;
+            let slot = 438. / history.recent.len().max(1) as f32;
+            for (i, bar) in history.recent.iter().enumerate() {
+                let x = 23. + slot * i as f32;
+                let rgb = if bar.key == 0 {
+                    sky
+                } else if bar.selected {
+                    purple
+                } else if bar.cph >= history.average {
+                    green
+                } else {
+                    muted
+                };
+                let value = if bar.cph > 0. {
+                    format!("{:.0}", bar.cph.round())
+                } else {
+                    "—".into()
+                };
+                text(&value, rect(x, y + 98., slot, 17.), 9., bold, rgb, true)?;
+                let height = 65. * bar.cph / max;
+                if height > 0. {
+                    let width = (slot * 0.6).min(40.);
+                    let left = x + (slot - width) / 2.;
+                    let top = y + 180. - height;
+                    let start = if bar.key == 0 {
+                        0x4dc8ff
+                    } else if bar.selected {
+                        0xe879f9
+                    } else if bar.cph >= history.average {
+                        0x34d399
+                    } else {
+                        0x94a3b8
+                    };
+                    gradient(target, rect(left, top, width, height), start, rgb, true)?;
+                }
+                let label = if bar.key == 0 {
+                    "本次 A"
+                } else if bar.selected {
+                    "B对比"
+                } else {
+                    &bar.time
+                };
+                text(label, rect(x, y + 180., slot, 15.), 8.5, bold, rgb, true)?;
+            }
+            if history.average > 0. {
+                for i in 0..73 {
+                    solid(
+                        rect(
+                            23. + i as f32 * 6.,
+                            y + 180. - 65. * history.average / max,
+                            3.,
+                            1.,
+                        ),
+                        0.,
+                        amber,
+                    );
+                }
+            }
+            card(rect(15., y + 207., 454., h - y - 219.));
+            if drawer.metrics.is_empty() {
+                if let Some((label, _)) = drawer.rows.first() {
+                    text(
+                        label,
+                        rect(25., y + 220., 430., 38.),
+                        11.,
+                        medium,
+                        muted,
+                        true,
+                    )?;
+                }
+            }
+            for (i, [name, version]) in history.names.iter().take(2).enumerate() {
+                let x = 26. + i as f32 * 183.;
+                let rgb = if i == 0 { sky } else { purple };
+                tint(rect(x, y + 216., 15., 16.), rgb);
+                text(
+                    if i == 0 { "A" } else { "B" },
+                    rect(x, y + 216., 15., 16.),
+                    9.,
+                    bold,
+                    rgb,
+                    true,
+                )?;
+                text(
+                    name,
+                    rect(x + 18., y + 214., 69., 20.),
+                    9.5,
+                    bold,
+                    ink,
+                    false,
+                )?;
+                if !version.is_empty() {
+                    tint(rect(x + 88., y + 216., 79., 16.), rgb);
+                    text(
+                        version,
+                        rect(x + 88., y + 216., 79., 16.),
+                        9.,
+                        bold,
+                        rgb,
+                        true,
+                    )?;
+                }
+            }
+            if history.best != 0 {
+                tint(rect(392., y + 216., 66., 16.), amber);
+                text(
+                    "对比最佳",
+                    rect(392., y + 216., 66., 16.),
+                    9.,
+                    bold,
+                    amber,
+                    true,
+                )?;
+            }
+            for (i, m) in drawer
+                .metrics
+                .iter()
+                .take(if extra { 6 } else { 4 })
+                .enumerate()
+            {
+                let cy = y + 255. + i as f32 * 36.;
+                text(
+                    m.label,
+                    rect(25., cy - 10., 52., 20.),
+                    9.5,
+                    bold,
+                    muted,
+                    false,
+                )?;
+                for j in 0..2 {
+                    let v = cy - 8. + 16. * j as f32;
+                    let rgb = if j == 0 { sky } else { purple };
+                    panel(
+                        rect(78., v - 2.5, 251., 5.),
+                        2.5,
+                        color(muted, 0.20),
+                        color(0, 0.),
+                    );
+                    if m.bars[j] > 0. {
+                        gradient(
+                            target,
+                            rect(78., v - 2.5, m.bars[j] * 2.51, 5.),
+                            rgb,
+                            if j == 0 { 0x56deff } else { 0xe879f9 },
+                            false,
+                        )?;
+                    }
+                    text(
+                        &m.values[j],
+                        rect(331., v - 8., 65., 16.),
+                        9.5,
+                        bold,
+                        rgb,
+                        true,
+                    )?;
+                }
+                let rgb = if m.improvement > 0. {
+                    green
+                } else if m.improvement < 0. {
+                    red
+                } else {
+                    muted
+                };
+                let area = rect(396., cy - 8., 63., 16.);
+                tint(area, rgb);
+                let arrow = if m.delta.starts_with('+') {
+                    "↗ "
+                } else if m.delta.starts_with('-') {
+                    "↘ "
+                } else {
+                    ""
+                };
+                text(&format!("{arrow}{}", m.delta), area, 9., bold, rgb, true)?;
+            }
+            text(
+                &drawer.more,
+                rect(401., h - 29., 55., 16.),
+                9.,
+                medium,
+                sky,
+                true,
+            )?;
+        } else {
+            let footer = if fish { h - 29. } else { y + 2. };
+            for (x, s) in [
+                (if fish { 105. } else { 314. }, "‹"),
+                (if fish { 264. } else { 356. }, "›"),
+            ] {
+                text(s, rect(x, footer, 42., 26.), 18., bold, ink, true)?;
+            }
+            text(
+                &drawer.more,
+                rect(399., footer, 72., 24.),
+                11.,
+                bold,
+                sky,
+                true,
+            )?;
+            if trend {
+                card(rect(15., y + 44., 454., 142.));
+                text(
+                    "每小时走势",
+                    rect(29., y + 47., 105., 20.),
+                    11.,
+                    bold,
+                    ink,
+                    false,
+                )?;
+                let palette = [0x34d399, 0x38bdf8, 0xfbbf24, 0xfb7185];
+                for (i, label) in ["实际效率", "预估效率", "钓鱼数", "失败数"]
+                    .iter()
+                    .enumerate()
+                {
+                    let x = 134. + 84. * i as f32;
+                    let active = drawer.hidden & (1 << i) == 0;
+                    panel(rect(x, y + 49., 79., 17.), 8., color(surface, 0.6), border);
+                    solid(
+                        rect(x + 6., y + 55., 6., 6.),
+                        3.,
+                        if active { palette[i] } else { muted },
+                    );
+                    text(
+                        label,
+                        rect(x + 13., y + 48., 63., 18.),
+                        9.,
+                        medium,
+                        if active { ink } else { muted },
+                        true,
+                    )?;
+                }
+                let pts = &drawer.trend;
+                if pts.is_empty() {
+                    text(
+                        "开始挂机钓鱼后，显示每小时效率与渔获曲线",
+                        rect(24., y + 90., 436., 62.),
+                        11.,
+                        medium,
+                        muted,
+                        true,
+                    )?;
+                } else {
+                    let rate = (pts.iter().fold(10_f32, |m, p| m.max(p[1]).max(p[2])) * 1.15 / 10.)
+                        .ceil()
+                        * 10.;
+                    let count = (pts.iter().fold(6_f32, |m, p| m.max(p[3]).max(p[4])) * 1.18 / 5.)
+                        .ceil()
+                        * 5.;
+                    for n in 0..=2 {
+                        let a = n as f32 / 2.;
+                        let gy = y + 153. - a * 75.;
+                        panel(rect(61., gy, 362., 1.), 0., border, color(0, 0.));
+                        for (x, peak) in [(20., rate), (424., count)] {
+                            text(
+                                &format!("{:.0}", a * peak),
+                                rect(x, gy - 8., 38., 16.),
+                                9.,
+                                medium,
+                                muted,
+                                true,
+                            )?;
+                        }
+                    }
+                    let px = |i: usize| {
+                        if pts.len() == 1 {
+                            242.
+                        } else {
+                            61. + 362. * i as f32 / (pts.len() - 1) as f32
+                        }
+                    };
+                    for (i, p) in pts.iter().enumerate() {
                         text(
-                            &format!("{:.0}", a * peak),
-                            rect(x, gy - 8., 38., 16.),
+                            &format!("{:02}时", p[0] as u32),
+                            rect(px(i) - 18., y + 156., 36., 17.),
                             9.,
                             medium,
                             muted,
                             true,
                         )?;
                     }
-                }
-                let px = |i: usize| {
-                    if pts.len() == 1 {
-                        242.
-                    } else {
-                        61. + 362. * i as f32 / (pts.len() - 1) as f32
-                    }
-                };
-                for (i, p) in pts.iter().enumerate() {
-                    text(
-                        &format!("{:02}时", p[0] as u32),
-                        rect(px(i) - 18., y + 156., 36., 17.),
-                        9.,
-                        medium,
-                        muted,
-                        true,
-                    )?;
-                }
-                for (k, &rgb) in palette.iter().enumerate() {
-                    if drawer.hidden & (1 << k) != 0 {
-                        continue;
-                    }
-                    let mut prev = None;
-                    for (i, p) in pts.iter().enumerate() {
-                        let x = px(i);
-                        let v = y + 153. - 75. * p[k + 1] / if k < 2 { rate } else { count };
-                        if let Some((a, b)) = prev {
-                            let mut last = (a, b);
-                            for j in 1..=12 {
-                                let t = j as f32 / 12.;
-                                let next = (a + (x - a) * t, b + (v - b) * t * t * (3. - 2. * t));
-                                line(&[last, next], rgb);
-                                last = next;
-                            }
+                    for (k, &rgb) in palette.iter().enumerate() {
+                        if drawer.hidden & (1 << k) != 0 {
+                            continue;
                         }
-                        solid(rect(x - 2., v - 2., 4., 4.), 2., rgb);
-                        prev = Some((x, v));
+                        let mut prev = None;
+                        for (i, p) in pts.iter().enumerate() {
+                            let x = px(i);
+                            let v = y + 153. - 75. * p[k + 1] / if k < 2 { rate } else { count };
+                            if let Some((a, b)) = prev {
+                                let mut last = (a, b);
+                                for j in 1..=12 {
+                                    let t = j as f32 / 12.;
+                                    let next =
+                                        (a + (x - a) * t, b + (v - b) * t * t * (3. - 2. * t));
+                                    line(&[last, next], rgb);
+                                    last = next;
+                                }
+                            }
+                            solid(rect(x - 2., v - 2., 4., 4.), 2., rgb);
+                            prev = Some((x, v));
+                        }
+                    }
+                    if let Some(i) = drawer.point.filter(|i| *i < pts.len()) {
+                        let p = pts[i];
+                        line(&[(px(i), y + 72.), (px(i), y + 155.)], muted);
+                        let area = rect(64., y + 130., 356., 22.);
+                        panel(area, 8., color(surface, 0.98), border);
+                        text(
+                            &format!(
+                                "{:02}时   实际 {:.1}/时   预估 {:.1}/时   渔获 {}   失败 {}",
+                                p[0] as u32, p[1], p[2], p[3], p[4]
+                            ),
+                            area,
+                            10.,
+                            bold,
+                            ink,
+                            true,
+                        )?;
                     }
                 }
-                if let Some(i) = drawer.point.filter(|i| *i < pts.len()) {
-                    let p = pts[i];
-                    line(&[(px(i), y + 72.), (px(i), y + 155.)], muted);
-                    let area = rect(64., y + 130., 356., 22.);
-                    panel(area, 8., color(surface, 0.98), border);
-                    text(
-                        &format!(
-                            "{:02}时   实际 {:.1}/时   预估 {:.1}/时   渔获 {}   失败 {}",
-                            p[0] as u32, p[1], p[2], p[3], p[4]
-                        ),
-                        area,
-                        10.,
-                        bold,
-                        ink,
-                        true,
-                    )?;
+                text(
+                    drawer.filters.first().map_or("", String::as_str),
+                    rect(20., y + 190., 430., 22.),
+                    11.,
+                    bold,
+                    ink,
+                    false,
+                )?;
+            } else if fish || drawer.debug {
+                let w = 454. / drawer.filters.len().max(1) as f32;
+                for (i, label) in drawer.filters.iter().enumerate() {
+                    let a = rect(
+                        15. + i as f32 * w,
+                        y + if fish { 42. } else { 34. },
+                        w - 3.,
+                        23.,
+                    );
+                    panel(a, 10., color(muted, 0.12), border);
+                    text(label, a, 10., medium, ink, true)?;
                 }
             }
-            text(
-                drawer.filters.first().map_or("", String::as_str),
-                rect(20., y + 190., 430., 22.),
-                11.,
-                bold,
-                ink,
-                false,
-            )?;
-        } else if fish || drawer.debug {
-            let w = 454. / drawer.filters.len().max(1) as f32;
-            for (i, label) in drawer.filters.iter().enumerate() {
-                let a = rect(
-                    15. + i as f32 * w,
-                    y + if fish { 42. } else { 34. },
-                    w - 3.,
-                    23.,
-                );
-                panel(a, 10., color(muted, 0.12), border);
-                text(label, a, 10., medium, ink, true)?;
+            let top = y + if trend {
+                215.
+            } else if fish || drawer.debug {
+                69.
+            } else {
+                33.
+            };
+            let show_detail = drawer.debug && drawer.selection.is_some();
+            if fish || drawer.debug {
+                card(rect(
+                    15.,
+                    top - 3.,
+                    454.,
+                    h - top - if show_detail { 105. } else { 27. },
+                ));
             }
-        }
-        let top = y + if trend {
-            215.
-        } else if fish || drawer.debug {
-            69.
-        } else {
-            33.
-        };
-        let show_detail = drawer.debug && drawer.selection.is_some();
-        if fish || drawer.debug {
-            card(rect(
-                15.,
-                top - 3.,
-                454.,
-                h - top - if show_detail { 105. } else { 27. },
-            ));
-        }
-        if let Some((title, detail)) = &drawer.selection {
-            card(rect(15., h - 98., 454., 67.));
-            text(title, rect(26., h - 92., 432., 24.), 11., bold, ink, false)?;
+            if let Some((title, detail)) = &drawer.selection {
+                card(rect(15., h - 98., 454., 67.));
+                text(title, rect(26., h - 92., 432., 24.), 11., bold, ink, false)?;
+                text(
+                    detail,
+                    rect(26., h - 67., 432., 24.),
+                    10.,
+                    medium,
+                    muted,
+                    false,
+                )?;
+            }
+            for (i, (label, warn)) in drawer.rows.iter().enumerate() {
+                let ry = top + i as f32 * 23.;
+                if drawer.selection.as_ref().is_some_and(|s| s.0 == *label) {
+                    panel(
+                        rect(18., ry, 448., 22.),
+                        7.,
+                        color(green, 0.12),
+                        color(green, 0.30),
+                    );
+                } else if i % 2 == 1 {
+                    panel(
+                        rect(18., ry, 448., 22.),
+                        6.,
+                        color(muted, 0.06),
+                        color(0, 0.),
+                    );
+                }
+                text(
+                    label,
+                    rect(23., ry, 438., 22.),
+                    11.,
+                    medium,
+                    if *warn { 0xf97373 } else { ink },
+                    false,
+                )?;
+            }
             text(
-                detail,
-                rect(26., h - 67., 432., 24.),
+                &drawer.page,
+                rect(
+                    if fish { 152. } else { 16. },
+                    h - 23.,
+                    if fish { 110. } else { 452. },
+                    18.,
+                ),
                 10.,
                 medium,
                 muted,
-                false,
+                true,
             )?;
         }
-        for (i, (label, warn)) in drawer.rows.iter().enumerate() {
-            let ry = top + i as f32 * 23.;
-            if drawer.selection.as_ref().is_some_and(|s| s.0 == *label) {
-                panel(
-                    rect(18., ry, 448., 22.),
-                    7.,
-                    color(green, 0.12),
-                    color(green, 0.30),
-                );
-            } else if i % 2 == 1 {
-                panel(
-                    rect(18., ry, 448., 22.),
-                    6.,
-                    color(muted, 0.06),
-                    color(0, 0.),
-                );
-            }
-            text(
-                label,
-                rect(23., ry, 438., 22.),
-                11.,
-                medium,
-                if *warn { 0xf97373 } else { ink },
-                false,
-            )?;
-            if let Some(pair) = drawer.bars.get(i) {
-                for (j, c) in [sky, green].iter().enumerate() {
-                    solid(
-                        rect(327., ry + 6. + j as f32 * 7., pair[j].min(100.) * 1.27, 4.),
-                        2.,
-                        *c,
-                    );
-                }
-            }
-        }
-        text(
-            &drawer.page,
-            rect(
-                if fish { 152. } else { 16. },
-                h - 23.,
-                if fish { 110. } else { 452. },
-                18.,
-            ),
-            10.,
-            medium,
-            muted,
-            true,
-        )?;
     }
     if let Some(panel_kind) = &f.panel {
         let accent = f.accent;

@@ -1,4 +1,4 @@
-import { buildVersionComparison, extractComparableSessions, formatAppVersionTag } from './fishingComparison';
+import { computeWeightedAverageCph, buildVersionComparison, extractComparableSessions, formatAppVersionTag } from './fishingComparison';
 import { compareStrategies, minimum, strategyScopes } from './fishingStrategy';
 import type { FishingStatsResponse } from './fishingStats';
 
@@ -6,7 +6,7 @@ const modes = ['all', 'coastal', 'bazaar_bridge', 'inland_lake', 'spot', 'assist
 const labels = ['全部', '海岸', '街市', '鱼塘', '定点', '常驻'];
 const signed = (n: number | null) => n == null ? '—' : (n > 0 ? '+' : '') + n.toFixed(1) + '%';
 
-export const initialAnalysis = { tab: 0, mode: 0, a: 0, b: 1, scope: 0, goal: 0, view: 0, today: false };
+export const initialAnalysis = { tab: 0, mode: 0, b: 0, scope: 0, goal: 0, view: 0, today: false };
 // Keep the original calculators and sample eligibility. Only send display data.
 export function analysisPanel(stats: FishingStatsResponse | null, s: typeof initialAnalysis) {
   const tab = s.tab;
@@ -33,7 +33,7 @@ export function analysisPanel(stats: FishingStatsResponse | null, s: typeof init
   }
   const sessions = extractComparableSessions(stats, { modeFilter: modes[s.mode] });
   const filters = [labels[s.mode]];
-  if (!sessions.length) return { tab, filters, rows: ['暂无可对比场次'] };
+  if (tab === 2 && !sessions.length) return { tab, filters, rows: ['暂无可对比场次'] };
   if (tab === 2) {
     const versions = buildVersionComparison(sessions);
     return { tab, filters, rows: versions.flatMap(v => [
@@ -42,11 +42,34 @@ export function analysisPanel(stats: FishingStatsResponse | null, s: typeof init
     ]) };
   }
   const count = sessions.length;
-  if (count < 2) return { tab, filters, rows: ['需至少两场记录才能对比'] };
-  const a = sessions[s.a % count];
-  const b = sessions[(s.b % count === s.a % count ? s.b + 1 : s.b) % count];
-  // Only numeric fields enter the pair. Existing compact labels stay in the filters.
-  return { tab, filters: [...filters, 'A  ' + a.compactLabel, 'B  ' + b.compactLabel],
-    rows: [], pair: [a, b].map(({ catches, casts, failures, durationSecs, estimatedRevenue, cph }) =>
+  const a = sessions[0];
+  // Use a local numeric handle, never pass the account or raw session ID to the renderer.
+  // Sessions are newest first. Resolve duplicate or missing timestamps from the oldest end.
+  const keys = new Array<number>(count);
+  const used = new Set<number>();
+  for (let i = count - 1; i > 0; i--) {
+    let value = sessions[i].startedMs > 0 ? sessions[i].startedMs : count - i;
+    while (used.has(value)) value++;
+    keys[i] = value;
+    used.add(value);
+  }
+  let best = 1;
+  let selected = 1;
+  for (let i = 1; i < count; i++) {
+    if (sessions[i].cph > sessions[best].cph) best = i;
+    if (keys[i] === s.b) selected = i;
+  }
+  const b = sessions[selected];
+  const history = {
+    count, mode: s.mode, average: computeWeightedAverageCph(sessions),
+    best: b && selected !== best ? keys[best] : 0,
+    recent: sessions.slice(0, 8).map((item, i) => ({
+      key: i ? keys[i] : 0, time: item.timeShort, cph: item.cph, selected: i === selected,
+    })).reverse(),
+    names: b ? [a, b].map(item => [item.compactLabel, item.appVersion ? formatAppVersionTag(item.appVersion) : '']) : [],
+  };
+  if (!b) return { tab, filters, history, rows: [count ? '需至少两场记录才能对比' : '暂无可对比场次'] };
+  return { tab, filters, history, rows: [],
+    pair: [a, b].map(({ catches, casts, failures, durationSecs, estimatedRevenue, cph }) =>
       ({ catches, casts, failures, durationSecs, estimatedRevenue, cph })) };
 }

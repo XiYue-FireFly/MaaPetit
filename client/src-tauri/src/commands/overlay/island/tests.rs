@@ -433,3 +433,36 @@ fn minimizing_keeps_selection_but_changing_scene_resets_it() {
     assert!(!host.input.expanded);
     assert_eq!(host.input.page, 0);
 }
+
+#[test]
+fn comparison_hit_targets_and_render_at_multiple_scales() {
+    use input::{hit, Action};
+    let mut host = Host::default();
+    let mut f = business::frame(&fixture("fish", "light")).unwrap();
+    host.drawer(
+        &mut f,
+        vec![("tab".into(), false); 4],
+        vec![],
+        false,
+        "更多",
+    );
+    let drawer = f.drawer.as_mut().unwrap();
+    drawer.history = Some(
+        serde_json::from_value(json!({
+            "count":9,"mode":0,"average":110,"best":33,"names":[],
+            "recent":[{"key":10,"time":"12:00","cph":100,"selected":true},
+                      {"key":0,"time":"13:00","cph":120,"selected":false}]
+        }))
+        .unwrap(),
+    );
+    for scale in [100, 125, 150, 175] {
+        f.width = (484 * scale + 50) / 100;
+        f.height = (520 * scale + 50) / 100;
+        assert_eq!(hit(&f, 300, 170), Action::Mode(1));
+        assert_eq!(hit(&f, 65, 263), Action::Compare(10));
+        assert_eq!(hit(&f, 410, 263), Action::FirstPage);
+        assert_eq!(hit(&f, 420, 339), Action::Compare(33));
+        assert_eq!(hit(&f, 430, 498), Action::More);
+        assert!(native::render(&f).is_ok());
+    }
+}

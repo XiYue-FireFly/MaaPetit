@@ -49,7 +49,8 @@ impl Session {
     }
 }
 
-type Comparison = (Vec<(String, bool)>, Vec<[f32; 2]>);
+use super::super::fishing::native::Metric;
+type Comparison = Vec<Metric>;
 
 // One numeric pair per open drawer. Telemetry refreshes do not change the pair.
 #[derive(Default)]
@@ -73,28 +74,27 @@ impl Cache {
 }
 
 fn compare([a, b]: &[Session; 2]) -> Comparison {
-    let labels = [
-        "效率 /时",
-        "上鱼率 %",
-        "失败率 %",
-        "收益 /时",
-        "渔获",
-        "时长 /分",
-    ];
+    let labels = ["效率", "上鱼率", "失败率", "时均收益", "上鱼数", "耗时"];
     labels
         .into_iter()
         .zip(a.metrics())
         .zip(b.metrics())
         .enumerate()
         .map(|(i, ((label, a), b))| {
-            let delta = if matches!(i, 1 | 2) {
-                format!("{:.1} pt", tenth(a - b))
+            let rate = matches!(i, 1 | 2);
+            let change = if rate {
+                tenth(a - b)
             } else if b > 0. {
-                let change = tenth((a - b) / b * 100.);
-                let sign = if change > 0. { "+" } else { "" };
-                format!("{sign}{change:.1}%")
+                tenth((a - b) / b * 100.)
             } else {
-                "—".to_owned()
+                0.
+            };
+            let delta = if !rate && b == 0. {
+                "—".into()
+            } else {
+                let unit = if rate { "pt" } else { "%" };
+                let sign = if change > 0. { "+" } else { "" };
+                format!("{sign}{change:.1}{unit}")
             };
             let peak = a.max(b).max(0.0001);
             let bars = [a, b].map(|n| {
@@ -104,15 +104,23 @@ fn compare([a, b]: &[Session; 2]) -> Comparison {
                     0.
                 }
             });
-            (
-                (
-                    format!("{label}   ·   {a:.1}   ·   {b:.1}   ·   {delta}"),
-                    false,
-                ),
+            let values = [a, b].map(|v| match i {
+                0 => format!("{v:.1}/时"),
+                1 | 2 => format!("{v:.1}%"),
+                3 if v > 0. => format!("≈{v:.0}"),
+                3 => "—".to_owned(),
+                4 => format!("{v:.0}条"),
+                _ => format!("{v:.1}分"),
+            });
+            Metric {
+                label,
+                values,
                 bars,
-            )
+                delta,
+                improvement: if i == 2 { -change } else { change },
+            }
         })
-        .unzip()
+        .collect()
 }
 
 #[cfg(test)]
@@ -131,23 +139,20 @@ mod tests {
         let a = sample(8, 10, 2, 300, 1, 96);
         let b = sample(10, 20, 0, 300, 100, 120);
         let mut cache = Cache::default();
-        let (rows, bars) = cache.project(&json!([a, b])).unwrap();
-        assert_eq!(
-            cache.project(&json!([a, b])),
-            Some((rows.clone(), bars.clone()))
-        );
+        let rows = cache.project(&json!([a, b])).unwrap();
+        assert_eq!(cache.project(&json!([a, b])), Some(rows.clone()));
         assert_eq!(rows.len(), 6);
-        assert!(rows[0].0.ends_with("-20.0%"));
-        assert!(rows[1].0.ends_with("30.0 pt"));
-        assert!(rows[2].0.ends_with("20.0 pt"));
-        assert_eq!(bars[3], [8., 100.]);
-        assert_eq!(bars[4], [80., 100.]);
-        assert!(rows[5].0.ends_with("0.0%"));
-        let (rows, bars) = cache
+        assert!(rows[0].delta.ends_with("-20.0%"));
+        assert!(rows[1].delta.ends_with("30.0pt"));
+        assert!(rows[2].delta.ends_with("20.0pt"));
+        assert_eq!(rows[3].bars, [8., 100.]);
+        assert_eq!(rows[4].bars, [80., 100.]);
+        assert!(rows[5].delta.ends_with("0.0%"));
+        let rows = cache
             .project(&json!([a, sample(0, 0, 0, 29, 100, 0)]))
             .unwrap();
-        assert!(rows[3].0.ends_with('—'));
-        assert_eq!(bars[3], [100., 0.]);
+        assert!(rows[3].delta.ends_with('—'));
+        assert_eq!(rows[3].bars, [100., 0.]);
         assert_eq!(tenth(-1.25), -1.2);
         assert!(cache.project(&json!([a])).is_none());
         assert!(cache.0.is_none());

@@ -156,8 +156,8 @@ pub(in crate::commands::overlay) fn tick(
                 host.comparison = Default::default();
                 None
             };
-            let (rows, bars) = if let Some(pair) = pair {
-                pair
+            let (rows, metrics) = if let Some(pair) = pair {
+                (Vec::new(), pair)
             } else {
                 let rows = if tab == 0 {
                     &tabs[0]["rows"]
@@ -194,7 +194,11 @@ pub(in crate::commands::overlay) fn tick(
                         .take(3)
                         .filter_map(|s| Some(s.as_str()?.chars().take(50).collect()))
                         .collect();
-                    drawer.bars = bars;
+                    drawer.metrics = metrics;
+                    if tab == 1 {
+                        drawer.history = serde::Deserialize::deserialize(&analysis["history"]).ok();
+                        f.height = if host.input.extra { 594 } else { 520 };
+                    }
                     f.height += 32;
                 }
                 f.height = f.height.max(438);

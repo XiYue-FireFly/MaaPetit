@@ -14,6 +14,9 @@ pub(super) enum Action {
     Scope(bool),
     FirstPage,
     Analysis(usize),
+    Mode(u8),
+    Compare(u64),
+    Extra,
     Series(u8),
     Filter(usize),
     Inspect(usize),
@@ -27,31 +30,15 @@ pub(super) enum Action {
 
 // Fold every click before publishing one absolute selection per message pump.
 // A second filter click must not overwrite the first, or a pending drag/lock.
-#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 struct Analysis {
     tab: u8,
     mode: u8,
-    a: u32,
-    b: u32,
+    b: u64,
     scope: u32,
     goal: u8,
     view: u32,
     today: bool,
-}
-
-impl Default for Analysis {
-    fn default() -> Self {
-        Self {
-            tab: 0,
-            mode: 0,
-            a: 0,
-            b: 1,
-            scope: 0,
-            goal: 0,
-            view: 0,
-            today: false,
-        }
-    }
 }
 
 impl Analysis {
@@ -66,11 +53,9 @@ impl Analysis {
             (3, 6) => self.view = self.view.wrapping_add(1),
             (1 | 2, 4) => {
                 self.mode = (self.mode + 1) % 6;
-                self.a = 0;
-                self.b = 1;
+                self.b = 0;
             }
-            (1, 5) => self.a = self.a.wrapping_add(1),
-            (1, 6) => self.b = self.b.wrapping_add(1),
+
             _ => {}
         }
     }
@@ -83,6 +68,7 @@ pub(super) struct Input {
     down: Option<(POINT, (i32, i32), Action)>,
     pub drag: Option<(i32, i32)>,
     pub expanded: bool,
+    pub extra: bool,
     fishing_active: bool,
     analysis: Analysis,
     analysis_dirty: bool,
@@ -151,6 +137,35 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
             if !drawer.debug && drawer.controls.len() == 4 {
                 if row < 36 {
                     return Action::Analysis(((x - 15).clamp(0, 453) / 114) as usize);
+                }
+                if let Some(history) = &drawer.history {
+                    if (39..69).contains(&row) && (258..468).contains(&x) {
+                        return Action::Mode(((x - 258) / 35) as u8);
+                    }
+                    if (98..198).contains(&row) && (23..461).contains(&x) {
+                        let slot = (x - 23) as usize * history.recent.len() / 438;
+                        if let Some(bar) = history.recent.get(slot).filter(|b| b.key != 0) {
+                            return Action::Compare(bar.key);
+                        }
+                    }
+                    if (207..236).contains(&row) && x >= 390 && history.best != 0 {
+                        return Action::Compare(history.best);
+                    }
+                    if row
+                        >= (f.height as f64 * 484. / f.width as f64).round() as i32
+                            - drawer.top as i32
+                            - 30
+                        && x >= 400
+                    {
+                        return Action::More;
+                    }
+                    if !drawer.metrics.is_empty()
+                        && (39..69).contains(&row)
+                        && (158..252).contains(&x)
+                    {
+                        return Action::Extra;
+                    }
+                    return Action::FirstPage;
                 }
                 if row
                     >= (f.height as f64 * 484. / f.width as f64).round() as i32
@@ -230,6 +245,22 @@ impl Input {
                 self.hover = None;
                 self.auto = false;
                 self.page = 0;
+            }
+            Action::Extra => {
+                self.extra = !self.extra;
+                self.auto = false;
+            }
+            Action::Mode(mode) => {
+                self.analysis.mode = mode;
+                self.analysis.b = 0;
+                self.analysis_dirty = true;
+                self.auto = false;
+                self.page = 0;
+            }
+            Action::Compare(key) => {
+                self.analysis.b = key;
+                self.analysis_dirty = true;
+                self.auto = false;
             }
             Action::Analysis(i) => {
                 self.analysis.change(i);
@@ -509,29 +540,26 @@ fn analysis_coalesces_clicks_without_losing_window_actions() {
     for action in [
         Action::Lock,
         Action::Analysis(1),
-        Action::Analysis(5),
-        Action::Analysis(5),
+        Action::Compare(1),
+        Action::Compare(2),
         Action::Scope(true),
     ] {
         input.update(action);
     }
     assert_eq!(input.pending, Some(Action::Lock));
     assert!(input.analysis_dirty && input.analysis.today);
-    assert_eq!(input.analysis.a, 2);
+    assert_eq!(input.analysis.b, 2);
     for _ in 0..6 {
         input.update(Action::Analysis(4));
     }
-    assert_eq!(
-        (input.analysis.mode, input.analysis.a, input.analysis.b),
-        (0, 0, 1)
-    );
+    assert_eq!((input.analysis.mode, input.analysis.b), (0, 0));
     for i in [3, 5, 6, 4] {
         input.update(Action::Analysis(i));
     }
     assert_eq!(
         serde_json::to_value(input.analysis).unwrap(),
         json!({
-            "tab":3, "mode":0, "a":0, "b":1, "scope":1, "goal":1, "view":0, "today":true
+            "tab":3, "mode":0, "b":0, "scope":1, "goal":1, "view":0, "today":true
         })
     );
 }
