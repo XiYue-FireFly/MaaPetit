@@ -49,15 +49,15 @@ impl Session {
     }
 }
 
-use super::super::fishing::native::{Metric, VersionCard, VersionList};
+use crate::{Metric, VersionCard, VersionList};
 type Comparison = Vec<Metric>;
 
 // One numeric pair per open drawer. Telemetry refreshes do not change the pair.
 #[derive(Default)]
-pub(super) struct Cache(Option<([Session; 2], Comparison)>);
+pub struct Cache(Option<([Session; 2], Comparison)>);
 
 impl Cache {
-    pub(super) fn project(&mut self, value: &serde_json::Value) -> Option<Comparison> {
+    pub fn project(&mut self, value: &serde_json::Value) -> Option<Comparison> {
         let Ok(pair) = <[Session; 2]>::deserialize(value) else {
             self.0 = None;
             return None;
@@ -150,16 +150,12 @@ impl Group {
 
 // Keep just the four visible cards; a fifth group supplies the next-version delta.
 #[derive(Default)]
-pub(super) struct Versions {
+pub struct Versions {
     cached: Option<(serde_json::Value, usize, VersionList)>,
 }
 
 impl Versions {
-    pub(super) fn visible(
-        &mut self,
-        data: &serde_json::Value,
-        offset: &mut usize,
-    ) -> Option<VersionList> {
+    pub fn visible(&mut self, data: &serde_json::Value, offset: &mut usize) -> Option<VersionList> {
         let count = data.as_array()?.len();
         if count == 0 {
             return None;

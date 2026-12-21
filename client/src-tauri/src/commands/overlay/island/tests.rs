@@ -105,12 +105,12 @@ fn live_popup_ownership() {
             (rect.right - w, rect.top)
         })
         .unwrap();
-    let debug_hwnd = debug.popup.as_ref().unwrap().0;
+    let debug_hwnd = debug.popup.as_ref().unwrap().hwnd();
     let mut original = None;
     for scene in ["fish", "shore", "insect"] {
         let f = business::frame(&fixture(scene, "dark")).unwrap();
         host.show(f, rect, None, true, pos).unwrap();
-        let hwnd = host.popup.as_ref().unwrap().0;
+        let hwnd = host.popup.as_ref().unwrap().hwnd();
         assert_eq!(*original.get_or_insert(hwnd), hwnd);
         assert_ne!(debug_hwnd, hwnd);
         let mut affinity = 0;
@@ -121,7 +121,7 @@ fn live_popup_ownership() {
             assert_eq!(GetForegroundWindow(), foreground);
         }
     }
-    let hwnd = host.popup.as_ref().unwrap().0;
+    let hwnd = host.popup.as_ref().unwrap().hwnd();
     let mut unlocked = business::frame(&fixture("fish", "dark")).unwrap();
     unlocked.locked = false;
     host.show(unlocked.clone(), rect, None, true, pos).unwrap();
@@ -137,7 +137,7 @@ fn live_popup_ownership() {
         "更多",
     );
     host.show(unlocked.clone(), rect, None, true, pos).unwrap();
-    assert_eq!(host.popup.as_ref().unwrap().0, hwnd);
+    assert_eq!(host.popup.as_ref().unwrap().hwnd(), hwnd);
     assert_eq!(unsafe { GetForegroundWindow() }, foreground);
     // SAFETY: this test owns the popup on the current thread.
     unsafe {
@@ -285,7 +285,7 @@ fn live_two_monitors() {
                 host.show(f, rect, None, true, |w, _, _| (rect.right - w, rect.top))
                     .unwrap();
             }
-            let hwnd = host.popup.as_ref().unwrap().0;
+            let hwnd = host.popup.as_ref().unwrap().hwnd();
             let mut r = windows::Win32::Foundation::RECT::default();
             GetWindowRect(hwnd, &mut r).unwrap();
             let dpi = GetDpiForWindow(hwnd);
@@ -347,7 +347,7 @@ fn desktop_drag_and_reconnect() {
             compute_fishing_anchor_position(area, w, h, s, &o, None, None, None)
         })
         .unwrap();
-        let hwnd = host.popup.as_ref().unwrap().0;
+        let hwnd = host.popup.as_ref().unwrap().hwnd();
         if let Some(input::Action::Drag(x, y)) = host.input.pending.take() {
             let frame = &host.last.as_ref().unwrap().0;
             let (left, top) =

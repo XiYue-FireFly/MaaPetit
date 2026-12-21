@@ -8,6 +8,7 @@ members = [
     "crates/maapetit-config",
     "crates/maapetit-core",
     "crates/maapetit-daemon",
+    "crates/maapetit-island",
     "crates/maapetit-maa",
     "crates/maapetit-notification",
     # Leaf adapters for OS facilities and native SDKs. They do not depend on host policy.
@@ -31,6 +32,7 @@ maapetit-config = { path = "crates/maapetit-config" }
 maapetit-core = { path = "crates/maapetit-core" }
 maapetit-credentials = { path = "crates/system/credentials" }
 maapetit-hdr = { path = "crates/system/hdr" }
+maapetit-island = { path = "crates/maapetit-island" }
 maapetit-maa = { path = "crates/maapetit-maa" }
 maapetit-notification = { path = "crates/maapetit-notification" }
 maapetit-platform = { path = "crates/system/platform" }
@@ -87,7 +89,7 @@ crate-type = ["rlib"]
 
 [features]
 native-capsule = []
-island-replay = ["native-capsule", "maapetit-maa/island-replay", "tauri/custom-protocol"]
+island-replay = ["native-capsule", "maapetit-island/island-replay", "maapetit-maa/island-replay", "tauri/custom-protocol"]
 
 [[example]]
 name = "island_baseline"
@@ -153,6 +155,7 @@ wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 wayland-protocols-plasma = { version = "0.3.12", features = ["client"] }
 
 [target.'cfg(windows)'.dependencies]
+maapetit-island.workspace = true
 windows-version = "0.1.7"
 windows = { workspace = true, features = ["UI_Notifications", "Data_Xml_Dom", "Win32_System_WinRT", "Win32_Foundation",
     "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite",

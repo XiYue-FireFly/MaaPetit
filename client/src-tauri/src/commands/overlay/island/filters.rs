@@ -5,10 +5,11 @@ use std::sync::{
     mpsc::{sync_channel, Receiver},
     Arc,
 };
+use windows::core::w;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 type Archive = (usize, usize, Vec<Arc<Value>>);
 
-struct Editor(Popup, HWND, HWND);
+struct Editor(HWND, HWND, HWND);
 
 impl Drop for Editor {
     fn drop(&mut self) {
@@ -20,6 +21,7 @@ impl Drop for Editor {
             {
                 let _ = SetForegroundWindow(self.2);
             }
+            let _ = DestroyWindow(self.0);
         }
     }
 }
@@ -56,6 +58,11 @@ fn cycle(current: &mut String, events: &[Arc<Value>], key: &str) {
 }
 
 impl Filters {
+    pub(super) fn close_editor(&mut self) {
+        self.edit = None;
+        self.action = None;
+    }
+
     pub fn matches(&self, e: &Arc<Value>) -> bool {
         if (!self.source.is_empty() && e["source"].as_str().unwrap_or("HUD") != self.source)
             || (!self.instance.is_empty() && e["instance"] != self.instance)
@@ -194,7 +201,7 @@ impl Filters {
                     None,
                     None,
                 )?;
-                self.edit = Some(Editor(Popup(child), hwnd, GetForegroundWindow()));
+                self.edit = Some(Editor(child, hwnd, GetForegroundWindow()));
                 SendMessageW(
                     child,
                     0x00c5,
@@ -215,7 +222,7 @@ impl Filters {
                 let mut end = false;
                 let mut cancel = false;
                 for _ in 0..64 {
-                    if !PeekMessageW(&mut msg, Some(edit.0 .0), 0, 0, PM_REMOVE).as_bool() {
+                    if !PeekMessageW(&mut msg, Some(edit.0), 0, 0, PM_REMOVE).as_bool() {
                         break;
                     }
                     if msg.message == WM_KEYDOWN && matches!(msg.wParam.0, 13 | 27) {
@@ -227,7 +234,7 @@ impl Filters {
                     DispatchMessageW(&msg);
                 }
                 let mut buf = [0u16; 121];
-                let len = GetWindowTextW(edit.0 .0, &mut buf);
+                let len = GetWindowTextW(edit.0, &mut buf);
                 let query = if cancel {
                     self.previous.clone()
                 } else {
@@ -237,7 +244,7 @@ impl Filters {
                     self.query = query;
                     self.search_cache.get_mut().clear();
                 }
-                if end || GetFocus() != edit.0 .0 {
+                if end || GetFocus() != edit.0 {
                     self.edit = None;
                 }
             }
@@ -275,7 +282,7 @@ mod tests {
         let f = diagnostics::make_frame(&Default::default(), &[], 0);
         host.show(f, rect, None, true, |_, _, _| (rect.left, rect.top))
             .unwrap();
-        let hwnd = host.popup.as_ref().unwrap().0;
+        let hwnd = host.popup.as_ref().unwrap().hwnd();
         let filters = &mut host.input.filters;
         filters.action = Some(3);
         filters.keyboard(hwnd, true).unwrap();
@@ -283,8 +290,7 @@ mod tests {
             .edit
             .as_ref()
             .expect("explicit search must focus EDIT")
-            .0
-             .0;
+            .0;
         // SAFETY: only the test-owned edit control receives fixture text.
         unsafe {
             SetWindowTextW(edit, w!("抛竿 Cast")).unwrap();

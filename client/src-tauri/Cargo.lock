@@ -3212,6 +3212,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "maapetit-island"
+version = "2.7.1-maapetit.34"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows 0.61.3",
+]
+
+[[package]]
 name = "maapetit-maa"
 version = "2.7.1-maapetit.34"
 dependencies = [
@@ -3542,6 +3551,7 @@ dependencies = [
  "maapetit-assets",
  "maapetit-config",
  "maapetit-core",
+ "maapetit-island",
  "maapetit-maa",
  "maapetit-notification",
  "maapetit-platform",

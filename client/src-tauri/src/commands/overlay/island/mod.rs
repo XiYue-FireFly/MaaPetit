@@ -1,34 +1,20 @@
 //! Each coordinator owns its own Win32 popup. No shared HWND, event bus or ledger.
-use super::{
-    fishing::native::{self, Capsule},
-    mouse_guard_armed, win32_overlay, ScreenRect,
-};
+use super::{mouse_guard_armed, win32_overlay, ScreenRect};
+#[cfg(test)]
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::{
-    core::{w, Result},
+    core::Result,
     Win32::{
         Foundation::{E_FAIL, HWND, POINT},
-        UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
+        UI::WindowsAndMessaging::*,
     },
 };
 
 pub(super) mod business;
-mod comparison;
+use maapetit_island::{self as native, comparison, window::Popup, Capsule};
 pub(super) mod diagnostics;
 mod filters;
 mod input;
-mod strategy;
-
-struct Popup(HWND);
-
-impl Drop for Popup {
-    fn drop(&mut self) {
-        // SAFETY: Popup never leaves its creator thread. Hide even if destruction fails.
-        unsafe {
-            let _ = ShowWindow(self.0, SW_HIDE);
-            let _ = DestroyWindow(self.0);
-        }
-    }
-}
 
 #[derive(Default)]
 pub(super) struct Host {
@@ -44,12 +30,20 @@ pub(super) struct Host {
     scale: f64,
 }
 
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.release_surface();
+    }
+}
+
 impl Host {
     // Release on device failure or temporary loss of the game anchor.
     // Preserve analysis, paging and frozen history, never stale pointer actions.
     fn release_surface(&mut self) {
+        // Destroy the owned search edit before its parent HWND.
+        self.input.filters.close_editor();
         if let Some(popup) = self.popup.take() {
-            self.input.cancel(popup.0);
+            self.input.cancel(popup.hwnd());
         }
         self.input.pending = None;
         self.comparison = Default::default();
@@ -88,8 +82,9 @@ impl Host {
             return;
         }
         if let Some(popup) = &self.popup {
-            self.input.cancel(popup.0);
+            self.input.cancel(popup.hwnd());
         }
+        self.input.filters.close_editor();
         // Never hit-test queued pointer messages against the old drawer.
         self.last = None;
         self.input = Default::default();
@@ -160,22 +155,10 @@ impl Host {
         // message dispatch and teardown, execute on the coordinator owning this popup.
         unsafe {
             if self.popup.is_none() {
-                self.popup = Some(Popup(CreateWindowExW(
-                    WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
-                    w!("STATIC"),
-                    w!("MaaPetit Island"),
-                    WS_POPUP | WINDOW_STYLE(0x100), // SS_NOTIFY
-                    x,
-                    y,
-                    1,
-                    1,
-                    None,
-                    None,
-                    None,
-                    None,
-                )?));
+                self.popup = Some(Popup::new(x, y)?);
             }
-            let hwnd = self.popup.as_ref().ok_or(E_FAIL)?.0;
+            let popup = self.popup.as_ref().ok_or(E_FAIL)?;
+            let hwnd = popup.hwnd();
             self.input.pump(
                 hwnd,
                 self.last.as_ref().filter(|_| !self.basic),
@@ -189,15 +172,7 @@ impl Host {
                 return Err(E_FAIL.into());
             }
             if self.protected != Some(protect) {
-                let _ = ShowWindow(hwnd, SW_HIDE);
-                SetWindowDisplayAffinity(
-                    hwnd,
-                    if protect {
-                        WDA_EXCLUDEFROMCAPTURE
-                    } else {
-                        WDA_NONE
-                    },
-                )?;
+                popup.protect(protect)?;
                 self.protected = Some(protect);
                 self.last = None;
             }
@@ -205,32 +180,8 @@ impl Host {
                 Some(input::Action::Drag(x, y)) => Some((x, y)),
                 _ => None,
             });
-            // The HWND can still report the previous monitor on the first frame
-            // after reconnect. Resolve the destination before allocating a bitmap.
-            use windows::Win32::{
-                Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST},
-                UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
-            };
-            let (left, top) = drag.unwrap_or((x, y));
-            let center = POINT {
-                x: left.saturating_add(logical_width / 2),
-                y: top.saturating_add(frame.height as i32 / 2),
-            };
-            let target = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
-            // Windows can reassign an HWND to the surviving monitor before it
-            // sends WM_DPICHANGED, so matching monitor handles are insufficient.
-            let (mut dx, mut dy) = (0, 0);
-            let dpi = if GetDpiForMonitor(target, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok()
-                && (48..=768).contains(&dx)
-            {
-                dx
-            } else {
-                GetDpiForWindow(hwnd)
-            };
-            if !(48..=768).contains(&dpi) {
-                return Err(E_FAIL.into());
-            }
-            let scale = dpi as f64 / 96.;
+            let scale =
+                popup.scale_at(drag.unwrap_or((x, y)), logical_width, frame.height as i32)?;
             self.scale = scale;
             let fit = scale
                 .min(anchor.width() as f64 / logical_width as f64)
@@ -272,18 +223,7 @@ impl Host {
                     return Err(E_FAIL.into());
                 }
             }
-            if !IsWindowVisible(hwnd).as_bool() || self.last.as_ref().is_none_or(|(_, p)| *p != pos)
-            {
-                SetWindowPos(
-                    hwnd,
-                    Some(HWND_TOPMOST),
-                    pos.0,
-                    pos.1,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
-                )?;
-            }
+            popup.show_at(pos, self.last.as_ref().is_none_or(|(_, p)| *p != pos))?;
             self.rebuild_attempted = false;
             self.last = Some((frame, pos));
             Ok(())
