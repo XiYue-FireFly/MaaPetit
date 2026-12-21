@@ -200,7 +200,7 @@ fn ensure_coordinator_running(app: &AppHandle) {
 
                 #[cfg(windows)]
                 if !window_exists {
-                    if let Some(telemetry) = super::super::island::business::tick(&mut host) {
+                    if let Some(telemetry) = super::super::island::business::tick(&mut host, &app_handle) {
                         if telemetry != last_island_telemetry {
                             super::super::debug::set_fishing_island_telemetry_consumer(&app_handle, telemetry);
                             last_island_telemetry = telemetry;

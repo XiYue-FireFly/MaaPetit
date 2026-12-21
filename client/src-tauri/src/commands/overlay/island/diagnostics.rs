@@ -3,12 +3,49 @@ use super::super::{
     fishing::native::{Capsule, Panel},
     resolve_anchor_rect, resolve_desktop_overlay_anchor, OverlayAnchor,
 };
-use super::Host;
+use super::{input::Action, Host};
 use serde_json::Value;
 
+fn is_issue(event: &Value) -> bool {
+    event["outcome"] != "stopped"
+        && (crate::debug_incidents::is_failure(event)
+            || matches!(event["level"].as_str(), Some("warn" | "warning"))
+            || event["message"]
+                .as_str()
+                .is_some_and(|m| m.ends_with(".Failed"))
+            || event["truncated"] == true
+            || event["error"].as_str().is_some_and(|s| !s.is_empty()))
+}
+
+fn node(e: &Value) -> Option<&str> {
+    ["node", "name", "entry", "action"]
+        .iter()
+        .find_map(|key| e[*key].as_str().filter(|s| !s.is_empty()))
+}
+fn family(e: &Value) -> Option<&str> {
+    e["message"]
+        .as_str()?
+        .rsplit_once('.')
+        .map(|(family, _)| family)
+}
+fn matches_success(e: &Value, failed: &Value) -> bool {
+    node(failed).is_some()
+        && node(e) == node(failed)
+        && ["instance", "source", "kind", "action"]
+            .iter()
+            .all(|k| e[*k] == failed[*k])
+        && (e["source"] != "Maa" || family(e) == family(failed))
+        && !is_issue(e)
+        && e["outcome"] != "stopped"
+        && (e["message"]
+            .as_str()
+            .is_some_and(|m| m.ends_with(".Succeeded"))
+            || e["level"] == "success"
+            || e["outcome"] == "completed")
+}
+
 fn describe(event: &Value) -> (String, bool) {
-    let issue = matches!(event["level"].as_str(), Some("error" | "warn" | "warning"))
-        || event["error"].as_str().is_some_and(|s| !s.is_empty());
+    let issue = is_issue(event);
     let text = ["source", "message", "node", "name", "action", "error"]
         .iter()
         .filter_map(|k| event[*k].as_str())
@@ -74,7 +111,11 @@ pub(super) fn make_frame(
     }
 }
 
-pub(in crate::commands::overlay) fn tick(host: &mut Host, o: &DebugOverlayOptions) -> bool {
+pub(in crate::commands::overlay) fn tick(
+    host: &mut Host,
+    o: &DebugOverlayOptions,
+    app: &tauri::AppHandle,
+) -> bool {
     if !o.island
         || !host.available()
         || !matches!(o.island_mode.as_deref(), None | Some("summary" | "full"))
@@ -105,13 +146,169 @@ pub(in crate::commands::overlay) fn tick(host: &mut Host, o: &DebugOverlayOption
         }
         (r, None)
     };
+    if !host.input.expanded && host.input.pending == Some(Action::Export) {
+        host.input.pending = None;
+    }
+    let f = if host.input.expanded {
+        let live;
+        let events = if let Some(events) = host.input.frozen.as_ref() {
+            events
+        } else {
+            live = crate::debug_trace::snapshot().0;
+            &live
+        };
+        let current: Vec<_> = events.iter().rev().take(1).cloned().collect();
+        let mut f = make_frame(o, &current, events.len());
+        f.height = 76;
+        f.panel = Some(Panel::Debug { rows: Vec::new() });
+        let zh = o.language.as_deref().unwrap_or("zh").starts_with("zh");
+        let tr = |cn: &str, en: &str| if zh { cn.to_owned() } else { en.to_owned() };
+        let frozen = host.input.frozen.is_some();
+        if let Some(rx) = host.input.export.as_ref() {
+            match rx.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                result => {
+                    host.input.exported = Some(matches!(result, Ok(true)));
+                    host.input.export = None;
+                }
+            }
+        }
+        let label = if host.input.export.is_some() {
+            tr("导出中", "Saving")
+        } else {
+            match host.input.exported {
+                Some(true) => tr("已导出", "Saved"),
+                Some(false) => tr("导出失败", "Failed"),
+                None => tr("导出", "Export"),
+            }
+        };
+        let controls = vec![
+            (
+                if frozen {
+                    tr("恢复", "Resume")
+                } else {
+                    tr("冻结", "Freeze")
+                },
+                frozen,
+            ),
+            (tr("异常", "Issues"), host.input.issues),
+            (tr("失败回放", "Failures"), host.input.replay),
+            (label, host.input.export.is_some()),
+        ];
+        let mut rows = Vec::new();
+        // Build index references first. Do not format 2048 offscreen entries every tick.
+        let indices: Vec<_> = events
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, e)| {
+                (!host.input.replay || crate::debug_incidents::is_failure(e))
+                    && (!host.input.issues || is_issue(e))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if host.input.pending == Some(Action::Export) {
+            host.input.pending = None;
+            if !indices.is_empty() && host.input.export.is_none() {
+                let selection: Vec<_> = indices.iter().rev().map(|&i| events[i].clone()).collect();
+                let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                host.input.export = Some(rx);
+                tauri::async_runtime::spawn_blocking(move || {
+                    let entries = selection.iter().map(|item| item.as_ref().clone()).collect();
+                    let _ = tx.send(crate::debug_export::build_export(entries, 0).is_ok());
+                });
+            } else {
+                host.input.exported = Some(false);
+            }
+        }
+        let per_page = if host.input.replay { 2 } else { 8 };
+        let pages = indices.len().div_ceil(per_page).max(1);
+        host.input.page = host.input.page.min(pages - 1);
+        let selected_page = host.input.page;
+        for &idx in indices.iter().skip(selected_page * per_page).take(per_page) {
+            let e = &events[idx];
+            if host.input.replay {
+                for item in &events[idx.saturating_sub(2)..idx] {
+                    if e["instance"].is_string()
+                        && item["instance"] == e["instance"]
+                        && e["task_id"].is_number()
+                        && item["task_id"] == e["task_id"]
+                    {
+                        rows.push(describe(item));
+                    }
+                }
+            }
+            let (text, issue) = describe(e);
+            rows.push((format!("#{}  {}", e["cursor"], text), issue));
+            if host.input.replay {
+                if let Some(ok) = events[..idx]
+                    .iter()
+                    .rev()
+                    .find(|prior| matches_success(prior, e))
+                {
+                    rows.push((
+                        format!(
+                            "{} #{}  {}",
+                            tr("上次成功", "Last success"),
+                            ok["cursor"],
+                            describe(ok).0
+                        ),
+                        false,
+                    ));
+                } else {
+                    rows.push((
+                        tr("缓存内无同节点成功记录", "No matching success in cache"),
+                        false,
+                    ));
+                }
+            }
+        }
+        if rows.is_empty() {
+            rows.push((tr("暂无匹配事件", "No matching events"), false));
+        }
+        host.drawer(&mut f, controls, rows, true, &tr("更多", "More"));
+        host.input.page = selected_page;
+        if let Some(drawer) = &mut f.drawer {
+            drawer.page = format!("{} / {}", selected_page + 1, pages);
+        }
+        f
+    } else {
+        frame(o)
+    };
     if host
-        .show(frame(o), rect, avoid, o.anti_capture, |w, h, s| {
+        .show(f, rect, avoid, o.anti_capture, |w, h, s| {
             compute_debug_anchor_position(rect, w, h, s, o)
         })
         .is_err()
     {
         host.fallback();
     }
+    host.send(app, true, o.desktop, rect);
     host.available()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn compare_is_instance_and_operation_specific() {
+        let failure = json!({"instance":"a","node":"cast","source":"Maa","message":"Node.Recognition.Failed"});
+        let ok = json!({"instance":"a","node":"cast","source":"Maa","message":"Node.Recognition.Succeeded"});
+        assert!(is_issue(&failure));
+        assert!(matches_success(&ok, &failure));
+        for (k, v) in [
+            ("instance", "b"),
+            ("node", "other"),
+            ("source", "Agent"),
+            ("message", "Node.Action.Succeeded"),
+            ("outcome", "stopped"),
+            ("action", "other"),
+        ] {
+            let mut mismatch = ok.clone();
+            mismatch[k] = json!(v);
+            assert!(!matches_success(&mismatch, &failure));
+        }
+    }
 }

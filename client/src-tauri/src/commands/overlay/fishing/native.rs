@@ -23,6 +23,8 @@ pub fn enabled() -> bool {
 #[derive(Clone, PartialEq, Deserialize, Default)]
 pub struct Capsule {
     #[serde(skip)]
+    pub(crate) drawer: Option<Drawer>,
+    #[serde(skip)]
     pub(crate) panel: Option<Panel>,
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -49,6 +51,16 @@ pub struct Capsule {
 pub(crate) enum Panel {
     Harvest { metrics: Vec<(String, String)> },
     Debug { rows: Vec<(String, bool)> },
+}
+
+#[derive(Clone, PartialEq,Default)]
+pub(crate) struct Drawer {
+    pub top:u32,
+    pub debug:bool,
+    pub controls:Vec<(String,bool)>,
+    pub rows:Vec<(String,bool)>,
+    pub page:String,
+    pub more:String,
 }
 
 impl Capsule {
@@ -234,7 +246,7 @@ mod tests {
 
     fn sample() -> Capsule {
         Capsule {
-            panel: None,
+            drawer: None, panel: None,
             width: 484,
             height: 115,
             theme: "dark".into(),

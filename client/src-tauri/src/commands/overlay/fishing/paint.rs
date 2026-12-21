@@ -235,15 +235,38 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
     };
     let bold = DWRITE_FONT_WEIGHT_BOLD;
     let medium = DWRITE_FONT_WEIGHT_MEDIUM;
+    if let Some(drawer)=&f.drawer {
+        let y=drawer.top as f32;
+        line(&[(15.,y),(469.,y)],muted);
+        let width=306./drawer.controls.len().max(1) as f32;
+        for (i,(label,selected)) in drawer.controls.iter().enumerate(){
+            let area=rect(10.+i as f32*width,y+5.,width-4.,22.);
+            panel(area,10.,color(sky,if *selected {0.20}else{0.055}),color(0,0.));
+            text(label,area,10.,bold,if *selected {sky}else{ink},true)?;
+        }
+        for (x,s) in [(314.,"‹"),(356.,"›")] {
+            text(s,rect(x,y+3.,42.,26.),18.,bold,ink,true)?;
+        }
+        text(&drawer.more,rect(399.,y+4.,72.,24.),11.,bold,sky,true)?;
+        for (i,(label,warn)) in drawer.rows.iter().enumerate() {
+            let area=rect(16.,y+33.+i as f32*23.,452.,22.);
+            text(label,area,11.,medium,if *warn {0xf97373}else{ink},false)?;
+        }
+        text(&drawer.page,rect(16.,h-23.,452.,18.),10.,medium,muted,true)?;
+    }
     if let Some(panel_kind) = &f.panel {
         let accent = f.accent;
         panel(rect(14., 12., 9., 9.), 4.5, color(accent, 1.), color(0, 0.));
-        text(&f.session, rect(31., 5., 362., 23.), 12., bold, ink, false)?;
+        text(&f.session, rect(31., 5., 306., 23.), 12., bold, ink, false)?;
+        if !f.locked {
+            line(&[(433.,17.),(433.,12.),(439.,12.),(439.,14.)],muted);
+            panel(rect(431., 17., 11., 7.), 2., color(muted, 0.6), color(0,0.));
+        }
         if f.locked {
             panel(rect(432., 16., 10., 8.), 2., color(muted, 1.), color(0, 0.));
             line(&[(434.,16.),(434.,12.),(440.,12.),(440.,16.)], muted);
         }
-        line(&[(453., 14.), (457., 18.), (461., 14.)], muted);
+        if f.drawer.is_some(){line(&[(453.,18.),(457.,14.),(461.,18.)],muted);}else{line(&[(453.,14.),(457.,18.),(461.,14.)],muted);}
         match panel_kind {
             super::Panel::Harvest { metrics } => {
                 text(&f.status, rect(350., 6., 76., 21.), 10., medium, accent, true)?;
@@ -417,9 +440,9 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         );
         solid(rect(429.5, 48.5, 3., 3.), 1.5, muted);
     }
-    line(&[(453., 48.), (457., 52.), (461., 48.)], muted);
+    if f.drawer.is_some(){line(&[(453.,52.),(457.,48.),(461.,52.)],muted);}else{line(&[(453.,48.),(457.,52.),(461.,48.)],muted);}
     let y = 72.;
-    let bar_h = (h - y - 11.).max(22.);
+    let bar_h = (f.drawer.as_ref().map_or(h,|d|d.top as f32) - y - 11.).max(22.);
     let mid = y + bar_h * 0.5;
     let (bg, border) = if f.danger {
         (color(0xf43f5e, 0.18), color(0xfb7185, 0.6))

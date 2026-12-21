@@ -36,7 +36,7 @@ pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
     Some(f)
 }
 
-pub(in crate::commands::overlay) fn tick(host: &mut Host) -> Option<bool> {
+pub(in crate::commands::overlay) fn tick(host: &mut Host, app: &tauri::AppHandle) -> Option<bool> {
     let Some(o) = model::native_request() else {
         host.hide();
         return None;
@@ -44,10 +44,48 @@ pub(in crate::commands::overlay) fn tick(host: &mut Host) -> Option<bool> {
     if !host.available() {
         return None;
     }
-    let Some(f) = frame(&o) else {
+    let Some(mut f) = frame(&o) else {
         host.fallback();
         return None;
     };
+    if let Some(data) = o.native_summary.as_ref() {
+        let scene = data["scene"].as_str().unwrap_or_default();
+        if scene != host.input.scene {
+            host.input = Default::default();
+            host.input.scene = scene.to_owned();
+        }
+        let source = data;
+        if host.input.expanded {
+            let tab = if scene == "fish" {
+                host.input.tab.min(1)
+            } else {
+                0
+            };
+            let tabs = &source["tabs"];
+            let controls = tabs
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(2)
+                .enumerate()
+                .filter_map(|(i, t)| Some((t["title"].as_str()?.to_owned(), tab == i)))
+                .collect();
+            let rows = tabs[tab]["rows"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(512)
+                .filter_map(|r| Some((r.as_str()?.chars().take(160).collect(), false)))
+                .collect();
+            host.drawer(
+                &mut f,
+                controls,
+                rows,
+                false,
+                source["more"].as_str().unwrap_or("…"),
+            );
+        }
+    }
     let anchor = if o.is_desktop_mode() {
         let point = o
             .desktop_custom_x
@@ -77,6 +115,7 @@ pub(in crate::commands::overlay) fn tick(host: &mut Host) -> Option<bool> {
     {
         host.fallback();
     }
+    host.send(app, false, o.is_desktop_mode(), rect);
     host.available()
         .then_some(o.watch_harvest || (host.last.is_some() && o.harvest.is_none()))
 }

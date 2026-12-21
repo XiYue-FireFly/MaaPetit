@@ -735,7 +735,7 @@ fn ensure_tracker_running(app: &AppHandle) {
                 if app_handle.get_webview_window(OVERLAY_WINDOW_LABEL).is_none() {
                     let options = lock_state().options.clone();
                     if !options.enabled || !options.visible || stop_flag.load(Ordering::Acquire) { break; }
-                    if super::island::diagnostics::tick(&mut host, &options) {
+                    if super::island::diagnostics::tick(&mut host, &options, &app_handle) {
                         std::thread::sleep(Duration::from_millis(TRACKER_POLL_MS));
                         continue;
                     }

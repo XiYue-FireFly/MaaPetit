@@ -13,6 +13,7 @@ use windows::{
 
 pub(super) mod business;
 pub(super) mod diagnostics;
+mod input;
 
 pub(super) fn enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -39,6 +40,8 @@ pub(super) struct Host {
     last: Option<(Capsule, (i32, i32))>,
     protected: Option<bool>,
     fallback: bool,
+    input: input::Input,
+    scale: f64,
 }
 
 impl Host {
@@ -51,11 +54,39 @@ impl Host {
         !self.fallback && enabled()
     }
     pub(super) fn hide(&mut self) {
+        self.input = Default::default();
         self.popup.take();
         self.last = None;
         self.protected = None;
     }
 
+    fn drawer(
+        &mut self,
+        frame: &mut Capsule,
+        controls: Vec<(String, bool)>,
+        rows: Vec<(String, bool)>,
+        debug: bool,
+        more: &str,
+    ) {
+        const LIMIT: usize = 8;
+        let pages = rows.len().div_ceil(LIMIT).max(1);
+        self.input.page = self.input.page.min(pages - 1);
+        let visible: Vec<_> = rows
+            .into_iter()
+            .skip(self.input.page * LIMIT)
+            .take(LIMIT)
+            .collect();
+        let top = frame.height;
+        frame.height += 60 + visible.len() as u32 * 23;
+        frame.drawer = Some(native::Drawer {
+            top,
+            debug,
+            controls,
+            rows: visible,
+            page: format!("{} / {}", self.input.page + 1, pages),
+            more: more.to_owned(),
+        });
+    }
     pub(super) fn show(
         &mut self,
         mut frame: Capsule,
@@ -73,7 +104,7 @@ impl Host {
                     WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
                     w!("STATIC"),
                     w!("MaaPetit Island"),
-                    WS_POPUP,
+                    WS_POPUP | WINDOW_STYLE(0x100), // SS_NOTIFY
                     x,
                     y,
                     1,
@@ -85,13 +116,7 @@ impl Host {
                 )?));
             }
             let hwnd = self.popup.as_ref().ok_or(E_FAIL)?.0;
-            let mut msg = MSG::default();
-            for _ in 0..64 {
-                if !PeekMessageW(&mut msg, Some(hwnd), 0, 0, PM_REMOVE).as_bool() {
-                    break;
-                }
-                DispatchMessageW(&msg);
-            }
+            self.input.pump(hwnd, self.last.as_ref(), frame.locked)?;
             if !IsWindow(Some(hwnd)).as_bool() {
                 return Err(E_FAIL.into());
             }
@@ -113,6 +138,7 @@ impl Host {
                 return Err(E_FAIL.into());
             }
             let scale = dpi as f64 / 96.;
+            self.scale = scale;
             let fit = scale
                 .min(anchor.width() as f64 / 484.)
                 .min(anchor.height() as f64 / frame.height as f64);
@@ -122,7 +148,14 @@ impl Host {
                 return Err(E_FAIL.into());
             }
             let (width, height) = (frame.width as i32, frame.height as i32);
-            let pos = position(width, height, scale);
+            let pos = self
+                .input
+                .drag
+                .or(match self.input.pending {
+                    Some(input::Action::Drag(x, y)) => Some((x, y)),
+                    _ => None,
+                })
+                .unwrap_or_else(|| position(width, height, scale));
             let area = ScreenRect {
                 left: pos.0,
                 top: pos.1,
@@ -132,17 +165,7 @@ impl Host {
             if avoid.is_some_and(|game| super::rects_overlap(game, area)) {
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 self.last = None;
-                return Ok(());
-            }
-            let mut mouse = POINT::default();
-            if (!frame.locked || win32_overlay::is_alt_pressed())
-                && !mouse_guard_armed()
-                && GetCursorPos(&mut mouse).is_ok()
-                && (area.left.saturating_sub(10)..area.right.saturating_add(10)).contains(&mouse.x)
-                && (area.top.saturating_sub(10)..area.bottom.saturating_add(10)).contains(&mouse.y)
-            {
-                // Transfer to the interactive backend before the pointer enters the controls.
-                self.fallback();
+                self.input.cancel(hwnd);
                 return Ok(());
             }
             if !self.last.as_ref().is_some_and(|(old, _)| old == &frame) {

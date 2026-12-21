@@ -75,7 +75,7 @@ impl Surface {
             let width = (484 * dpi + 48) / 96;
             let height = (115 * dpi + 48) / 96;
             let frame = Capsule {
-                panel: None,
+                drawer: None, panel: None,
                 width,
                 height,
                 theme: "dark".into(),
