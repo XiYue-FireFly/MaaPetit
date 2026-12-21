@@ -30,6 +30,7 @@ pub(super) struct Host {
     input: input::Input,
     comparison: comparison::Cache,
     versions: comparison::Versions,
+    z_order: super::z_order::Tracker,
     scale: f64,
 }
 
@@ -51,6 +52,7 @@ impl Host {
         self.input.pending = None;
         self.comparison = Default::default();
         self.versions = Default::default();
+        self.z_order = Default::default();
         self.last = None;
         self.protected = None;
     }
@@ -64,13 +66,20 @@ impl Host {
         }
     }
 
+    pub(super) fn backoff_seconds(&self) -> u64 {
+        1u64 << self.retry_count.min(5)
+    }
+
     pub(super) fn suspend(&mut self) {
         self.release_surface();
         // A device reset or capture-affinity failure can outlive two ticks.
         // Stay hidden between probes, retaining the selected drawer and lock.
-        let seconds = 1 << self.retry_count.min(5);
+        let seconds = self.backoff_seconds();
         self.retry_count = self.retry_count.saturating_add(1);
         self.retry_at = Some(std::time::Instant::now() + std::time::Duration::from_secs(seconds));
+    }
+    pub(super) fn cooling_down(&self) -> bool {
+        self.retry_at.is_some()
     }
     pub(super) fn available(&mut self) -> bool {
         if let Some(deadline) = self.retry_at {
@@ -215,10 +224,9 @@ impl Host {
                 right: pos.0.saturating_add(width),
                 bottom: pos.1.saturating_add(height),
             };
-            // A protected island is already excluded from game capture.
-            // Without protection, preserve the recognition safety boundary.
-            if !protect && avoid.is_some_and(|game| super::rects_overlap(game, area)) {
+            if avoid.is_some_and(|game| super::rects_overlap(game, area)) {
                 let _ = ShowWindow(hwnd, SW_HIDE);
+                self.z_order = Default::default();
                 self.last = None;
                 self.input.cancel(hwnd);
                 return Ok(());
@@ -241,6 +249,8 @@ impl Host {
                 }
             }
             popup.show_at(pos, self.last.as_ref().is_none_or(|(_, p)| *p != pos))?;
+            self.z_order
+                .update_hwnd("native_island", hwnd.0 as usize, area, true);
             self.rebuild_attempted = false;
             self.retry_count = 0;
             self.last = Some((frame, pos));

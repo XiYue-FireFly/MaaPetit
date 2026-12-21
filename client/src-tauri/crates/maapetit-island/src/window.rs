@@ -7,29 +7,26 @@ use windows::{
     },
 };
 
-pub struct Popup(HWND, std::cell::Cell<HWND>);
+pub struct Popup(HWND);
 
 impl Popup {
     pub fn new(x: i32, y: i32) -> Result<Self> {
         // SAFETY: built-in STATIC class with no user callback or borrowed state.
         unsafe {
-            Ok(Self(
-                CreateWindowExW(
-                    WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
-                    w!("STATIC"),
-                    w!("MaaPetit Island"),
-                    WS_POPUP | WINDOW_STYLE(0x100), // SS_NOTIFY
-                    x,
-                    y,
-                    1,
-                    1,
-                    None,
-                    None,
-                    None,
-                    None,
-                )?,
-                std::cell::Cell::default(),
-            ))
+            Ok(Self(CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                w!("MaaPetit Island"),
+                WS_POPUP | WINDOW_STYLE(0x100), // SS_NOTIFY
+                x,
+                y,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            )?))
         }
     }
 
@@ -99,17 +96,8 @@ impl Popup {
             if minimized {
                 let _ = ShowWindow(self.0, SW_SHOWNOACTIVATE);
             }
-            // A foreground transition can reorder windows within the topmost
-            // band without clearing WS_EX_TOPMOST. Raise once, not every tick.
-            let foreground = GetForegroundWindow();
-            let changed = self.1.replace(foreground) != foreground;
-            let mut owner = 0;
-            if changed && !foreground.is_invalid() {
-                GetWindowThreadProcessId(foreground, Some(&mut owner));
-            }
             if moved
                 || minimized
-                || (owner != 0 && owner != std::process::id())
                 || !IsWindowVisible(self.0).as_bool()
                 || GetWindowLongW(self.0, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0
             {

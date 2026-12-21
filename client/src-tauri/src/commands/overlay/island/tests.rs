@@ -123,10 +123,14 @@ fn live_popup_ownership() {
     }
     let hwnd = host.popup.as_ref().unwrap().hwnd();
     let frame = business::frame(&fixture("fish", "dark")).unwrap();
-    host.show(frame.clone(), rect, Some(rect), false, pos)
-        .unwrap();
-    assert!(!unsafe { IsWindowVisible(hwnd).as_bool() });
-    host.show(frame, rect, Some(rect), true, pos).unwrap();
+    for protect in [false, true] {
+        host.show(frame.clone(), rect, Some(rect), protect, pos)
+            .unwrap();
+        assert!(!unsafe { IsWindowVisible(hwnd).as_bool() });
+    }
+    host.retry_count = 3;
+    host.show(frame, rect, None, true, pos).unwrap();
+    assert_eq!(host.retry_count, 0);
     assert!(unsafe { IsWindowVisible(hwnd).as_bool() });
     assert_eq!(unsafe { GetForegroundWindow() }, foreground);
     let mut unlocked = business::frame(&fixture("fish", "dark")).unwrap();
@@ -570,11 +574,43 @@ fn fresh_session_restores_retry_budget() {
 #[test]
 fn suspended_host_probes_again_after_cooldown() {
     let mut host = Host::default();
-    host.presentation_failed();
-    host.presentation_failed();
-    assert!(!host.available());
-    host.retry_at = Some(std::time::Instant::now());
-    assert!(host.available());
-    assert!(!host.rebuild_attempted);
-    assert!(host.retry_at.is_none());
+    let expected = [1u64, 2, 4, 8, 16, 32, 32];
+    for (idx, &secs) in expected.iter().enumerate() {
+        assert_eq!(host.backoff_seconds(), secs);
+        host.presentation_failed();
+        assert!(!host.cooling_down());
+        let before = std::time::Instant::now();
+        host.presentation_failed();
+        assert!(host.cooling_down());
+        assert!(!host.available());
+        let remaining = host.retry_at.unwrap().saturating_duration_since(before);
+        assert!(
+            remaining >= std::time::Duration::from_secs(secs).saturating_sub(std::time::Duration::from_millis(50))
+                && remaining <= std::time::Duration::from_secs(secs) + std::time::Duration::from_millis(50),
+            "attempt {idx}: expected ~{secs}s, got {remaining:?}"
+        );
+        host.retry_at = Some(std::time::Instant::now());
+        assert!(host.available());
+        assert!(!host.cooling_down());
+        assert!(!host.rebuild_attempted);
+        assert!(host.retry_at.is_none());
+    }
+    assert_eq!(host.retry_count, expected.len() as u32);
+    host.hide();
+    assert_eq!(host.retry_count, 0);
+    assert_eq!(host.backoff_seconds(), 1);
+    assert!(!host.cooling_down());
+}
+
+#[test]
+fn desktop_mode_avoids_foreground_game_except_in_preview() {
+    let game = ScreenRect {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    };
+    assert_eq!(business::desktop_avoid(false, Some(game)), Some(game));
+    assert_eq!(business::desktop_avoid(false, None), None);
+    assert_eq!(business::desktop_avoid(true, Some(game)), None);
 }
