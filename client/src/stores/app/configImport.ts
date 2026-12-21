@@ -350,7 +350,7 @@ export function prepareConfigImport(
   const effectiveBgOpacity =
     localAppearance?.backgroundOpacity ?? config.settings.backgroundOpacity ?? 50;
   const effectiveWinterSnow =
-    localAppearance?.winterSnowEnabled ?? config.settings.winterSnowEnabled ?? true;
+    (isWebUI ? localAppearance : config.settings)?.winterSnowEnabled ?? true;
   const effectiveBgBlur = clampBackgroundBlur(
     localAppearance?.backgroundBlur ?? config.settings.backgroundBlur,
   );

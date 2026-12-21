@@ -398,7 +398,7 @@ export function createConfigPersistence(getState: AppStore['getState']) {
             language: ba?.language ?? state.language,
             backgroundImage: ba?.backgroundImage ?? state.backgroundImage,
             backgroundOpacity: ba?.backgroundOpacity ?? state.backgroundOpacity,
-            winterSnowEnabled: ba?.winterSnowEnabled ?? state.winterSnowEnabled,
+            winterSnowEnabled: isWebUI ? ba?.winterSnowEnabled : state.winterSnowEnabled,
             backgroundBlur: ba?.backgroundBlur ?? state.backgroundBlur,
             confirmBeforeDelete: state.confirmBeforeDelete,
             interfaceMotionEnabled: state.interfaceMotionEnabled,

@@ -928,3 +928,12 @@ html.debug-overlay-page #root {
   background: transparent !important;
   overflow: hidden !important;
 }
+
+.winter-sky {
+  background: radial-gradient(ellipse at 15% 100%, #fff1db, transparent 55%),
+    linear-gradient(155deg, #b4d7f6, #e7f3ff 55%, #b9e3ec);
+}
+.dark .winter-sky {
+  background: radial-gradient(ellipse at 15% 105%, #735657, transparent 48%),
+    linear-gradient(155deg, #07132f, #153357 58%, #306887);
+}
