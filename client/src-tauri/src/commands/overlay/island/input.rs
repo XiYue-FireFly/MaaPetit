@@ -200,6 +200,10 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
                     return Action::Ignore;
                 }
                 if drawer.versions.is_some() {
+                    let height = (f.height as f64 * 484. / f.width as f64).round() as i32;
+                    if (399..471).contains(&x) && (height - 29..height - 5).contains(&y) {
+                        return Action::More;
+                    }
                     return if (39..69).contains(&row) && (258..468).contains(&x) {
                         Action::Mode(((x - 258) / 35) as u8)
                     } else {
