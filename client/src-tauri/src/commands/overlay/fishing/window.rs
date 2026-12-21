@@ -71,7 +71,7 @@ fn create_overlay_window_for_coordinator(app: &AppHandle) {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(all(windows, feature = "native-capsule"))]
     if super::native::enabled() {
         builder = builder.initialization_script(super::native::INIT);
     }

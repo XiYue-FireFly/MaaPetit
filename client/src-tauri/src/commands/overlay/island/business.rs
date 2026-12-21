@@ -81,9 +81,8 @@ pub(in crate::commands::overlay) fn tick(host: &mut Host, app: &tauri::AppHandle
                 tabs.as_array()
                     .into_iter()
                     .flatten()
-                    .take(2)
-                    .enumerate()
-                    .filter_map(|(i, t)| Some((t["title"].as_str()?.to_owned(), tab == i)))
+                    .take(1)
+                    .filter_map(|t| Some((t["title"].as_str()?.to_owned(), true)))
                     .collect()
             };
             let rows = if tab == 0 {

@@ -251,22 +251,16 @@ fn read_archive(index: usize) -> std::result::Result<Archive, ()> {
 }
 fn read_from(dir: &std::path::Path, index: usize) -> std::result::Result<Archive, ()> {
     use crate::debug_incidents::{inventory, now};
-    use std::io::{BufRead, BufReader, Read};
     let list = inventory(dir, now(), false).map_err(|_| ())?;
     if list.is_empty() {
         return Ok((0, 0, vec![]));
     }
     let i = index % list.len();
-    let file = std::fs::File::open(dir.join(&list[i].1)).map_err(|_| ())?;
-    let mut events = Vec::new();
-    for line in BufReader::new(file.take(4 * 1024 * 1024)).lines() {
-        let line = line.map_err(|_| ())?;
-        if let Ok(e) = serde_json::from_str::<Value>(&line) {
-            if e["cursor"].is_u64() && e["at"].is_u64() {
-                events.push(Arc::new(e));
-            }
-        }
-    }
+    let events = crate::debug_incidents::read_events(dir, &list, &list[i].1)
+        .map_err(|_| ())?
+        .into_iter()
+        .map(Arc::new)
+        .collect();
     Ok((i, list.len(), events))
 }
 

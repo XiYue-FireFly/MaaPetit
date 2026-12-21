@@ -4,9 +4,12 @@
 mod paint;
 
 use serde::Deserialize;
+#[cfg(feature = "native-capsule")]
+use windows::core::w;
+#[cfg(feature = "native-capsule")]
 use tauri::WebviewWindow;
 use windows::{
-    core::{w, Result},
+    core::Result,
     Win32::{
         Foundation::{COLORREF, HWND, POINT, SIZE},
         Graphics::Gdi::*,
@@ -14,10 +17,11 @@ use windows::{
     },
 };
 
+#[cfg(feature = "native-capsule")]
 pub const INIT: &str = "window.__MAAPETIT_NATIVE_CAPSULE__ = true;";
+#[cfg(feature = "native-capsule")]
 pub fn enabled() -> bool {
-    cfg!(feature = "native-capsule")
-        && std::env::var_os("MAAPETIT_NATIVE_CAPSULE").is_some_and(|v| v == "1")
+    std::env::var_os("MAAPETIT_NATIVE_CAPSULE").is_some_and(|v| v == "1")
 }
 
 #[derive(Clone, PartialEq, Deserialize, Default)]
@@ -93,6 +97,7 @@ impl Capsule {
 }
 
 // A temporary top-down DIB. Never keep an HDC or a selected bitmap across calls.
+#[cfg(feature = "native-capsule")]
 pub(crate) fn present(hwnd: HWND, frame: &Capsule, pixels: &[u8]) -> Result<()> {
     present_at(hwnd, frame, pixels, POINT::default())
 }
@@ -173,6 +178,7 @@ pub(crate) fn render(frame: &Capsule) -> Result<Vec<u8>> {
     paint::paint(frame)
 }
 
+#[cfg(feature = "native-capsule")]
 fn surface(parent: HWND, frame: Option<&Capsule>) -> Result<()> {
     let title = w!("MaaPetit.NativeCapsule");
     // SAFETY: always on the owning UI thread. The child is presentation only.
@@ -225,6 +231,7 @@ fn surface(parent: HWND, frame: Option<&Capsule>) -> Result<()> {
     }
 }
 
+#[cfg(feature = "native-capsule")]
 #[tauri::command]
 pub async fn native_capsule(window: WebviewWindow, frame: Option<Capsule>) -> bool {
     if window.label() != "fishing-overlay" || !enabled() {

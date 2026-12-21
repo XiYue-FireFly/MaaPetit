@@ -148,7 +148,32 @@ impl Host {
                 self.protected = Some(protect);
                 self.last = None;
             }
-            let dpi = GetDpiForWindow(hwnd);
+            let drag = self.input.drag.or(match self.input.pending {
+                Some(input::Action::Drag(x, y)) => Some((x, y)),
+                _ => None,
+            });
+            // The HWND can still report the previous monitor on the first frame
+            // after reconnect. Resolve the destination before allocating a bitmap.
+            use windows::Win32::{
+                Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONEAREST},
+                UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
+            };
+            let (left, top) = drag.unwrap_or((x, y));
+            let center = POINT {
+                x: left.saturating_add(242),
+                y: top.saturating_add(frame.height as i32 / 2),
+            };
+            let target = MonitorFromPoint(center, MONITOR_DEFAULTTONEAREST);
+            // Windows can reassign an HWND to the surviving monitor before it
+            // sends WM_DPICHANGED, so matching monitor handles are insufficient.
+            let (mut dx, mut dy) = (0, 0);
+            let dpi = if GetDpiForMonitor(target, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok()
+                && (48..=768).contains(&dx)
+            {
+                dx
+            } else {
+                GetDpiForWindow(hwnd)
+            };
             if !(48..=768).contains(&dpi) {
                 return Err(E_FAIL.into());
             }
@@ -164,14 +189,7 @@ impl Host {
                 return Err(E_FAIL.into());
             }
             let (width, height) = (frame.width as i32, frame.height as i32);
-            let pos = self
-                .input
-                .drag
-                .or(match self.input.pending {
-                    Some(input::Action::Drag(x, y)) => Some((x, y)),
-                    _ => None,
-                })
-                .unwrap_or_else(|| position(width, height, scale));
+            let pos = drag.unwrap_or_else(|| position(width, height, scale));
             let area = ScreenRect {
                 left: pos.0,
                 top: pos.1,

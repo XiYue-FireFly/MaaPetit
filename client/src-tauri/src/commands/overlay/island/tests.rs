@@ -174,7 +174,7 @@ fn drawer_input_and_limits() {
     host.input.update(Action::Scroll(99));
     host.drawer(
         &mut f,
-        vec![("鱼种".into(), true), ("小时".into(), false)],
+        vec![("本次收获".into(), true)],
         (0..19).map(|n| (n.to_string(), false)).collect(),
         false,
         "更多",
@@ -182,11 +182,11 @@ fn drawer_input_and_limits() {
     let drawer = f.drawer.as_ref().unwrap();
     assert_eq!(drawer.page, "3 / 3");
     assert_eq!(drawer.rows.len(), 3);
-    assert_eq!(hit(&f, 225, 127), Action::Tab(1));
+    assert_eq!(hit(&f, 225, 127), Action::FirstPage);
     assert_eq!(hit(&f, 330, 126), Action::Scroll(-1));
     assert_eq!(hit(&f, 445, 126), Action::More);
     assert!(native::render(&f).is_ok());
-    host.input.update(Action::Tab(1));
+    host.input.update(Action::FirstPage);
     assert_eq!(host.input.page, 0);
     host.hide();
     assert!(!host.input.expanded && host.input.pending.is_none());
@@ -291,4 +291,114 @@ fn live_two_monitors() {
         host.hide();
         let _ = SetThreadDpiAwarenessContext(previous);
     }
+}
+
+/// Opt in with MAAPETIT_TEST_DRAG=1. Drag the unlocked test window onto
+/// the secondary display. With MAAPETIT_TEST_HOTPLUG=1, disable and restore
+/// that screen after release. This test never changes OS settings itself.
+#[test]
+#[ignore = "interactive drag on two extended displays"]
+fn desktop_drag_and_reconnect() {
+    if std::env::var_os("MAAPETIT_TEST_DRAG").is_none() {
+        return;
+    }
+    use super::super::{fishing::model::compute_fishing_anchor_position, work_area_for_point};
+    use windows::Win32::UI::HiDpi::{
+        SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    let previous =
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let mut o = fixture("fish", "dark");
+    o.placement_mode = "desktop".into();
+    o.position = "custom".into();
+    o.ui_mode = "dynamic-island".into();
+    o.click_through_locked = false;
+    let primary = work_area_for_point(0, 0);
+    let mut point = ((primary.right - 760).max(0), 220);
+    let mut host = Host::default();
+    let require_reconnect = std::env::var_os("MAAPETIT_TEST_HOTPLUG").is_some();
+    let mut released = false;
+    let mut detached = false;
+    let mut done = false;
+    let mut last = None;
+    let start = std::time::Instant::now();
+    while start.elapsed().as_secs() < 40 {
+        let area = work_area_for_point(point.0, point.1);
+        o.desktop_custom_x = Some(point.0 as f64);
+        o.desktop_custom_y = Some(point.1 as f64);
+        let f = business::frame(&o).unwrap();
+        host.show(f, area, None, true, |w, h, s| {
+            compute_fishing_anchor_position(area, w, h, s, &o, None, None, None)
+        })
+        .unwrap();
+        let hwnd = host.popup.as_ref().unwrap().0;
+        if let Some(input::Action::Drag(x, y)) = host.input.pending.take() {
+            let frame = &host.last.as_ref().unwrap().0;
+            let (left, top) =
+                input::desktop_drop(x, y, frame.width as i32, frame.height as i32, false);
+            point = (left as i32, top as i32);
+            released = true;
+            eprintln!("release {x},{y}");
+            // The work area above still belongs to the pre-drag position.
+            last = None;
+            continue;
+        }
+        let mut r = windows::Win32::Foundation::RECT::default();
+        unsafe {
+            GetWindowRect(hwnd, &mut r).unwrap();
+        }
+        let dpi = unsafe { GetDpiForWindow(hwnd) };
+        let state = (area.left, area.top, r.left, r.top, dpi, r.right - r.left);
+        // Exclude a topology change that interrupted the sample itself. The host
+        // will resolve the new work area at the start of its next tick.
+        let now = work_area_for_point(point.0, point.1);
+        if (area.left, area.top, area.right, area.bottom)
+            != (now.left, now.top, now.right, now.bottom)
+        {
+            last = None;
+            continue;
+        }
+        if released && host.input.drag.is_none() {
+            assert_eq!(
+                r.right - r.left,
+                (484. * dpi as f64 / 96.).round() as i32,
+                "stale first frame on screen change {state:?}"
+            );
+        }
+        if last != Some(state) {
+            eprintln!(
+                "area={},{} window={},{} width={} dpi={dpi}",
+                area.left,
+                area.top,
+                r.left,
+                r.top,
+                r.right - r.left
+            );
+            last = Some(state);
+        } else if released && host.input.drag.is_none() {
+            assert!(
+                r.left >= area.left
+                    && r.top >= area.top
+                    && r.right <= area.right
+                    && r.bottom <= area.bottom
+            );
+            if (area.left, area.top) != (primary.left, primary.top) {
+                if !require_reconnect || detached {
+                    done = true;
+                    break;
+                }
+            } else if require_reconnect && unsafe { GetSystemMetrics(SM_CMONITORS) } == 1 {
+                if !detached {
+                    eprintln!("detached and clamped");
+                }
+                detached = true;
+            }
+        }
+        std::thread::park_timeout(std::time::Duration::from_millis(20));
+    }
+    host.hide();
+    unsafe {
+        let _ = SetThreadDpiAwarenessContext(previous);
+    }
+    assert!(done, "did not observe the required drag/reconnect sequence");
 }

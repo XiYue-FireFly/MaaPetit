@@ -12,7 +12,7 @@ pub(super) enum Action {
     Expand,
     More,
     Scope(bool),
-    Tab(usize),
+    FirstPage,
     Analysis(usize),
     Series(u8),
     Filter(usize),
@@ -36,7 +36,6 @@ pub(super) struct Input {
     pub auto: bool,
     pub suppress_hover: bool,
     pub page: usize,
-    pub tab: usize,
     pub point: Option<usize>,
     pub hidden: u8,
 
@@ -102,7 +101,7 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
                     _ => Action::Export,
                 }
             } else {
-                Action::Tab(usize::from(x >= 154))
+                Action::FirstPage
             };
         }
     }
@@ -153,10 +152,7 @@ impl Input {
                 self.auto = false;
                 self.hidden ^= 1 << i;
             }
-            Action::Tab(i) => {
-                self.tab = i;
-                self.page = 0;
-            }
+            Action::FirstPage => self.page = 0,
             Action::Scope(today) => {
                 self.pending = Some(Action::Scope(today));
                 self.page = 0;
@@ -364,6 +360,13 @@ impl Input {
     }
 }
 
+pub(super) fn desktop_drop(x: i32, y: i32, w: i32, h: i32, debug: bool) -> (f64, f64) {
+    let area = super::super::work_area_for_point(x + w / 2, y + h / 2);
+    let left = x.clamp(area.left, (area.right - w).max(area.left));
+    let top = y.clamp(area.top, (area.bottom - h).max(area.top));
+    ((left + if debug { w / 2 } else { 0 }) as f64, top as f64)
+}
+
 impl Host {
     pub(super) fn send(&mut self, app: &AppHandle, debug: bool, desktop: bool, anchor: ScreenRect) {
         if self.input.pending == Some(Action::Export) && debug {
@@ -394,10 +397,7 @@ impl Host {
                 let w = frame.width as i32;
                 let h = frame.height as i32;
                 let (cx, cy) = if desktop {
-                    let area = super::super::work_area_for_point(x + w / 2, y + h / 2);
-                    let left = x.clamp(area.left, (area.right - w).max(area.left));
-                    let top = y.clamp(area.top, (area.bottom - h).max(area.top));
-                    ((left + if debug { w / 2 } else { 0 }) as f64, top as f64)
+                    desktop_drop(x, y, w, h, debug)
                 } else {
                     super::super::compute_custom_drag_offset(anchor, x, y, w, h, self.scale)
                 };

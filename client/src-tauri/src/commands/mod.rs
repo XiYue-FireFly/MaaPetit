@@ -41,7 +41,7 @@ pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Sen
         core_bridge::get_harvest_stats,
         core_bridge::clear_harvest_stats,
         core_bridge::delete_stats_account,
-        #[cfg(windows)]
+        #[cfg(all(windows, feature = "native-capsule"))]
         overlay::fishing::native::native_capsule,
         overlay::fishing::window::sync_fishing_overlay,
         overlay::fishing::window::get_fishing_overlay_config,

@@ -74,24 +74,21 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
     setTelemetry(null);
   }, [fish, loader, active, run]);
 
+  const stats = !fish || (run && state?.owner !== run) ? null : state?.response ?? null;
   const vm = useMemo(() => fish ? buildFishingOverlayViewModelForScope(
-    run && state?.owner !== run ? null : state?.response ?? null, today ? 'today' : 'session', new Date(), run ?? state?.owner,
-  ) : null, [fish, run, state, today, i18n.language]);
-  const analysis = useMemo(() => fish ? analysisPanel(run && state?.owner !== run ? null : state?.response ?? null, selection) : null,
-    [fish, state, run, selection]);
-  const tabs = useMemo(() => {
-    if (!vm) return [];
+    stats, today ? 'today' : 'session', new Date(), run ?? state?.owner,
+  ) : null, [fish, run, stats, state?.owner, today, i18n.language]);
+  const analysis = useMemo(() => fish ? analysisPanel(stats, selection) : null, [fish, stats, selection]);
+  const drawer = useMemo(() => {
+    if (!vm) return null;
     const species = vm.species.slice(0, 512).map(item =>
       [localizedCreatureName(item.name, uiLanguage()) || item.name, '× ' + item.count,
         item.estimatedRevenue == null ? '' : '≈' + item.estimatedRevenue.toLocaleString(uiLanguage())].filter(Boolean).join('   ·   '));
-    const hourly = vm.hourlySlots.map(slot =>
-      [slot.rangeLabel, slot.catches + t('fishingIsland.countUnit'),
-        (slot.cph > 0 ? slot.cph.toFixed(1) : '—') + t('fishingIsland.perHour')].join('   ·   '));
-    return [
-      { title: t(today ? 'fishingIsland.speciesToday' : 'fishingIsland.speciesSession'),
-        rows: species.length ? species : [t(today ? 'fishingIsland.emptyToday' : 'fishingIsland.emptySession')] },
-      { title: t('fishingIsland.trendTitle'), rows: hourly.length ? hourly : [t('fishingIsland.trendEmpty')] },
-    ];
+    return {
+      tabs: [{ title: t(today ? 'fishingIsland.speciesToday' : 'fishingIsland.speciesSession'),
+        rows: species.length ? species : [t(today ? 'fishingIsland.emptyToday' : 'fishingIsland.emptySession')] }],
+      trend: vm.hourlySlots.slice(-10).map(s => [s.hour, s.cph, s.estimatedCph, s.catches, s.failures]),
+    };
   }, [vm, today, t]);
   return useMemo(() => {
     if (!enabled || fallback) return null;
@@ -116,13 +113,12 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
           [t('stats.harvest.rarity.radiant'), String(harvest.radiant)],
         ] : [] };
     }
-    if (!vm) return null;
+    if (!vm || !drawer) return null;
     const live = buildIslandLiveActivity(telemetry, vm, active, false);
     const s = vm.activeSession;
     const delta = s?.deltaVsAvgPct;
     const num = (n: number) => n.toLocaleString(uiLanguage());
-    return { ...base, tabs, today, analysis,
-      trend: vm.hourlySlots.slice(-10).map(s => [s.hour, s.cph, s.estimatedCph, s.catches, s.failures]),
+    return { ...base, ...drawer, today, analysis,
       scene: 'fish', danger: live.danger,
       session: today ? `今日累计 · ${vm.sessionsCount}场` : s ? `${s.modeLabel} · ${s.startedAtLabel} · ${s.durationLabel}` : '本次自动化待开始',
       version: s?.appVersion ? formatAppVersionTag(s.appVersion) : '',
@@ -134,5 +130,5 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
         vm.hasAnyPricedFish ? '≈' + num(vm.estimatedRevenue) : '—'],
       status: live.badge, detail: [live.detail, live.meta].filter(Boolean).join('  '),
       progress: live.progressPct / 100, accent: parseInt(live.accentHex.slice(1), 16) };
-  }, [enabled, fallback, theme, appTheme, harvest, vm, active, telemetry, today, tabs, analysis, t]);
+  }, [enabled, fallback, theme, appTheme, harvest, vm, active, telemetry, today, drawer, analysis, t]);
 }

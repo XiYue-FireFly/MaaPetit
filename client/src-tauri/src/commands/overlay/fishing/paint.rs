@@ -1,4 +1,4 @@
-//! Native counterpart of the collapsed FishingDynamicIsland header.
+//! Direct2D renderer for the Windows business and debug islands.
 //! Layout uses the same 484 CSS pixel grid at every monitor DPI.
 use super::Capsule;
 use windows::{
@@ -151,6 +151,56 @@ fn glass(target: &ID2D1RenderTarget, f: &Capsule, h: f32) -> Result<()> {
             target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
         let brush = target.CreateLinearGradientBrush(&axis, None, &stops)?;
         target.FillRoundedRectangle(&shell, &brush);
+        if f.panel.is_none() {
+            // FishingDynamicIsland.css ::before. Keep the reflections inside the rounded shell.
+            let tint = match (f.danger, f.theme.as_str()) {
+                (true, _) => 0xfb7185,
+                (_, "light") => 0x1899d4,
+                (_, "aurora") => 0xa793ff,
+                _ => 0x63d3ff,
+            };
+            let fade = |rgb, alpha| {
+                target.CreateGradientStopCollection(
+                    &[
+                        D2D1_GRADIENT_STOP {
+                            position: 0.,
+                            color: color(rgb, alpha),
+                        },
+                        D2D1_GRADIENT_STOP {
+                            position: 1.,
+                            color: color(rgb, 0.),
+                        },
+                    ],
+                    D2D1_GAMMA_2_2,
+                    D2D1_EXTEND_MODE_CLAMP,
+                )
+            };
+            let (sx, sy) = 62_f32.to_radians().sin_cos();
+            let span = 484. * sx + h * sy;
+            let mut sheen = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES::default();
+            sheen.endPoint.X = span * 0.38 * sx;
+            sheen.endPoint.Y = span * 0.38 * sy;
+            target.FillRoundedRectangle(
+                &shell,
+                &target.CreateLinearGradientBrush(&sheen, None, &fade(0xffffff, 1. / 15.)?)?,
+            );
+            for (x, y, rx, ry, alpha) in [
+                (48.4, 1., 175., 90., 0.13),
+                (435.6, h - 1., 160., 58., 0.09),
+            ] {
+                let mut glow = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                    radiusX: rx,
+                    radiusY: ry,
+                    ..Default::default()
+                };
+                glow.center.X = x;
+                glow.center.Y = y;
+                target.FillRoundedRectangle(
+                    &shell,
+                    &target.CreateRadialGradientBrush(&glow, None, &fade(tint, alpha)?)?,
+                );
+            }
+        }
         target.DrawRoundedRectangle(
             &shell,
             &target.CreateSolidColorBrush(&edge, None)?,
@@ -167,9 +217,9 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
     let pick = |day, night| if light { day } else { night };
     let ink = pick(0x0f172a, 0xf1f5f9);
     let muted = pick(0x64748b, 0x94a3b8);
-    let sky = pick(0x0284c7, 0x7dd3fc);
-    let green = pick(0x059669, 0x6ee7b7);
-    let amber = pick(0xd97706, 0xfcd34d);
+    let sky = pick(0x0084d1, 0x74d4ff);
+    let green = pick(0x009966, 0x5ee9b5);
+    let amber = pick(0xe17100, 0xffd230);
     let brush = unsafe { target.CreateSolidColorBrush(&color(ink, 1.), None)? };
     let panel = |rect, r, fill: D2D1_COLOR_F, edge: D2D1_COLOR_F| unsafe {
         let shape = D2D1_ROUNDED_RECT {
@@ -571,28 +621,72 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         panel(rect(14., 12., 9., 9.), 4.5, color(accent, 1.), color(0, 0.));
         text(&f.session, rect(31., 5., 306., 23.), 12., bold, ink, false)?;
         if !f.locked {
-            line(&[(433.,17.),(433.,12.),(439.,12.),(439.,14.)],muted);
-            panel(rect(431., 17., 11., 7.), 2., color(muted, 0.6), color(0,0.));
+            line(&[(433., 17.), (433., 12.), (439., 12.), (439., 14.)], muted);
+            panel(
+                rect(431., 17., 11., 7.),
+                2.,
+                color(muted, 0.6),
+                color(0, 0.),
+            );
         }
         if f.locked {
             panel(rect(432., 16., 10., 8.), 2., color(muted, 1.), color(0, 0.));
-            line(&[(434.,16.),(434.,12.),(440.,12.),(440.,16.)], muted);
+            line(&[(434., 16.), (434., 12.), (440., 12.), (440., 16.)], muted);
         }
-        if f.drawer.is_some(){line(&[(453.,18.),(457.,14.),(461.,18.)],muted);}else{line(&[(453.,14.),(457.,18.),(461.,14.)],muted);}
+        if f.drawer.is_some() {
+            line(&[(453., 18.), (457., 14.), (461., 18.)], muted);
+        } else {
+            line(&[(453., 14.), (457., 18.), (461., 14.)], muted);
+        }
         match panel_kind {
             super::Panel::Harvest { metrics } => {
-                text(&f.status, rect(350., 6., 76., 21.), 10., medium, accent, true)?;
+                text(
+                    &f.status,
+                    rect(350., 6., 76., 21.),
+                    10.,
+                    medium,
+                    accent,
+                    true,
+                )?;
                 for (i, (label, value)) in metrics.iter().take(5).enumerate() {
                     let x = 14. + i as f32 * 92.;
-                    text(label, rect(x,32.,88.,16.),10.,medium,muted,false)?;
-                    text(value, rect(x,49.,88.,20.),14.,bold,[accent,ink,0xc084fc,amber,0xf472b6][i],false)?;
+                    text(label, rect(x, 32., 88., 16.), 10., medium, muted, false)?;
+                    text(
+                        value,
+                        rect(x, 49., 88., 20.),
+                        14.,
+                        bold,
+                        [accent, ink, 0xc084fc, amber, 0xf472b6][i],
+                        false,
+                    )?;
                 }
             }
             super::Panel::Debug { rows } => {
-                text(&f.detail, rect(16.,27.,452.,20.),11.,medium,muted,false)?;
-                text(&f.status, rect(16.,48.,452.,19.),10.,bold,accent,false)?;
+                text(
+                    &f.detail,
+                    rect(16., 27., 452., 20.),
+                    11.,
+                    medium,
+                    muted,
+                    false,
+                )?;
+                text(
+                    &f.status,
+                    rect(16., 48., 452., 19.),
+                    10.,
+                    bold,
+                    accent,
+                    false,
+                )?;
                 for (i, (entry, issue)) in rows.iter().enumerate() {
-                    text(entry, rect(16.,73. + i as f32 * 22.,452.,21.),10.,medium,if *issue {0xfb7185} else {ink},false)?;
+                    text(
+                        entry,
+                        rect(16., 73. + i as f32 * 22., 452., 21.),
+                        10.,
+                        medium,
+                        if *issue { 0xfb7185 } else { ink },
+                        false,
+                    )?;
                 }
             }
         }
@@ -660,7 +754,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         ),
         9.5,
         medium,
-        pick(0x475569, 0xcbd5e1),
+        muted,
         true,
     )?;
 
@@ -690,7 +784,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
     line(&[(33., 46.), (32., 50.), (33., 54.)], sky);
     solid(rect(34.5, 48.5, 1.5, 1.5), 0.75, sky);
     panel(
-        rect(41., 60., 8., 8.),
+        rect(40., 59., 8., 8.),
         4.,
         color(f.accent, 1.),
         color(0xffffff, 0.55),
@@ -701,20 +795,56 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         let x = 55. + col * i as f32;
         text(
             &f.labels[i],
-            rect(x, 34., col - 3., 14.),
+            rect(x, if i == 3 { 36. } else { 34. }, col - 3., 12.),
             9.5,
             medium,
             muted,
             false,
         )?;
+        let value = &f.values[i];
+        // Place the small unit on the value baseline rather than scaling the whole string.
+        let split = match i {
+            0 => value.find(|c: char| c.is_alphabetic()),
+            1 | 2 => value.find('/'),
+            _ => None,
+        };
+        let (number, unit) = value.split_at(split.unwrap_or(value.len()));
+        let number_width = number
+            .chars()
+            .map(|c| match c {
+                '—' => 14.,
+                '.' | ',' => 4.,
+                _ => 9.,
+            })
+            .sum::<f32>()
+            .min(col - 24.);
         text(
-            &f.values[i],
-            rect(x, 48., col - 3., 19.),
+            number,
+            rect(
+                x,
+                if i == 3 { 50. } else { 48. },
+                if unit.is_empty() {
+                    col - 3.
+                } else {
+                    number_width + 2.
+                },
+                17.,
+            ),
             if i == 3 { 13.5 } else { 14. },
             DWRITE_FONT_WEIGHT_EXTRA_BOLD,
             rgb,
             false,
         )?;
+        if !unit.is_empty() {
+            text(
+                unit,
+                rect(x + number_width + 2., 53., col - number_width - 3., 12.),
+                9.5,
+                medium,
+                rgb,
+                false,
+            )?;
+        }
     }
     let x = lock_x;
     let lock = if f.locked { amber } else { muted };
@@ -752,9 +882,13 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         );
         solid(rect(429.5, 48.5, 3., 3.), 1.5, muted);
     }
-    if f.drawer.is_some(){line(&[(453.,52.),(457.,48.),(461.,52.)],muted);}else{line(&[(453.,48.),(457.,52.),(461.,48.)],muted);}
+    if f.drawer.is_some() {
+        line(&[(453., 52.), (457., 48.), (461., 52.)], muted);
+    } else {
+        line(&[(453., 48.), (457., 52.), (461., 48.)], muted);
+    }
     let y = 72.;
-    let bar_h = (f.drawer.as_ref().map_or(h,|d|d.top as f32) - y - 11.).max(22.);
+    let bar_h = (f.drawer.as_ref().map_or(h, |d| d.top as f32) - y - 11.).max(22.);
     let mid = y + bar_h * 0.5;
     let (bg, border) = if f.danger {
         (color(0xf43f5e, 0.18), color(0xfb7185, 0.6))
@@ -786,10 +920,24 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
         if light && !f.danger { ink } else { f.accent },
         false,
     )?;
+    let (detail, meta) = f.detail.rsplit_once("  ").unwrap_or((&f.detail, ""));
+    let meta_width = meta
+        .chars()
+        .map(|c| if c.is_ascii() { 6. } else { 10. })
+        .sum::<f32>()
+        .min(115.);
     text(
-        &f.detail,
-        rect(34. + badge, mid - 10., 424. - badge, 20.),
-        11.,
+        meta,
+        rect(458. - meta_width, mid - 7., meta_width, 14.),
+        10.,
+        medium,
+        muted,
+        true,
+    )?;
+    text(
+        detail,
+        rect(34. + badge, mid - 10., 416. - badge - meta_width, 20.),
+        12.,
         medium,
         pick(0x334155, 0xe2e8f0),
         false,
