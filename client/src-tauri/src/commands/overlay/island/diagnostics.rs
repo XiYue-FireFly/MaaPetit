@@ -1,9 +1,9 @@
 use super::super::{
     debug::{compute_debug_anchor_position, DebugOverlayOptions},
-    fishing::native::{Capsule, Panel},
     resolve_anchor_rect, resolve_desktop_overlay_anchor, OverlayAnchor,
 };
 use super::{input::Action, Host};
+use maapetit_island::{Capsule, Panel};
 use serde_json::Value;
 
 fn is_issue(event: &Value) -> bool {

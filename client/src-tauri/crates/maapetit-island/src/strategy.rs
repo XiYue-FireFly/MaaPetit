@@ -1,5 +1,5 @@
 //! Rank observed combinations only. A pair of independent winners is not a sample.
-use super::super::fishing::native::StrategyPanel;
+use crate::StrategyPanel;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -30,7 +30,7 @@ struct Strategy {
     panel: StrategyPanel,
 }
 
-pub(super) fn recommend(data: &serde_json::Value, offset: &mut usize) -> Option<StrategyPanel> {
+pub fn recommend(data: &serde_json::Value, offset: &mut usize) -> Option<StrategyPanel> {
     let Strategy {
         minimum: m,
         pond,

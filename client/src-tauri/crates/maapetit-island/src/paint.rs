@@ -1,6 +1,6 @@
 //! Direct2D renderer for the Windows business and debug islands.
 //! Layout uses the same 484 CSS pixel grid at every monitor DPI.
-use super::Capsule;
+use crate::Capsule;
 use windows::{
     core::{w, Result},
     Win32::{
@@ -407,7 +407,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
             line(&[(453., 14.), (457., 18.), (461., 14.)], muted);
         }
         match panel_kind {
-            super::Panel::Harvest { metrics } => {
+            crate::Panel::Harvest { metrics } => {
                 text(
                     &f.status,
                     rect(350., 6., 76., 21.),
@@ -429,7 +429,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                     )?;
                 }
             }
-            super::Panel::Debug { rows } => {
+            crate::Panel::Debug { rows } => {
                 text(
                     &f.detail,
                     rect(16., 27., 452., 20.),
@@ -744,8 +744,8 @@ struct DrawerPaint<'a> {
 }
 fn draw_strategy(
     ctx: &DrawerPaint<'_>,
-    drawer: &super::Drawer,
-    s: &super::StrategyPanel,
+    drawer: &crate::Drawer,
+    s: &crate::StrategyPanel,
 ) -> Result<()> {
     let DrawerPaint {
         pick,
@@ -955,8 +955,8 @@ fn draw_strategy(
 }
 fn draw_versions(
     ctx: &DrawerPaint<'_>,
-    drawer: &super::Drawer,
-    versions: &super::VersionList,
+    drawer: &crate::Drawer,
+    versions: &crate::VersionList,
 ) -> Result<()> {
     let DrawerPaint {
         target,
@@ -1084,8 +1084,8 @@ fn draw_versions(
 }
 fn draw_history(
     ctx: &DrawerPaint<'_>,
-    drawer: &super::Drawer,
-    history: &super::History,
+    drawer: &crate::Drawer,
+    history: &crate::History,
 ) -> Result<()> {
     let DrawerPaint {
         target,
@@ -1356,7 +1356,7 @@ fn draw_history(
 
     Ok(())
 }
-fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &super::Drawer) -> Result<()> {
+fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<()> {
     let DrawerPaint {
         h,
         panel,
@@ -1596,7 +1596,7 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &super::Drawer) -> Result<
     Ok(())
 }
 
-fn draw_drawer(ctx: &DrawerPaint<'_>, drawer: &super::Drawer, f: &Capsule) -> Result<()> {
+fn draw_drawer(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer, f: &Capsule) -> Result<()> {
     let DrawerPaint {
         y,
         fish,

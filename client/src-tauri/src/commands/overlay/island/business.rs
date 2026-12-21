@@ -1,12 +1,9 @@
 use super::super::{
-    fishing::{
-        model,
-        native::{Capsule, Panel},
-        FishingOverlayOptions,
-    },
+    fishing::{model, FishingOverlayOptions},
     resolve_desktop_overlay_anchor, resolve_overlay_anchor, OverlayAnchor,
 };
 use super::Host;
+use maapetit_island::{harvest::harvest_panel, strategy, Capsule, Panel};
 
 fn numbers<const N: usize>(v: &serde_json::Value, start: usize, count: usize) -> Vec<[f32; N]> {
     v.as_array()
@@ -16,56 +13,6 @@ fn numbers<const N: usize>(v: &serde_json::Value, start: usize, count: usize) ->
         .take(count)
         .map(|r| std::array::from_fn(|i| r[i].as_f64().unwrap_or_default().clamp(0., 1e8) as f32))
         .collect()
-}
-
-type HarvestPanel = (Vec<(String, String)>, Vec<String>);
-
-// Only the committed snapshot supplies counts. Translations never carry totals.
-fn harvest_panel(h: &serde_json::Value, copy: &serde_json::Value) -> Option<HarvestPanel> {
-    if !h["caught"].as_bool()? {
-        return Some((vec![], vec![copy["attempt"].as_str()?.to_owned()]));
-    }
-    let mut metrics = Vec::with_capacity(5);
-    for (i, key) in ["catches", "species", "purple", "gold", "radiant"]
-        .iter()
-        .enumerate()
-    {
-        let label = copy["metricLabels"][i].as_str()?;
-        if label.len() > 128 {
-            return None;
-        }
-        metrics.push((label.to_owned(), h[*key].as_u64()?.to_string()));
-    }
-    let top = h["top"].as_array()?;
-    if top.len() > 4 || top.len() != copy["rankNames"].as_array()?.len() {
-        return None;
-    }
-    let mut rows = Vec::with_capacity(top.len());
-    for (i, row) in top.iter().enumerate() {
-        let name = copy["rankNames"][i].as_str()?;
-        rows.push(format!("{}.   {}   × {}", i + 1, name, row[1].as_u64()?));
-    }
-    Some((metrics, rows))
-}
-
-#[cfg(test)]
-#[test]
-fn harvest_uses_committed_counts_only() {
-    use serde_json::json;
-    let copy = json!({"metricLabels":["session","species","purple","gold","radiant"],
-        "rankNames":["starfish"], "attempt":"attempt"});
-    let mut h = json!({"caught":true,"catches":3,"species":1,"purple":0,"gold":1,
-        "radiant":0,"top":[["海星",3]]});
-    let (metrics, rows) = harvest_panel(&h, &copy).unwrap();
-    assert_eq!(metrics[0].1, "3");
-    assert_eq!(rows, ["1.   starfish   × 3"]);
-    h["gold"] = json!(-1);
-    assert!(harvest_panel(&h, &copy).is_none());
-    h["caught"] = json!(false);
-    assert_eq!(
-        harvest_panel(&h, &copy),
-        Some((vec![], vec!["attempt".into()]))
-    );
 }
 
 #[cfg(test)]
@@ -282,10 +229,8 @@ fn compose(
                             drawer.mode = analysis["mode"].as_u64().unwrap_or_default() as usize;
                         }
                     } else if tab == 3 {
-                        drawer.strategy = super::strategy::recommend(
-                            &analysis["strategy"],
-                            &mut host.input.offset,
-                        );
+                        drawer.strategy =
+                            strategy::recommend(&analysis["strategy"], &mut host.input.offset);
                         f.height = if drawer.strategy.is_some() { 464 } else { 438 };
                     } else {
                         f.height += 32;

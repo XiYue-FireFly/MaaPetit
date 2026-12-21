@@ -7,8 +7,7 @@ mod ledger;
 #[path = "island/hybrid.rs"]
 mod hybrid;
 #[cfg(windows)]
-#[path = "../src/commands/overlay/fishing/native.rs"]
-mod native;
+use maapetit_island as native;
 #[cfg(windows)]
 #[path = "island/window.rs"]
 mod window;
