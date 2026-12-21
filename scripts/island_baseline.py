@@ -245,7 +245,10 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
 
         gpu = Gpu()
         launched = time.monotonic()
-        host = subprocess.Popen([str(exe)], cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        command_line = [str(exe)]
+        if arm == 'ledger':
+            command_line.append('--ledger-only')
+        host = subprocess.Popen(command_line, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 text=True, encoding='utf-8', env=env)
         assert host.stdin and host.stdout
         process = psutil.Process(host.pid)
@@ -284,6 +287,13 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
             while time.monotonic() < deadline:
                 send('check')
                 state = json.loads(reply())
+                if arm == 'ledger':
+                    # This synthetic scenario writes exactly one successful catch per cast.
+                    target = dict(expected, catches=revision, casts=revision)
+                    if {key: state.get(key) for key in target} != target:
+                        raise RuntimeError(f'Rust ledger did not match fixture at revision {revision}')
+                    checks.append(state)
+                    return
                 if check_state(state, expected, arm):
                     checks.append(state)
                     return
@@ -384,7 +394,14 @@ def run(exe: Path, directory: Path, seconds: int, diagnostics: bool, arm: str = 
         if compare:
             report.update(arm=arm, timings=timings, idle_wakeups_per_s=None,
                           phases=summarize_samples([report]))
-        if overlay and any(r['sampled'] < 2 for r in samples if r['phase'] in ('idle', 'hidden', 'active')):
+        if arm == 'ledger':
+            report['ledger_checks'] = report.pop('react_checks')
+            if any(row["processes"] != 1 for row in samples):
+                raise RuntimeError('headless ledger unexpectedly spawned a child process')
+            # Recovery reads are allowed for open, show, stop and reopen only.
+            if checks[-1]['reads'] != 7 + seconds:
+                raise RuntimeError('unexpected duplicate or omitted ledger read')
+        elif overlay and any(r['sampled'] < 2 for r in samples if r['phase'] in ('idle', 'hidden', 'active')):
             raise RuntimeError('WebView2 process tree missing')
         if diagnostics:
             timeline = directory / 'island-timeline.jsonl'
@@ -447,6 +464,7 @@ def main():
     parser.add_argument('--out', type=Path, default=Path('.build/island-baseline'))
     parser.add_argument('--seconds', type=int, default=10)
     parser.add_argument('--repeat', type=int, default=3)
+    parser.add_argument('--ledger-only', action='store_true', help='verify Rust ledger replay without a UI')
     parser.add_argument('--compare', action='store_true', help='rotate off, WebView and hybrid native runs')
     parser.add_argument('--without-trace', action='store_true')
     args = parser.parse_args()
@@ -458,8 +476,14 @@ def main():
         parser.error('specify the Windows island_baseline.exe and positive durations/counts')
     os.environ.update(PI_MAAPETIT_RUN_PLAN=json.dumps({'schema_version': 1, 'id': 'island-replay'}),
                       PI_MAAPETIT_ACCOUNT_REF_KEY='synthetic-only', PI_MAAPETIT_FISHING_STATS='1',
-                      PI_MAAPETIT_ISLAND_TIMING='0' if args.without_trace else '1')
-    if args.compare:
+                      PI_MAAPETIT_ISLAND_TIMING='0' if args.without_trace or args.ledger_only else '1')
+    if args.ledger_only:
+        if args.compare:
+            parser.error('--ledger-only and --compare are mutually exclusive')
+        reports = [run(args.exe.resolve(), args.out / f'run-{i + 1}', args.seconds, False, 'ledger')
+                   for i in range(args.repeat)]
+        summary = {'renderer': 'none', 'ledger_checks': [r['ledger_checks'] for r in reports]}
+    elif args.compare:
         summary = compare_arms(args.exe.resolve(), args.out, args.seconds, args.repeat, not args.without_trace)
     else:
         reports = [run(args.exe.resolve(), args.out / f'run-{i + 1}', args.seconds, not args.without_trace)

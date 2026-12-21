@@ -1,6 +1,8 @@
 //! Opt-in, isolated WebView2 reference host. No controller, game, user configuration or Web server.
 #[path = "../src/island_trace.rs"]
 mod island_trace;
+#[path = "island/ledger.rs"]
+mod ledger;
 #[cfg(windows)]
 #[path = "../src/commands/overlay/fishing/native.rs"]
 mod native;
@@ -54,6 +56,25 @@ fn replay_check(state: Value) {
     println!("{state}");
 }
 
+fn ledger_only() -> Result<(), Box<dyn std::error::Error>> {
+    let mut driver = ledger::Driver::new();
+    println!("host-ready");
+    for line in io::stdin().lock().lines() {
+        let line = line?;
+        match line.as_str() {
+            "quit" => return Ok(()),
+            "check" => println!("{}", driver.report()),
+            _ => {
+                driver.apply(&line)?;
+                if matches!(line.as_str(), "open" | "hide" | "show" | "close" | "stop") {
+                    println!("ok");
+                }
+            }
+        }
+    }
+    Err("unexpected end of ledger replay".into())
+}
+
 fn main() {
     // The driver supplies a fresh scratch directory containing only the synthetic ledger.
     let root = std::env::current_dir().unwrap();
@@ -62,6 +83,10 @@ fn main() {
         "use scripts/island_baseline.py"
     );
     maapetit_storage::set_runtime_dirs(Some(root.clone()), Some(root.clone()));
+    if std::env::args().nth(1).as_deref() == Some("--ledger-only") {
+        ledger_only().expect("isolated ledger replay");
+        return;
+    }
     trace::start(&root).unwrap();
     let _run = maapetit_account::track_fishing_run(RUN);
     tauri::Builder::default()
