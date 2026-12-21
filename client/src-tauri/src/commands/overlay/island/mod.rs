@@ -23,7 +23,8 @@ pub(super) struct Host {
     popup: Option<Popup>,
     last: Option<(Capsule, (i32, i32))>,
     protected: Option<bool>,
-    suspended: bool,
+    retry_at: Option<std::time::Instant>,
+    retry_count: u32,
     basic: bool,
     rebuild_attempted: bool,
     input: input::Input,
@@ -64,16 +65,27 @@ impl Host {
     }
 
     pub(super) fn suspend(&mut self) {
-        self.hide();
-        // Suspend after a bounded retry until the overlay is disabled.
-        self.suspended = true;
+        self.release_surface();
+        // A device reset or capture-affinity failure can outlive two ticks.
+        // Stay hidden between probes, retaining the selected drawer and lock.
+        let seconds = 1 << self.retry_count.min(5);
+        self.retry_count = self.retry_count.saturating_add(1);
+        self.retry_at = Some(std::time::Instant::now() + std::time::Duration::from_secs(seconds));
     }
-    pub(super) fn available(&self) -> bool {
-        !self.suspended
+    pub(super) fn available(&mut self) -> bool {
+        if let Some(deadline) = self.retry_at {
+            if std::time::Instant::now() < deadline {
+                return false;
+            }
+            self.retry_at = None;
+            self.rebuild_attempted = false;
+        }
+        true
     }
     pub(super) fn hide(&mut self) {
         self.release_surface();
-        self.suspended = false;
+        self.retry_at = None;
+        self.retry_count = 0;
         self.basic = false;
         self.rebuild_attempted = false;
         self.input = Default::default();
@@ -203,7 +215,9 @@ impl Host {
                 right: pos.0.saturating_add(width),
                 bottom: pos.1.saturating_add(height),
             };
-            if avoid.is_some_and(|game| super::rects_overlap(game, area)) {
+            // A protected island is already excluded from game capture.
+            // Without protection, preserve the recognition safety boundary.
+            if !protect && avoid.is_some_and(|game| super::rects_overlap(game, area)) {
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 self.last = None;
                 self.input.cancel(hwnd);
@@ -228,6 +242,7 @@ impl Host {
             }
             popup.show_at(pos, self.last.as_ref().is_none_or(|(_, p)| *p != pos))?;
             self.rebuild_attempted = false;
+            self.retry_count = 0;
             self.last = Some((frame, pos));
             Ok(())
         }

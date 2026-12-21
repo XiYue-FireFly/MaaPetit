@@ -46,7 +46,7 @@ fn debug_and_business_release_independently() {
     let business = Host::default();
     debug.suspend();
     assert!(!debug.available());
-    assert!(!business.suspended);
+    assert!(business.retry_at.is_none());
     assert!(debug.popup.is_none() && debug.last.is_none());
 }
 
@@ -122,6 +122,13 @@ fn live_popup_ownership() {
         }
     }
     let hwnd = host.popup.as_ref().unwrap().hwnd();
+    let frame = business::frame(&fixture("fish", "dark")).unwrap();
+    host.show(frame.clone(), rect, Some(rect), false, pos)
+        .unwrap();
+    assert!(!unsafe { IsWindowVisible(hwnd).as_bool() });
+    host.show(frame, rect, Some(rect), true, pos).unwrap();
+    assert!(unsafe { IsWindowVisible(hwnd).as_bool() });
+    assert_eq!(unsafe { GetForegroundWindow() }, foreground);
     let mut unlocked = business::frame(&fixture("fish", "dark")).unwrap();
     unlocked.locked = false;
     host.show(unlocked.clone(), rect, None, true, pos).unwrap();
@@ -427,11 +434,11 @@ fn one_rebuild_preserves_drawer_then_stops_on_repeated_failure() {
     host.input.pending = Some(input::Action::Lock);
     host.protected = Some(true);
     host.presentation_failed();
-    assert!(!host.suspended && host.input.expanded);
+    assert!(host.retry_at.is_none() && host.input.expanded);
     assert_eq!(host.input.offset, 2);
     assert!(host.protected.is_none() && host.input.pending.is_none());
     host.presentation_failed();
-    assert!(host.suspended && host.popup.is_none());
+    assert!(host.retry_at.is_some() && host.popup.is_none());
 }
 
 #[test]
@@ -552,10 +559,22 @@ fn fresh_session_restores_retry_budget() {
     host.presentation_failed();
     host.hide();
     host.presentation_failed();
-    assert!(!host.suspended);
+    assert!(host.retry_at.is_none());
     host.switch_scene("shore");
     host.presentation_failed();
-    assert!(!host.suspended);
+    assert!(host.retry_at.is_none());
     host.presentation_failed();
-    assert!(host.suspended);
+    assert!(host.retry_at.is_some());
+}
+
+#[test]
+fn suspended_host_probes_again_after_cooldown() {
+    let mut host = Host::default();
+    host.presentation_failed();
+    host.presentation_failed();
+    assert!(!host.available());
+    host.retry_at = Some(std::time::Instant::now());
+    assert!(host.available());
+    assert!(!host.rebuild_attempted);
+    assert!(host.retry_at.is_none());
 }

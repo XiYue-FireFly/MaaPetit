@@ -7,26 +7,29 @@ use windows::{
     },
 };
 
-pub struct Popup(HWND);
+pub struct Popup(HWND, std::cell::Cell<HWND>);
 
 impl Popup {
     pub fn new(x: i32, y: i32) -> Result<Self> {
         // SAFETY: built-in STATIC class with no user callback or borrowed state.
         unsafe {
-            Ok(Self(CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
-                w!("STATIC"),
-                w!("MaaPetit Island"),
-                WS_POPUP | WINDOW_STYLE(0x100), // SS_NOTIFY
-                x,
-                y,
-                1,
-                1,
-                None,
-                None,
-                None,
-                None,
-            )?))
+            Ok(Self(
+                CreateWindowExW(
+                    WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
+                    w!("STATIC"),
+                    w!("MaaPetit Island"),
+                    WS_POPUP | WINDOW_STYLE(0x100), // SS_NOTIFY
+                    x,
+                    y,
+                    1,
+                    1,
+                    None,
+                    None,
+                    None,
+                    None,
+                )?,
+                std::cell::Cell::default(),
+            ))
         }
     }
 
@@ -90,7 +93,23 @@ impl Popup {
     pub fn show_at(&self, pos: (i32, i32), moved: bool) -> Result<()> {
         // SAFETY: this thread owns the popup, and showing it must not activate it.
         unsafe {
+            // An iconic popup can still have both WS_VISIBLE and WS_EX_TOPMOST.
+            // SW_RESTORE would activate the overlay and interrupt the game.
+            let minimized = IsIconic(self.0).as_bool();
+            if minimized {
+                let _ = ShowWindow(self.0, SW_SHOWNOACTIVATE);
+            }
+            // A foreground transition can reorder windows within the topmost
+            // band without clearing WS_EX_TOPMOST. Raise once, not every tick.
+            let foreground = GetForegroundWindow();
+            let changed = self.1.replace(foreground) != foreground;
+            let mut owner = 0;
+            if changed && !foreground.is_invalid() {
+                GetWindowThreadProcessId(foreground, Some(&mut owner));
+            }
             if moved
+                || minimized
+                || (owner != 0 && owner != std::process::id())
                 || !IsWindowVisible(self.0).as_bool()
                 || GetWindowLongW(self.0, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0
             {
@@ -147,6 +166,22 @@ fn restores_topmost_without_moving_or_activating() {
             GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0,
             0
         );
+        assert_eq!(GetForegroundWindow(), foreground);
+    }
+}
+
+#[test]
+#[ignore = "requires an interactive Windows desktop"]
+fn restores_minimized_popup_without_activation() {
+    let popup = Popup::new(20, 20).unwrap();
+    // SAFETY: the minimized window belongs to this test.
+    unsafe {
+        let foreground = GetForegroundWindow();
+        popup.show_at((20, 20), true).unwrap();
+        let _ = ShowWindow(popup.hwnd(), SW_SHOWMINNOACTIVE);
+        assert!(IsIconic(popup.hwnd()).as_bool());
+        popup.show_at((20, 20), false).unwrap();
+        assert!(!IsIconic(popup.hwnd()).as_bool());
         assert_eq!(GetForegroundWindow(), foreground);
     }
 }
