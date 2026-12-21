@@ -151,6 +151,7 @@ impl EventSink for Inbox {
 }
 
 pub struct Driver {
+    runtime: tokio::runtime::Runtime,
     inbox: Arc<Inbox>,
     replay: Replay,
     bus: EventBus,
@@ -171,6 +172,7 @@ impl Driver {
             latest: Mutex::new(None),
         });
         Self {
+            runtime: tokio::runtime::Builder::new_current_thread().enable_all().build().expect("replay runtime"),
             bus: EventBus::with_sink(32, inbox.clone()),
             inbox,
             replay: Replay::new(INSTANCE, super::RUN),
@@ -181,7 +183,7 @@ impl Driver {
         }
     }
     fn refresh(&mut self, minimum: u64) -> Result<(), String> {
-        let doc = tauri::async_runtime::block_on(maapetit_account::get_fishing_stats_readonly(
+        let doc = self.runtime.block_on(maapetit_account::get_fishing_stats_readonly(
             "default".into(),
         ))
         .map_err(|_| "cannot read replay ledger")?;

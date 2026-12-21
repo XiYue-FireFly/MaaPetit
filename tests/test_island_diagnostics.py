@@ -108,38 +108,6 @@ def test_lifecycle_boundaries_and_pooled_notifications(tmp_path):
     assert result['pooled_ms']['all_commits_to_frame']['max'] == .3
 
 
-def test_replay_rejects_incomplete_samples(tmp_path):
-    from island_baseline import validate_replay
-
-    rows = []
-    def add(stage, rev=0, source='island'):
-        rows.append(dict(stage=stage, at_us=1000 + len(rows), session='test', revision=rev, dropped=0, source=source))
-    for sequence in ([100, 100, 101, 102, 104, 105], [105, 106]):
-        add('create')
-        for rev in sequence:
-            if rev not in (100, 105):
-                add('receive', rev, 'host')
-                rows[-1]['timing'] = dict(confirmed_us=100, written_us=200, sent_us=300)
-            add('commit', rev)
-            add('frame', rev)
-        add('destroy')
-    for stage in ['gap'] * 3 + ['duplicate'] * 2:
-        add(stage, source='host')
-    add('hide')
-    add('show')
-    add('shutdown', source='host')
-    path = tmp_path / 'trace.jsonl'
-    def check(events):
-        path.write_text('\n'.join(map(json.dumps, events)), encoding='utf-8')
-        return validate_replay(events, summarize(path), 1)
-    assert check(rows)[-1] == [105, 106]
-    for stage in ['show', 'shutdown', 'hide', 'commit', 'frame']:
-        with pytest.raises(RuntimeError):
-            check([r for r in rows if r['stage'] != stage or (stage in ['commit', 'frame'] and r['revision'] != 106)])
-    with pytest.raises(RuntimeError):
-        check([dict(r, timing=None) for r in rows])
-
-
 def test_partial_process_tree_does_not_look_like_a_valid_total(monkeypatch):
     import sys
     from contextlib import nullcontext
@@ -164,48 +132,22 @@ def test_partial_process_tree_does_not_look_like_a_valid_total(monkeypatch):
     assert sample['private_mib'] is sample['handles'] is sample['dedicated_mib'] is None
 
 
-def test_renderer_check_rejects_missing_native_paint_and_fallback():
-    from island_baseline import check_state
-
-    state = dict(visible=True, active=True, revision=100, seq=1)
-    assert check_state(state, state, 'webview')
-    assert check_state(dict(state, nativePaint=True), state, 'native')
-    assert not check_state(dict(state, revision=99), state, 'native')
-    hidden = dict(state, visible=False)
-    assert not check_state(hidden, hidden, 'native')
-    assert not check_state(dict(hidden, nativePaint=True), hidden, 'native')
-    assert check_state(dict(hidden, nativePaint=False), hidden, 'native')
-    for response in [state, dict(state, nativePaint=False), dict(state, nativePaint=1)]:
-        with pytest.raises(RuntimeError, match='fallback'):
-            check_state(response, state, 'native')
-    with pytest.raises(RuntimeError, match='mismatch'):
-        check_state(dict(state, nativePaint=True), state, 'webview')
-
-
-def test_compare_rotates_fresh_hosts_and_excludes_unavailable_metrics(tmp_path, monkeypatch):
+def test_native_comparison_alternates_hosts(tmp_path, monkeypatch):
     import island_baseline
 
     order = []
 
-    def replay(exe, directory, seconds, diagnostics, arm, *, compare, compare_values):
-        assert not compare_values
-        assert compare and not diagnostics and directory.parent == tmp_path / arm
-        order.append(arm)
-        return dict(samples=[dict(phase='idle', switches_per_s=15, dedicated_mib=None,
-                                  private_mib=None if directory.name == 'run-1' else 100)],
-                    timings=dict(cold_open_ms=None if arm == 'off' else 750))
+    def run(exe, directory, seconds, *, ledger_only):
+        order.append(ledger_only)
+        return {'samples': [], 'timings': {'host_ready_ms': 4.0},
+                'ledger_checks': [{'visible': True, 'active': True, 'revision': 1,
+                                   'seq': 1, 'values': ['1', '2', '3', '4']}]}
 
-    monkeypatch.setattr(island_baseline, 'run', replay)
-    report = island_baseline.compare_arms(tmp_path / 'example.exe', tmp_path, 1, 3, False)
-    assert order == ['off', 'webview', 'native', 'webview', 'native', 'off', 'native', 'off', 'webview']
-    assert report['idle_wakeups_per_s'] is None
-    assert report['off']['timings']['cold_open_ms'] is None
-    assert report['native']['timings']['cold_open_ms']['n'] == 3
-    for arm in ('off', 'webview', 'native'):
-        idle = report[arm]['phases']['idle']
-        assert idle['switches_per_s']['n'] == 3
-        assert idle['private_mib']['n'] == 2
-        assert idle['dedicated_mib'] is None
+    monkeypatch.setattr(island_baseline, 'run', run)
+    result = island_baseline.compare_native(tmp_path / 'host', tmp_path, 1, 2)
+    assert order == [True, False, False, True]
+    assert set(result) == {'ledger', 'rust'}
+
 
 def test_rust_replay_requires_exact_draw_sequence():
     from island_baseline import validate_draws

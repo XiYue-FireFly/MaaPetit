@@ -76,8 +76,6 @@ pub struct DebugOverlayOptions {
     pub glass_theme: Option<String>,
     #[serde(default)]
     pub island_mode: Option<String>,
-    #[serde(default)]
-    pub debug_labels: std::collections::HashMap<String, String>,
     #[serde(default = "default_max_log_lines")]
     pub max_log_lines: usize,
     #[serde(default)]
@@ -124,7 +122,6 @@ impl Default for DebugOverlayOptions {
             desktop: false,
             glass_theme: None,
             island_mode: None,
-            debug_labels: Default::default(),
             max_log_lines: default_max_log_lines(),
             task_running: false,
             language: None,

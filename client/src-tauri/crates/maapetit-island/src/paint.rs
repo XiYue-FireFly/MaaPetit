@@ -1389,7 +1389,7 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
     if trend {
         card(rect(15., y + 44., 454., 142.));
         text(
-            "每小时走势",
+            &drawer.trend_title,
             rect(29., y + 47., 105., 20.),
             11.,
             bold,
@@ -1397,10 +1397,7 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
             false,
         )?;
         let palette = [0x34d399, 0x38bdf8, 0xfbbf24, 0xfb7185];
-        for (i, label) in ["实际效率", "预估效率", "钓鱼数", "失败数"]
-            .iter()
-            .enumerate()
-        {
+        for (i, label) in drawer.trend_labels.iter().take(4).enumerate() {
             let x = 134. + 84. * i as f32;
             let active = drawer.hidden & (1 << i) == 0;
             panel(rect(x, y + 49., 79., 17.), 8., color(surface, 0.6), border);
@@ -1411,8 +1408,8 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
             );
             text(
                 label,
-                rect(x + 13., y + 48., 63., 18.),
-                9.,
+                rect(x + 12., y + 48., 66., 18.),
+                if label.chars().count() > 10 { 8. } else { 9. },
                 medium,
                 if active { ink } else { muted },
                 true,
@@ -1421,7 +1418,7 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
         let pts = &drawer.trend;
         if pts.is_empty() {
             text(
-                "开始挂机钓鱼后，显示每小时效率与渔获曲线",
+                &drawer.trend_empty,
                 rect(24., y + 90., 436., 62.),
                 11.,
                 medium,
@@ -1457,7 +1454,7 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
             };
             for (i, p) in pts.iter().enumerate() {
                 text(
-                    &format!("{:02}时", p[0] as u32),
+                    &format!("{:02}:00", p[0] as u32),
                     rect(px(i) - 18., y + 156., 36., 17.),
                     9.,
                     medium,
@@ -1489,19 +1486,42 @@ fn draw_trend_and_rows(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer) -> Result<
             if let Some(i) = drawer.point.filter(|i| *i < pts.len()) {
                 let p = pts[i];
                 line(&[(px(i), y + 72.), (px(i), y + 155.)], muted);
-                let area = rect(64., y + 130., 356., 22.);
-                panel(area, 8., color(surface, 0.98), border);
+                let left = if px(i) < 242. { 164. } else { 20. };
+                panel(
+                    rect(left, y + 76., 300., 46.),
+                    8.,
+                    color(surface, 0.98),
+                    border,
+                );
                 text(
-                    &format!(
-                        "{:02}时   实际 {:.1}/时   预估 {:.1}/时   渔获 {}   失败 {}",
-                        p[0] as u32, p[1], p[2], p[3], p[4]
-                    ),
-                    area,
+                    &format!("{:02}:00", p[0] as u32),
+                    rect(left + 2., y + 77., 42., 44.),
                     10.,
                     bold,
                     ink,
                     true,
                 )?;
+                for k in 0..4 {
+                    let label = drawer.trend_labels.get(k).map_or("", String::as_str);
+                    let value = if k < 2 {
+                        format!("{:.1}{}", p[k + 1], drawer.unit)
+                    } else {
+                        p[k + 1].to_string()
+                    };
+                    text(
+                        &format!("{label} {value}"),
+                        rect(
+                            left + 45. + (k % 2) as f32 * 126.,
+                            y + 77. + (k / 2) as f32 * 22.,
+                            125.,
+                            21.,
+                        ),
+                        9.,
+                        bold,
+                        ink,
+                        true,
+                    )?;
+                }
             }
         }
         text(
@@ -1609,10 +1629,8 @@ fn draw_drawer(ctx: &DrawerPaint<'_>, drawer: &crate::Drawer, f: &Capsule) -> Re
         solid,
         text,
         bold,
-        medium,
         ink,
         surface,
-        h,
         ..
     } = *ctx;
     let width = if fish {

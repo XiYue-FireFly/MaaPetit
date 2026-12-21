@@ -77,24 +77,16 @@ cargo test --locked
 
 使用同机 UTC 微秒时间戳，按进程内匿名场次和版本关联。`recognition` 为收获识别阶段入口（可能含对话等待），`confirmed` 为确认点，`written` 为成功提交后返回，`sent` 为准备序列化发送，`receive` 为 Rust 取到消息，`commit` 为 React 布局提交，`frame` 为下一次动画回调，不能证明 GPU 已呈现。只统计能配对的阶段；缺失阶段显示 `null`。负时差计为无效，校时跳变、丢弃、截断均应单独核查。重复与乱序合计在 `host.duplicate`；`host.gap` 包括首包版本大于 1。`recovery` 包括兜底轮询，`read` 是逻辑刷新而非文件打开次数。未匹配到界面提交可能由隐藏、切换或合并造成，不能直接当作丢包。
 
-在仓库根目录按以下顺序构建。每次使用新的输出目录。测试程序仅在显式启用 `island-replay` 时构建，短暂显示独立 WebView2 窗口，使用临时账本，不连接游戏或修改用户数据。
+在仓库根目录构建原生回放程序。它使用临时账本，不连接游戏。每次运行使用新的输出目录。默认启动独立的 Win32 窗口，检查停止时的末笔、重复与乱序事件、隐藏和重建，核对读取次数、绘制次数及单进程采样。仅验证账本时使用 `--ledger-only`。原生回放不产生 React 时间线。
 
 ```powershell
 uv sync --frozen
-pnpm --dir client install --frozen-lockfile
-pnpm --dir client run build --mode island-replay
 cargo build --manifest-path client/src-tauri/Cargo.toml --release --locked --example island_baseline --features island-replay
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "client/src-tauri/target" }
 $exe = Join-Path $target 'release/examples/island_baseline.exe'
-uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --seconds 8 --repeat 3 --out .build/island-on
-uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --seconds 8 --repeat 3 --without-trace --out .build/island-off
+uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --seconds 8 --repeat 3 --out .build/island-rust
+uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --ledger-only --seconds 8 --repeat 3 --out .build/island-ledger
 ```
-
-每轮先测空宿主，再保持钓鱼活动中和相同的版本 100，依次采可见无新增收获（仍有活动动画）与隐藏。显隐时同时切换原生窗口和 `visible`，隐藏暂停前端加载器。再次显示后回放 101、102、重复 102、104、迟到 103。105 仅写盘，再用停止配置触发补读。重建后约每秒一笔收获。无论开关状态，宿主都在采样区间外核对实际 React 版本、任务状态和配置序号。开启时还检查两个窗口的完整序列、接收、缺口、过滤和退出标记。仅对迟到补读的运行保留有时限的统计页诊断关联。多笔合并时以首次未提交的确认为起点。
-
-`summary.json` 中各阶段按最近秩汇总，`timeline.pooled_ms` 合并各轮原始差值后再计算分位数。`commit_to_frame` 仅统计同窗口中接收到通知的版本，`all_commits_to_frame` 另含首次加载、恢复与重建。离线复核可将多个时间线文件依次传给 `--timeline`。微秒为记录单位，时钟分辨率可能较低，零间隔可能表示无法分辨。正常退出时最多等待 250 ms 排空写入队列，`clean_shutdown=false` 表示无法证实尾部完整，包括旧版数据。场景用 `fish`、`insect`、`shore` 枚举记录。
-
-各轮 `samples.json` 保留宿主及子进程采样。检查枚举数 `processes`、成功数 `sampled`、失败数 `failed` 和实际间隔 `elapsed_s`。缺失进程的样本不计资源合计，进程集合变化的区间不计 CPU 和切换率。私有字节不等于工作集。CPU 按单核百分比，上下文切换不是唤醒次数，GPU 引擎百分比求和可能超过 100%，独占和共享显存分别统计。缺失指标不补零。记录系统与驱动版本、构建配置和样本数。此处没有主界面、游戏识别和跟随线程，不能推断完整客户端的增量或长稳表现。
 
 ## GitHub Actions 工作流一览
 
@@ -164,19 +156,14 @@ GitHub Release 公开后，可通过独立的 `Sync update mirrors` 工作流（
 2. 在 GitHub 仓库 Settings 中配置变量 `SOURCEFORGE_USERNAME`（保存上传用户名），并配置两个 Actions Secrets：`SOURCEFORGE_SSH_KEY`（SSH 私钥）与 `SOURCEFORGE_KNOWN_HOSTS`（核对过官方指纹的 `frs.sourceforge.net` 主机密钥）。
 3. 首次启用时，先在本地或工作流运行 `python scripts/sync_update_mirrors.py sourceforge --tag v<当前版本>` 完成存量版本附件同步，核对公开可访问的 `releases.json` 与附件哈希无误后，再发布内嵌了新 `build/update-mirrors.json` 的新版客户端。托管端的历史旧版本目录可按需清理，只需保留当前活跃版本目录和根目录的 `releases.json`。
 
-### Windows 钓鱼胶囊原型对照
+### Windows 原生灵动岛对照
 
-Windows 正式构建使用 Rust 原生业务和调试灵动岛。Direct2D 连续绘制失败后降级为只读 GDI 摘要，截图保护失败时安全隐藏。下列命令仅用于离线对照，使用独立的 WebView2 回放程序和实验性子窗口。完成后运行 `pnpm --dir client run build` 恢复正式前端资源。
+Windows 正式构建使用 Rust 原生业务和调试灵动岛。Direct2D 连续绘制失败后降级为只读 GDI 摘要，截图保护失败时安全隐藏。
 
-每次指定新目录。关闭其他编译和负载，在同一台机器上交替测量关闭、WebView 和原生胶囊。每轮检查可见状态和隐藏回执，回退不计原生样本。打开与重建时间含首次状态查询前的 500 毫秒及 IPC 往返，不能用来判定屏幕呈现延迟。采样按阶段保留原始值，精确空闲唤醒需另采 ETW 线程唤醒事件。若未采集则为 `null`，不以线程切换率替代。
+使用同一合成时钟交替运行纯账本和原生窗口，逐次核对可见检查点的四项指标。启动和恢复耗时包含进程通信，不能用于推断上屏延迟。空闲唤醒需另采 ETW。
 
 ```powershell
-pnpm --dir client install --frozen-lockfile
-pnpm --dir client run build --mode island-replay
-cargo build --manifest-path client/src-tauri/Cargo.toml --release --locked --example island_baseline --features island-replay
-$target = (cargo metadata --manifest-path client/src-tauri/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json).target_directory
-$exe = Join-Path $target 'release/examples/island_baseline.exe'
-uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --compare --without-trace --seconds 8 --repeat 3 --out .build/island-compare
+uv run --frozen --with psutil==7.2.2 --with pywin32==312 python scripts/island_baseline.py --exe $exe --compare --seconds 8 --repeat 3 --out .build/island-compare
 ```
 
-单独做故障试验时，以启用实验功能的桌面宿主启动钓鱼胶囊，分别在启动前设置 `MAAPETIT_CAPSULE_FAULT` 为 `init` 或 `device`。前者在首帧失败，后者在首次绘制成功后模拟后续绘制失败，可通过切换统计范围触发。检查连续三次失败后恢复原界面，核对窗口、锁定、位置、场次和焦点。完成后移除两个环境变量。对照脚本会清除故障注入。实际设备丢失、截图保护、跨屏、游戏最小化和八小时运行须单独复测。
+每轮的 `samples.json` 记录 Windows 版本、分阶段进程采样 samples 与账本核对 `ledger_checks`。`cpu_core_pct` 按单核计算，`switches_per_s` 是每秒上下文切换数。输出根目录的 `summary.json` 按模式汇总多轮结果，纯账本模式只保留账本核对。`--timeline` 单独分析已有时间线，不启动回放。

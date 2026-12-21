@@ -1,3 +1,4 @@
+import { trendCounts } from '@/utils/nativeIslandTrend';
 import { analysisPanel, initialAnalysis } from '@/utils/nativeIslandAnalysis';
 import { useEffect, useMemo, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
@@ -79,6 +80,10 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
     return {
       tabs: [{ title: t(today ? 'fishingIsland.speciesToday' : 'fishingIsland.speciesSession'),
         rows: species.length ? species : [t(today ? 'fishingIsland.emptyToday' : 'fishingIsland.emptySession')] }],
+      trendCounts: vm.hourlySlots.slice(-10).map(s => trendCounts(t, s.catches, s.failures)),
+      trendTitle: t('fishingIsland.trendTitle'), trendEmpty: t('fishingIsland.trendEmpty'), perHour: t('fishingIsland.perHour'),
+      trendLabels: [t('fishingIsland.seriesActual'), t('fishingIsland.seriesEst'),
+        t('fishingIsland.seriesCatches'), t('fishingIsland.seriesFails')],
       trend: vm.hourlySlots.slice(-10).map(s => [s.hour, s.cph, s.estimatedCph, s.catches, s.failures]),
     };
   }, [vm, today, t]);

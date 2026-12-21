@@ -13,11 +13,6 @@ use windows::{
 };
 
 // A temporary top-down DIB. Never keep an HDC or a selected bitmap across calls.
-#[cfg(feature = "island-replay")]
-pub fn present(hwnd: HWND, frame: &Capsule, pixels: &[u8]) -> Result<()> {
-    present_at(hwnd, frame, pixels, POINT::default())
-}
-
 pub fn present_at(hwnd: HWND, frame: &Capsule, pixels: &[u8], position: POINT) -> Result<()> {
     present_dib(hwnd, frame, Some(pixels), position)
 }

@@ -203,6 +203,20 @@ fn compose(
             }
             if let Some(drawer) = f.drawer.as_mut().filter(|_| fish) {
                 if tab == 0 {
+                    let labels = |key: &str, limit: usize| {
+                        source[key]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .take(limit)
+                            .map(|s| s.as_str().unwrap_or_default().chars().take(100).collect())
+                            .collect()
+                    };
+                    drawer.trend_counts = labels("trendCounts", 10);
+                    drawer.trend_title = source["trendTitle"].as_str().unwrap_or_default().into();
+                    drawer.trend_empty = source["trendEmpty"].as_str().unwrap_or_default().into();
+                    drawer.unit = source["perHour"].as_str().unwrap_or_default().into();
+                    drawer.trend_labels = labels("trendLabels", 4);
                     drawer.trend = numbers(&source["trend"], 0, 10);
                     drawer.hidden = host.input.hidden;
                     drawer.point = host.input.point;
