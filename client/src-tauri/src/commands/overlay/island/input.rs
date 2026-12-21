@@ -74,6 +74,7 @@ pub(super) struct Input {
     pub expanded: bool,
     pub extra: bool,
     wheel: i32,
+    pub scroll_hover: bool,
     fishing_active: bool,
     analysis: Analysis,
     analysis_dirty: bool,
@@ -428,6 +429,18 @@ impl Input {
                 && last.is_some_and(|(f, (x, y))| {
                     (*x..x.saturating_add(f.width as i32)).contains(&mouse.x)
                         && (*y..y.saturating_add(f.height as i32)).contains(&mouse.y)
+                });
+            self.scroll_hover = matches!(self.down, Some((_, _, Action::Thumb(_))))
+                || last.filter(|_| inside).is_some_and(|(f, (x, y))| {
+                    let scale = 484. / f.width as f32;
+                    f.drawer
+                        .as_ref()
+                        .and_then(|d| d.scrollbar())
+                        .is_some_and(|t| {
+                            let v = (mouse.y - y) as f32 * scale;
+                            (mouse.x - x) as f32 * scale >= 466.
+                                && (t.thumb..=t.thumb + t.length).contains(&v)
+                        })
                 });
             self.point = last.filter(|_| inside).and_then(|(f, (x, y))| {
                 let drawer = f.drawer.as_ref()?;

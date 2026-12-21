@@ -168,6 +168,9 @@ impl Host {
             }
             let hwnd = self.popup.as_ref().ok_or(E_FAIL)?.0;
             self.input.pump(hwnd, self.last.as_ref(), frame.locked)?;
+            if let Some(drawer) = frame.drawer.as_mut() {
+                drawer.scroll_hover = self.input.scroll_hover;
+            }
             if !IsWindow(Some(hwnd)).as_bool() {
                 return Err(E_FAIL.into());
             }

@@ -138,6 +138,7 @@ pub(crate) struct Drawer {
     pub count:usize,
     pub capacity:usize,
     pub status:String,
+    pub scroll_hover: bool,
     pub more:String,
 }
 

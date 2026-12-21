@@ -1206,16 +1206,17 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
             )?;
         }
         if let Some(t) = drawer.scrollbar() {
+            // Match the transparent track and neutral thumb of the WebView theme.
+            // Keep the pointer target wider than the visual mark.
+            let (width, alpha) = if drawer.scroll_hover {
+                (4., 0.64)
+            } else {
+                (2., 0.24)
+            };
             panel(
-                rect(470., t.top, 4., t.height),
-                2.,
-                color(muted, 0.15),
-                color(0, 0.),
-            );
-            panel(
-                rect(470., t.thumb, 4., t.length),
-                2.,
-                color(sky, 0.75),
+                rect(472. - width / 2., t.thumb, width, t.length),
+                width / 2.,
+                color(muted, alpha),
                 color(0, 0.),
             );
         }
