@@ -1,3 +1,4 @@
+import { analysisPanel, changeAnalysis, initialAnalysis } from '@/utils/nativeIslandAnalysis';
 import { useEffect, useMemo, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
@@ -18,6 +19,7 @@ import type { DebugTelemetryState } from '@/utils/debugOverlayModel';
 export function useNativeIslandSummary(enabled: boolean, active: boolean, run: string | null,
   harvest: HarvestActivity | null, theme: string, appTheme: string) {
   const { t, i18n } = useTranslation();
+  const [selection, select] = useState(initialAnalysis);
   const [today, setToday] = useState(false);
   const [fallback, setFallback] = useState(false);
   const [state, setState] = useState<{ response: FishingStatsResponse; owner?: string }>();
@@ -36,11 +38,12 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
     return () => { disposed = true; void off.then(fn => fn()); };
   }, [enabled]);
   useEffect(() => {
-    if (!fish) { setToday(false); return; }
+    if (!fish) { select(initialAnalysis); setToday(false); return; }
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let latest: DebugTelemetryState | null = null;
     const listeners = [
+      listen<number>('island-native-analysis', e => { if (!disposed) select(s => changeAnalysis(s, e.payload)); }),
       listen<boolean>('island-native-today', e => { if (!disposed) setToday(e.payload === true); }),
       listen<SessionCommit>('harvest-session-committed', e => { if (!disposed) loader.committed(e.payload); }),
       listen<{ commitScope?: string }>('fishing-stats-changed', e => { if (!disposed) loader.notify(e.payload?.commitScope); }),
@@ -74,6 +77,8 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
   const vm = useMemo(() => fish ? buildFishingOverlayViewModelForScope(
     run && state?.owner !== run ? null : state?.response ?? null, today ? 'today' : 'session', new Date(), run ?? state?.owner,
   ) : null, [fish, run, state, today, i18n.language]);
+  const analysis = useMemo(() => fish ? analysisPanel(run && state?.owner !== run ? null : state?.response ?? null, selection) : null,
+    [fish, state, run, selection]);
   const tabs = useMemo(() => {
     if (!vm) return [];
     const species = vm.species.slice(0, 512).map(item =>
@@ -116,7 +121,9 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
     const s = vm.activeSession;
     const delta = s?.deltaVsAvgPct;
     const num = (n: number) => n.toLocaleString(uiLanguage());
-    return { ...base, tabs, today, scene: 'fish', danger: live.danger,
+    return { ...base, tabs, today, analysis,
+      trend: vm.hourlySlots.slice(-10).map(s => [s.hour, s.cph, s.estimatedCph, s.catches, s.failures]),
+      scene: 'fish', danger: live.danger,
       session: today ? `今日累计 · ${vm.sessionsCount}场` : s ? `${s.modeLabel} · ${s.startedAtLabel} · ${s.durationLabel}` : '本次自动化待开始',
       version: s?.appVersion ? formatAppVersionTag(s.appVersion) : '',
       delta: delta == null ? '' : `较均${delta > 0 ? '+' : ''}${delta.toFixed(1)}%`,
@@ -127,5 +134,5 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
         vm.hasAnyPricedFish ? '≈' + num(vm.estimatedRevenue) : '—'],
       status: live.badge, detail: [live.detail, live.meta].filter(Boolean).join('  '),
       progress: live.progressPct / 100, accent: parseInt(live.accentHex.slice(1), 16) };
-  }, [enabled, fallback, theme, appTheme, harvest, vm, active, telemetry, today, tabs, t]);
+  }, [enabled, fallback, theme, appTheme, harvest, vm, active, telemetry, today, tabs, analysis, t]);
 }

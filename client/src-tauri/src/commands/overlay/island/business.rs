@@ -8,6 +8,16 @@ use super::super::{
 };
 use super::Host;
 
+fn numbers<const N: usize>(v: &serde_json::Value, start: usize, count: usize) -> Vec<[f32; N]> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .skip(start)
+        .take(count)
+        .map(|r| std::array::from_fn(|i| r[i].as_f64().unwrap_or_default().clamp(0., 1e8) as f32))
+        .collect()
+}
+
 pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
     if o.island_collapse_mode != "pinned-header" || o.island_auto_expand_on_fishing {
         return None;
@@ -53,27 +63,40 @@ pub(in crate::commands::overlay) fn tick(host: &mut Host, app: &tauri::AppHandle
         host.switch_scene(scene);
         let source = data;
         if host.input.expanded {
-            let tab = if scene == "fish" {
-                host.input.tab.min(1)
+            let fish = scene == "fish";
+            let analysis = &source["analysis"];
+            let tab = if fish {
+                analysis["tab"].as_u64().unwrap_or(0).min(3) as usize
             } else {
                 0
             };
             let tabs = &source["tabs"];
-            let controls = tabs
-                .as_array()
-                .into_iter()
-                .flatten()
-                .take(2)
-                .enumerate()
-                .filter_map(|(i, t)| Some((t["title"].as_str()?.to_owned(), tab == i)))
-                .collect();
-            let rows = tabs[tab]["rows"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .take(512)
-                .filter_map(|r| Some((r.as_str()?.chars().take(160).collect(), false)))
-                .collect();
+            let controls = if fish {
+                ["实时趋势", "场次对比", "版本对比", "策略分析"]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| (label.to_string(), i == tab))
+                    .collect()
+            } else {
+                tabs.as_array()
+                    .into_iter()
+                    .flatten()
+                    .take(2)
+                    .enumerate()
+                    .filter_map(|(i, t)| Some((t["title"].as_str()?.to_owned(), tab == i)))
+                    .collect()
+            };
+            let rows = if tab == 0 {
+                &tabs[0]["rows"]
+            } else {
+                &analysis["rows"]
+            }
+            .as_array()
+            .into_iter()
+            .flatten()
+            .take(512)
+            .filter_map(|r| Some((r.as_str()?.chars().take(160).collect(), false)))
+            .collect();
             host.drawer(
                 &mut f,
                 controls,
@@ -81,6 +104,26 @@ pub(in crate::commands::overlay) fn tick(host: &mut Host, app: &tauri::AppHandle
                 false,
                 source["more"].as_str().unwrap_or("…"),
             );
+            if let Some(drawer) = f.drawer.as_mut().filter(|_| fish) {
+                if tab == 0 {
+                    drawer.trend = numbers(&source["trend"], 0, 10);
+                    drawer.hidden = host.input.hidden;
+                    drawer.point = host.input.point;
+                    drawer.filters = vec![tabs[0]["title"].as_str().unwrap_or("鱼种").to_owned()];
+                    f.height += 188;
+                } else {
+                    drawer.filters = analysis["filters"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .take(3)
+                        .filter_map(|s| Some(s.as_str()?.chars().take(50).collect()))
+                        .collect();
+                    drawer.bars = numbers(&analysis["bars"], host.input.page * 8, 8);
+                    f.height += 32;
+                }
+                f.height = f.height.max(438);
+            }
         }
     }
     let anchor = if o.is_desktop_mode() {

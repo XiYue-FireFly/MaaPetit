@@ -55,6 +55,13 @@ pub(crate) enum Panel {
 
 #[derive(Clone, PartialEq,Default)]
 pub(crate) struct Drawer {
+    pub details: Vec<String>,
+    pub selection: Option<(String,String)>,
+    pub filters: Vec<String>,
+    pub trend: Vec<[f32;5]>,
+    pub bars: Vec<[f32;2]>,
+    pub hidden: u8,
+    pub point: Option<usize>,
     pub top:u32,
     pub debug:bool,
     pub controls:Vec<(String,bool)>,

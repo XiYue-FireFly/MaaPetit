@@ -44,6 +44,35 @@ fn matches_success(e: &Value, failed: &Value) -> bool {
             || e["outcome"] == "completed")
 }
 
+fn event_path(e: &Value) -> String {
+    let time = e["at"]
+        .as_i64()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map(|t| {
+            t.with_timezone(&chrono::Local)
+                .format("%H:%M:%S%.3f")
+                .to_string()
+        })
+        .unwrap_or_default();
+    let task = e["task_id"]
+        .as_u64()
+        .map(|id| format!("#{id}"))
+        .unwrap_or_default();
+    [
+        time.as_str(),
+        e["instance"].as_str().unwrap_or_default(),
+        task.as_str(),
+        node(e).unwrap_or_default(),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect::<Vec<_>>()
+    .join("  /  ")
+    .chars()
+    .take(160)
+    .collect()
+}
+
 fn describe(event: &Value) -> (String, bool) {
     let issue = is_issue(event);
     let text = ["source", "message", "node", "name", "action", "error"]
@@ -157,6 +186,13 @@ pub(in crate::commands::overlay) fn tick(
             live = crate::debug_trace::snapshot();
             &live
         };
+        host.input.filters.poll(events);
+        let (events, gaps) = host
+            .input
+            .filters
+            .archive
+            .as_ref()
+            .map_or((events, *gaps), |a| (&a.2, 0));
         let current: Vec<_> = events.iter().rev().take(1).cloned().collect();
         let mut f = make_frame(o, &current, events.len());
         f.height = 76;
@@ -164,6 +200,15 @@ pub(in crate::commands::overlay) fn tick(
         let zh = o.language.as_deref().unwrap_or("zh").starts_with("zh");
         let tr = |cn: &str, en: &str| if zh { cn.to_owned() } else { en.to_owned() };
         let frozen = host.input.frozen.is_some();
+        let archived = host.input.filters.archive.is_some();
+        if archived || frozen {
+            let mode = if archived {
+                tr("归档回放", "Archive")
+            } else {
+                tr("已冻结", "Frozen")
+            };
+            f.status = format!("{mode}    ·    {}", events.len());
+        }
         if let Some(rx) = host.input.export.as_ref() {
             match rx.try_recv() {
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -184,18 +229,21 @@ pub(in crate::commands::overlay) fn tick(
         };
         let controls = vec![
             (
-                if frozen {
+                if archived {
+                    tr("返回实时", "Live")
+                } else if frozen {
                     tr("恢复", "Resume")
                 } else {
                     tr("冻结", "Freeze")
                 },
-                frozen,
+                frozen || archived,
             ),
             (tr("异常", "Issues"), host.input.issues),
             (tr("失败回放", "Failures"), host.input.replay),
             (label, host.input.export.is_some()),
         ];
         let mut rows = Vec::new();
+        let mut details = Vec::new();
         // Build index references first. Do not format 2048 offscreen entries every tick.
         let indices: Vec<_> = events
             .iter()
@@ -204,13 +252,13 @@ pub(in crate::commands::overlay) fn tick(
             .filter(|(_, e)| {
                 (!host.input.replay || crate::debug_incidents::is_failure(e))
                     && (!host.input.issues || is_issue(e))
+                    && host.input.filters.matches(e)
             })
             .map(|(i, _)| i)
             .collect();
         if host.input.pending == Some(Action::Export) {
             host.input.pending = None;
             if !indices.is_empty() && host.input.export.is_none() {
-                let gaps = *gaps;
                 let selection: Vec<_> = indices.iter().rev().map(|&i| events[i].clone()).collect();
                 let (tx, rx) = std::sync::mpsc::sync_channel(1);
                 host.input.export = Some(rx);
@@ -235,10 +283,12 @@ pub(in crate::commands::overlay) fn tick(
                         && e["task_id"].is_number()
                         && item["task_id"] == e["task_id"]
                     {
+                        details.push(event_path(item));
                         rows.push(describe(item));
                     }
                 }
             }
+            details.push(event_path(e));
             let (text, issue) = describe(e);
             rows.push((format!("#{}  {}", e["cursor"], text), issue));
             if host.input.replay {
@@ -247,6 +297,7 @@ pub(in crate::commands::overlay) fn tick(
                     .rev()
                     .find(|prior| matches_success(prior, e))
                 {
+                    details.push(event_path(ok));
                     rows.push((
                         format!(
                             "{} #{}  {}",
@@ -257,6 +308,7 @@ pub(in crate::commands::overlay) fn tick(
                         false,
                     ));
                 } else {
+                    details.push(String::new());
                     rows.push((
                         tr("缓存内无同节点成功记录", "No matching success in cache"),
                         false,
@@ -267,10 +319,28 @@ pub(in crate::commands::overlay) fn tick(
         if rows.is_empty() {
             rows.push((tr("暂无匹配事件", "No matching events"), false));
         }
+        let total = events.len();
         host.drawer(&mut f, controls, rows, true, &tr("更多", "More"));
+        f.height = 438;
         host.input.page = selected_page;
         if let Some(drawer) = &mut f.drawer {
-            drawer.page = format!("{} / {}", selected_page + 1, pages);
+            drawer.details = details;
+            drawer.selection = host.input.selection.clone().or_else(|| {
+                drawer.rows.first().map(|r| {
+                    (
+                        r.0.clone(),
+                        drawer.details.first().cloned().unwrap_or_default(),
+                    )
+                })
+            });
+            drawer.filters = host.input.filters.labels(zh);
+            drawer.page = format!(
+                "{} / {}     ·     {} / {}",
+                selected_page + 1,
+                pages,
+                indices.len(),
+                total
+            );
         }
         f
     } else {

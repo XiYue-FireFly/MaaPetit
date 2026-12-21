@@ -13,6 +13,10 @@ pub(super) enum Action {
     More,
     Scope(bool),
     Tab(usize),
+    Analysis(usize),
+    Series(u8),
+    Filter(usize),
+    Inspect(usize),
     Scroll(i32),
     Drag(i32, i32),
     Freeze,
@@ -33,7 +37,11 @@ pub(super) struct Input {
     pub suppress_hover: bool,
     pub page: usize,
     pub tab: usize,
+    pub point: Option<usize>,
+    pub hidden: u8,
 
+    pub selection: Option<(String, String)>,
+    pub filters: super::filters::Filters,
     pub issues: bool,
     pub replay: bool,
     pub export: Option<std::sync::mpsc::Receiver<bool>>,
@@ -47,6 +55,37 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
     if let Some(drawer) = &f.drawer {
         let row = y - drawer.top as i32;
         if row >= 0 {
+            if drawer.debug && row >= 64 {
+                return Action::Inspect(((row - 69).max(0) / 23) as usize);
+            }
+            if drawer.debug && (32..64).contains(&row) {
+                return Action::Filter(((x - 15).clamp(0, 453) * 5 / 454) as usize);
+            }
+            if !drawer.debug && drawer.controls.len() == 4 {
+                if row < 36 {
+                    return Action::Analysis(((x - 15).clamp(0, 453) / 114) as usize);
+                }
+                if row
+                    >= (f.height as f64 * 484. / f.width as f64).round() as i32
+                        - drawer.top as i32
+                        - 28
+                {
+                    return match x {
+                        0..=173 => Action::Scroll(-1),
+                        174..=309 => Action::Scroll(1),
+                        _ => Action::More,
+                    };
+                }
+                if drawer.controls[0].1 && (40..68).contains(&row) && x >= 134 {
+                    return Action::Series(((x - 134) / 84).min(3) as u8);
+                }
+                if !drawer.controls[0].1 && row < 67 && !drawer.filters.is_empty() {
+                    return Action::Analysis(
+                        4 + ((x - 15).clamp(0, 453) as usize * drawer.filters.len() / 454),
+                    );
+                }
+                return Action::Expand;
+            }
             return if row >= 32 {
                 Action::Expand
             } else if x >= 398 {
@@ -79,9 +118,22 @@ pub(super) fn hit(f: &Capsule, x: i32, y: i32) -> Action {
 
 impl Input {
     pub fn update(&mut self, a: Action) {
+        if matches!(
+            a,
+            Action::Filter(_)
+                | Action::Expand
+                | Action::Replay
+                | Action::Issues
+                | Action::Scroll(_)
+                | Action::Freeze
+        ) {
+            self.selection = None;
+        }
         match a {
+            Action::Inspect(_) => self.auto = false,
             Action::Expand => {
                 if self.expanded {
+                    self.filters = Default::default();
                     self.frozen = None;
                     self.issues = false;
                     self.replay = false;
@@ -91,6 +143,15 @@ impl Input {
                 self.hover = None;
                 self.auto = false;
                 self.page = 0;
+            }
+            Action::Analysis(_) => {
+                self.pending = Some(a);
+                self.page = 0;
+                self.auto = false;
+            }
+            Action::Series(i) => {
+                self.auto = false;
+                self.hidden ^= 1 << i;
             }
             Action::Tab(i) => {
                 self.tab = i;
@@ -104,6 +165,16 @@ impl Input {
                 self.page = self.page.saturating_add_signed(n as isize)
             }
             Action::Scroll(_) => {}
+            Action::Filter(index) => {
+                self.auto = false;
+                self.page = 0;
+                self.filters.action = Some(index);
+                if index == 4 {
+                    self.frozen = None;
+                    self.issues = false;
+                    self.replay = false;
+                }
+            }
             Action::Issues => {
                 self.auto = false;
                 self.issues = !self.issues;
@@ -121,6 +192,12 @@ impl Input {
             }
             Action::Freeze => {
                 self.auto = false;
+                if self.filters.archive.is_some() {
+                    self.filters = Default::default();
+                    self.frozen = None;
+                    self.page = 0;
+                    return;
+                }
                 self.frozen = if self.frozen.is_some() {
                     None
                 } else {
@@ -176,6 +253,15 @@ impl Input {
                     (*x..x.saturating_add(f.width as i32)).contains(&mouse.x)
                         && (*y..y.saturating_add(f.height as i32)).contains(&mouse.y)
                 });
+            self.point = last.filter(|_| inside).and_then(|(f, (x, y))| {
+                let drawer = f.drawer.as_ref()?;
+                let n = drawer.trend.len().checked_sub(1)?;
+                let scale = 484. / f.width as f64;
+                let u = (mouse.x - x) as f64 * scale;
+                let v = (mouse.y - y) as f64 * scale - drawer.top as f64;
+                ((40.0..=444.0).contains(&u) && (68.0..=179.0).contains(&v))
+                    .then(|| (((u - 61.) / 362.).clamp(0., 1.) * n as f64).round() as usize)
+            });
             if !inside && self.down.is_none() {
                 self.suppress_hover = false;
                 self.hover = None;
@@ -201,10 +287,16 @@ impl Input {
                 self.auto = true;
                 self.expanded = true;
             }
+            self.filters.keyboard(hwnd, allowed)?;
             let mut msg = MSG::default();
             for _ in 0..64 {
                 if !PeekMessageW(&mut msg, Some(hwnd), 0, 0, PM_REMOVE).as_bool() {
                     break;
+                }
+                if msg.hwnd != hwnd {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                    continue;
                 }
                 let Some((f, pos)) = last else {
                     DispatchMessageW(&msg);
@@ -232,6 +324,15 @@ impl Input {
                                     .map_or_else(|| hit(f, x, y), |(a, b)| Action::Drag(a, b));
                                 self.cancel(hwnd);
                                 if matches!(action, Action::Drag(..)) || pressed == action {
+                                    if let (Action::Inspect(i), Some(drawer)) = (action, &f.drawer)
+                                    {
+                                        if let Some((label, _)) = drawer.rows.get(i) {
+                                            self.selection = Some((
+                                                label.clone(),
+                                                drawer.details.get(i).cloned().unwrap_or_default(),
+                                            ));
+                                        }
+                                    }
                                     self.update(action);
                                 }
                             }
@@ -274,6 +375,10 @@ impl Host {
         let Some((frame, _)) = &self.last else {
             return;
         };
+        if let Action::Analysis(index) = a {
+            let _ = app.emit_to("main", "island-native-analysis", index);
+            return;
+        }
         if let Action::Scope(today) = a {
             let _ = app.emit_to("main", "island-native-today", today);
             return;

@@ -209,6 +209,8 @@ fn diagnostic_selection_is_bounded_and_not_shared() {
     assert_eq!(hit(&f, 110, 90), Action::Issues);
     assert_eq!(hit(&f, 185, 90), Action::Replay);
     assert_eq!(hit(&f, 270, 90), Action::Export);
+    assert_eq!(hit(&f, 318, 120), Action::Filter(3));
+    assert_eq!(hit(&f, 300, 174), Action::Inspect(1));
     host.input.update(Action::Expand);
     host.input.update(Action::Freeze);
     assert!(host.input.frozen.is_some());
@@ -218,4 +220,75 @@ fn diagnostic_selection_is_bounded_and_not_shared() {
     assert!(host.input.pending.is_none());
     host.input.update(Action::Expand);
     assert!(!host.input.issues && !host.input.replay && host.input.frozen.is_none());
+}
+
+#[test]
+fn analysis_actions_follow_drawer_and_dpi() {
+    use input::{hit, Action};
+    let mut host = Host::default();
+    let mut f = business::frame(&fixture("fish", "dark")).unwrap();
+    host.drawer(
+        &mut f,
+        vec![("trend".into(), true); 4],
+        vec![],
+        false,
+        "more",
+    );
+    f.width = 726;
+    f.height = 657;
+    let drawer = f.drawer.as_mut().unwrap();
+    drawer.trend = vec![[1., 2., 3., 4., 5.], [2., 1., 4., 3., 1.]];
+    assert_eq!(hit(&f, 400, 135), Action::Analysis(3));
+    assert_eq!(hit(&f, 235, 167), Action::Series(1));
+    assert_eq!(hit(&f, 445, 430), Action::More);
+    assert!(native::render(&f).is_ok());
+}
+
+#[test]
+#[ignore = "requires two physical Windows monitors"]
+fn live_two_monitors() {
+    use windows::Win32::UI::HiDpi::{
+        SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    // Dedicated ignored test thread. Restore its awareness on exit.
+    unsafe {
+        let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let far = x + GetSystemMetrics(SM_CXVIRTUALSCREEN) - 1;
+        let bottom = y + GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1;
+        let area = super::super::work_area_for_point;
+        let first = area(x, y);
+        let second = area(far, bottom);
+        assert_ne!((first.left, first.top), (second.left, second.top));
+        let mut host = Host::default();
+        let start = GetForegroundWindow();
+        for rect in [first, second, first] {
+            for _ in 0..2 {
+                let f = business::frame(&fixture("fish", "dark")).unwrap();
+                host.show(f, rect, None, true, |w, _, _| (rect.right - w, rect.top))
+                    .unwrap();
+            }
+            let hwnd = host.popup.as_ref().unwrap().0;
+            let mut r = windows::Win32::Foundation::RECT::default();
+            GetWindowRect(hwnd, &mut r).unwrap();
+            let dpi = GetDpiForWindow(hwnd);
+            eprintln!(
+                "dpi={dpi} width={} bounds={},{}",
+                r.right - r.left,
+                r.left,
+                r.right
+            );
+            assert!(
+                r.left >= rect.left
+                    && r.right <= rect.right
+                    && r.top >= rect.top
+                    && r.bottom <= rect.bottom
+            );
+            assert_eq!(r.right - r.left, (484. * dpi as f64 / 96.).round() as i32);
+            assert_eq!(GetForegroundWindow(), start);
+        }
+        host.hide();
+        let _ = SetThreadDpiAwarenessContext(previous);
+    }
 }

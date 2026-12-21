@@ -13,6 +13,7 @@ use windows::{
 
 pub(super) mod business;
 pub(super) mod diagnostics;
+mod filters;
 mod input;
 
 pub(super) fn enabled() -> bool {
@@ -98,6 +99,7 @@ impl Host {
             rows: visible,
             page: format!("{} / {}", self.input.page + 1, pages),
             more: more.to_owned(),
+            ..Default::default()
         });
     }
     pub(super) fn show(
@@ -154,7 +156,8 @@ impl Host {
             self.scale = scale;
             let fit = scale
                 .min(anchor.width() as f64 / 484.)
-                .min(anchor.height() as f64 / frame.height as f64);
+                .min(anchor.height() as f64 / frame.height as f64)
+                .min(1024. / frame.height as f64);
             frame.width = (484. * fit).round() as u32;
             frame.height = (frame.height as f64 * fit).round() as u32;
             if !frame.valid() {
