@@ -52,7 +52,7 @@ fn version(row: &Value) -> String {
     }
 }
 pub fn game_day(now: DateTime<Utc>) -> String {
-    (now + Duration::hours(8)).format("%Y-%m-%d").to_string()
+    (now + Duration::hours(2)).format("%Y-%m-%d").to_string()
 }
 pub fn owned<'a>(doc: &'a Value, run: &str) -> Option<&'a Value> {
     let rows = doc["sessions"].as_array()?;
@@ -349,3 +349,4 @@ impl Selection {
 
 #[cfg(test)]
 mod tests;
+
