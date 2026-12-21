@@ -110,7 +110,6 @@ pub struct Drawer {
     pub selection: Option<(String, String)>,
     pub filters: Vec<String>,
     pub trend: Vec<[f32; 5]>,
-    pub trend_counts: Vec<String>,
     pub trend_title: String,
     pub trend_empty: String,
     pub unit: String,

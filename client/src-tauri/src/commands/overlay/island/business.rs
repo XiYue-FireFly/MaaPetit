@@ -212,7 +212,6 @@ fn compose(
                             .map(|s| s.as_str().unwrap_or_default().chars().take(100).collect())
                             .collect()
                     };
-                    drawer.trend_counts = labels("trendCounts", 10);
                     drawer.trend_title = source["trendTitle"].as_str().unwrap_or_default().into();
                     drawer.trend_empty = source["trendEmpty"].as_str().unwrap_or_default().into();
                     drawer.unit = source["perHour"].as_str().unwrap_or_default().into();
