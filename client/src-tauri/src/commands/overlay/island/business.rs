@@ -150,17 +150,28 @@ pub(in crate::commands::overlay) fn tick(
                     .filter_map(|t| Some((t["title"].as_str()?.to_owned(), true)))
                     .collect()
             };
-            let rows = if tab == 0 {
-                &tabs[0]["rows"]
+            let pair = if tab == 1 {
+                host.comparison.project(&analysis["pair"])
             } else {
-                &analysis["rows"]
-            }
-            .as_array()
-            .into_iter()
-            .flatten()
-            .take(512)
-            .filter_map(|r| Some((r.as_str()?.chars().take(160).collect(), false)))
-            .collect();
+                host.comparison = Default::default();
+                None
+            };
+            let (rows, bars) = if let Some(pair) = pair {
+                pair
+            } else {
+                let rows = if tab == 0 {
+                    &tabs[0]["rows"]
+                } else {
+                    &analysis["rows"]
+                }
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(512)
+                .filter_map(|r| Some((r.as_str()?.chars().take(160).collect(), false)))
+                .collect();
+                (rows, Vec::new())
+            };
             host.drawer(
                 &mut f,
                 controls,
@@ -183,11 +194,13 @@ pub(in crate::commands::overlay) fn tick(
                         .take(3)
                         .filter_map(|s| Some(s.as_str()?.chars().take(50).collect()))
                         .collect();
-                    drawer.bars = numbers(&analysis["bars"], host.input.page * 8, 8);
+                    drawer.bars = bars;
                     f.height += 32;
                 }
                 f.height = f.height.max(438);
             }
+        } else {
+            host.comparison = Default::default();
         }
     }
     let anchor = if o.is_desktop_mode() {

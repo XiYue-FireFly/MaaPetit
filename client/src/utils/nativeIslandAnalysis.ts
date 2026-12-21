@@ -1,11 +1,9 @@
-import { buildSessionPairComparison, buildVersionComparison, extractComparableSessions, formatAppVersionTag } from './fishingComparison';
+import { buildVersionComparison, extractComparableSessions, formatAppVersionTag } from './fishingComparison';
 import { compareStrategies, minimum, strategyScopes } from './fishingStrategy';
 import type { FishingStatsResponse } from './fishingStats';
 
 const modes = ['all', 'coastal', 'bazaar_bridge', 'inland_lake', 'spot', 'assist'] as const;
 const labels = ['全部', '海岸', '街市', '鱼塘', '定点', '常驻'];
-const metrics = { cph: '效率 /时', catchRatePct: '上鱼率 %', failRatePct: '失败率 %',
-  revenuePerHour: '收益 /时', catches: '渔获', durationMins: '时长 /分' };
 const signed = (n: number | null) => n == null ? '—' : (n > 0 ? '+' : '') + n.toFixed(1) + '%';
 
 export const initialAnalysis = { tab: 0, mode: 0, a: 0, b: 1, scope: 0, goal: 0, view: 0, today: false };
@@ -47,9 +45,8 @@ export function analysisPanel(stats: FishingStatsResponse | null, s: typeof init
   if (count < 2) return { tab, filters, rows: ['需至少两场记录才能对比'] };
   const a = sessions[s.a % count];
   const b = sessions[(s.b % count === s.a % count ? s.b + 1 : s.b) % count];
-  const pair = buildSessionPairComparison(a, b);
+  // Only numeric fields enter the pair. Existing compact labels stay in the filters.
   return { tab, filters: [...filters, 'A  ' + a.compactLabel, 'B  ' + b.compactLabel],
-    rows: pair.metrics.map(m => [metrics[m.key], m.valueA.toFixed(1), m.valueB.toFixed(1),
-      m.key.endsWith('Pct') ? m.delta.toFixed(1) + ' pt' : signed(m.deltaPct)].join('   ·   ')),
-    bars: pair.metrics.map(m => [m.barPctA, m.barPctB]) };
+    rows: [], pair: [a, b].map(({ catches, casts, failures, durationSecs, estimatedRevenue, cph }) =>
+      ({ catches, casts, failures, durationSecs, estimatedRevenue, cph })) };
 }

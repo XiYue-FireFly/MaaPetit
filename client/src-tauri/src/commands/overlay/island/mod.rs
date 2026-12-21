@@ -12,6 +12,7 @@ use windows::{
 };
 
 pub(super) mod business;
+mod comparison;
 pub(super) mod diagnostics;
 mod filters;
 mod input;
@@ -43,6 +44,7 @@ pub(super) struct Host {
     fallback: bool,
     rebuild_attempted: bool,
     input: input::Input,
+    comparison: comparison::Cache,
     scale: f64,
 }
 
@@ -54,6 +56,7 @@ impl Host {
             self.input.cancel(popup.0);
         }
         self.input.pending = None;
+        self.comparison = Default::default();
         self.last = None;
         self.protected = None;
     }
@@ -77,6 +80,7 @@ impl Host {
     }
     pub(super) fn hide(&mut self) {
         self.input = Default::default();
+        self.comparison = Default::default();
         self.popup.take();
         self.last = None;
         self.protected = None;
@@ -92,6 +96,7 @@ impl Host {
         // Never hit-test queued pointer messages against the old drawer.
         self.last = None;
         self.input = Default::default();
+        self.comparison = Default::default();
         self.input.scene = scene.to_owned();
         if scene == "fish" {
             self.input.update(input::Action::Scope(false));

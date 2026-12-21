@@ -12,9 +12,14 @@ function data(n: number) {
   return { stats: { days: { '2026-01-01': { sessions } } } } as FishingStatsResponse;
 }
 
-it('projects all six session metrics and switches comparison modes', () => {
+it('sends only two numeric session samples and switches comparison modes', () => {
   const s = { ...initialAnalysis, tab: 1 };
-  expect(analysisPanel(data(4), s)?.rows).toHaveLength(6);
+  const result = analysisPanel(data(4), { ...s, a: 0, b: 2 });
+  expect(result?.pair).toEqual(expect.arrayContaining([8, 10].map((catches, i) => ({
+    catches, casts: i ? 20 : 10, failures: 0, durationSecs: 300, estimatedRevenue: 0, cph: catches * 12,
+  }))));
+  expect(result?.pair).toHaveLength(2);
+  expect(analysisPanel(data(1), s)?.rows).toEqual(['需至少两场记录才能对比']);
   expect(analysisPanel(data(4), { ...s, mode: 1 })?.rows).toEqual(['暂无可对比场次']);
   expect(analysisPanel(data(4), { ...s, tab: 2 })?.rows).toHaveLength(4);
   expect(analysisPanel(null, initialAnalysis)).toBeNull();
