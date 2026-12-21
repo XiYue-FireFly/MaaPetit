@@ -192,18 +192,22 @@ fn ensure_coordinator_running(app: &AppHandle) {
             let mut host = super::super::island::Host::default();
             #[cfg(windows)]
             let mut request = super::model::NativeRequest::default();
+            #[cfg(windows)]
+            let mut feed = super::super::island::feed::Feed::default();
+            #[cfg(windows)]
+            let mut resident = super::super::island::resident::Resident::default();
             loop {
                 let existing = app_handle.get_webview_window(OVERLAY_WINDOW_LABEL);
                 let window_exists = existing.is_some();
 
                 #[cfg(windows)]
                 if !window_exists {
-                    if let Some(telemetry) = super::super::island::business::tick(&mut host, &app_handle, &mut request) {
+                    if let Some(telemetry) = super::super::island::business::tick(&mut host, &app_handle, &mut request, &mut feed, &mut resident) {
                         if telemetry != last_island_telemetry {
                             super::super::debug::set_fishing_island_telemetry_consumer(&app_handle, telemetry);
                             last_island_telemetry = telemetry;
                         }
-                        std::thread::sleep(std::time::Duration::from_millis(55));
+                        std::thread::sleep(std::time::Duration::from_millis(if feed.pending() { 10 } else { 55 }));
                         continue;
                     }
                 }

@@ -150,6 +150,7 @@ struct TelemetryBuffer {
     udp_port: Option<u16>,
     udp_stop: Option<Arc<AtomicBool>>,
     udp_generation: u64,
+    state_revision: u64,
     active_generation: Option<u64>,
     diagnostics_consumer: bool,
     debug_consumer: bool,
@@ -158,12 +159,20 @@ struct TelemetryBuffer {
     logs: VecDeque<serde_json::Value>,
 }
 
+#[cfg(windows)]
+pub(super) fn latest_island_state(after: Option<u64>) -> (u64, Option<serde_json::Value>) {
+    let buffer = lock_telemetry();
+    let changed = after.is_some_and(|seq| seq != buffer.state_revision);
+    (buffer.state_revision, if changed { buffer.latest_state.clone() } else { None })
+}
+
 impl Default for TelemetryBuffer {
     fn default() -> Self {
         Self {
             udp_port: None,
             udp_stop: None,
             udp_generation: 0,
+            state_revision: 0,
             active_generation: None,
             diagnostics_consumer: false,
             debug_consumer: false,
@@ -395,6 +404,7 @@ fn ingest_udp_packet(
     match kind {
         "harvest" => (PacketKind::Harvest, Some(val)),
         "state" => {
+            buf.state_revision = buf.state_revision.wrapping_add(1);
             buf.latest_state = Some(val.clone());
             (PacketKind::State, Some(val))
         }
@@ -471,7 +481,8 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
                             match kind {
                                 PacketKind::Harvest => {
                                     if send_island {
-                                        let _ = app_handle.emit_to("main", "harvest-island", &payload);
+                                        #[cfg(windows)]
+                                        super::island::resident::packet(payload);
                                     }
                                     // Ephemeral scene data does not belong in debug traces.
                                     continue;
@@ -487,9 +498,6 @@ fn ensure_udp_receiver_running(app: &AppHandle) {
                                             "debug-overlay-telemetry",
                                             &payload,
                                         );
-                                    }
-                                    if send_island {
-                                        let _ = app_handle.emit_to("main", "island-native-telemetry", &payload);
                                     }
                                 }
                                 PacketKind::Log => {

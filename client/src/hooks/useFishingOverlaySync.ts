@@ -1,11 +1,10 @@
-import { useNativeIslandSummary } from './useNativeIslandSummary';
+import { useIslandResources } from './useIslandResources';
 import { useEffect, useMemo, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useShallow } from 'zustand/react/shallow';
 
-import { useHarvestIsland } from './useHarvestIsland';
-import type { HarvestActivity } from '@/utils/harvestIsland';
+import { useExplorationStore } from '@/services/explorationService';
 import { useAppStore } from '@/stores/appStore';
 import type { TaskRunStatus } from '@/stores/types';
 import type { FishingOverlayShowMode } from '@/types/config';
@@ -116,9 +115,8 @@ interface FishingOverlaySyncPayload {
   headerHeight: number;
   fishingActive: boolean;
   fishingRunId: string | null;
-  nativeSummary: ReturnType<typeof useNativeIslandSummary>;
+  nativeSummary: ReturnType<typeof useIslandResources>;
   watchHarvest: boolean;
-  harvest: HarvestActivity | null;
   preview: boolean;
   previewResetNonce: number;
   language: string;
@@ -199,16 +197,16 @@ export function useFishingOverlaySync(ready: boolean) {
   const fishingTask = useMemo(() => activeTaskState && fishingInstance(activeTaskState), [activeTaskState]);
   const fishingTaskActive = !!fishingTask;
 
-  const { watchHarvest, harvest, residentFishing, runId } = useHarvestIsland(
-    trackActive && fishingOverlay.uiMode === 'dynamic-island' && !fishingTaskActive && !fishingOverlayPreview,
-  );
-  const fishingActive = fishingTaskActive || residentFishing;
-  const fishingRunId = fishingTask?.activeRunId ?? (residentFishing ? runId : null) ?? null;
+  const residentRun = useExplorationStore(state => state.enabled && state.status === 'running' ? state.runId ?? '' : null);
+  const watchHarvest = trackActive && fishingOverlay.uiMode === 'dynamic-island' &&
+    !fishingTaskActive && !fishingOverlayPreview && residentRun !== null;
+  const fishingActive = fishingTaskActive;
+  const fishingRunId = fishingTask?.activeRunId ?? (watchHarvest ? residentRun || null : null);
 
-  const nativeSummary = useNativeIslandSummary(
+  const nativeSummary = useIslandResources(
     trackActive && fishingOverlay.uiMode === 'dynamic-island' &&
-      (fishingOverlayPreview || fishingOverlay.showMode === 'always' || fishingActive || !!harvest),
-    fishingActive, fishingRunId, fishingActive ? null : harvest, fishingOverlay.islandTheme, theme,
+      (fishingOverlayPreview || fishingOverlay.showMode === 'always' || fishingActive || watchHarvest),
+    fishingOverlay.islandTheme, theme,
   );
 
   // 监听悬浮窗内的交互回写（仅在 Windows 桌面端且悬浮窗开启时挂载，关闭时零订阅开销）
@@ -286,7 +284,7 @@ export function useFishingOverlaySync(ready: boolean) {
     const visible = shouldShowFishingOverlay(
       fishingOverlay.enabled,
       fishingOverlay.showMode,
-      fishingActive || harvest !== null,
+      fishingActive,
       preview,
     );
 
@@ -308,7 +306,6 @@ export function useFishingOverlaySync(ready: boolean) {
       fishingRunId,
       watchHarvest,
       nativeSummary,
-      harvest,
       preview,
       previewResetNonce: fishingOverlayPreviewResetNonce,
       language,
@@ -331,7 +328,6 @@ export function useFishingOverlaySync(ready: boolean) {
     fishingRunId,
     watchHarvest,
     nativeSummary,
-    harvest,
     language,
     theme,
   ]);

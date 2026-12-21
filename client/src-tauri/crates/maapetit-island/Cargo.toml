@@ -8,6 +8,7 @@ publish = false
 island-replay = []
 
 [dependencies]
+chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

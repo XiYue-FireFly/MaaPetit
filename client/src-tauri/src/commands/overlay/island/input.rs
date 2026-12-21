@@ -8,38 +8,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 
 pub(super) use maapetit_island::input::{hit, Action};
 
-// Fold every click before publishing one absolute selection per message pump.
-// A second filter click must not overwrite the first, or a pending drag/lock.
-#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
-struct Analysis {
-    tab: u8,
-    mode: u8,
-    b: u64,
-    scope: u32,
-    goal: u8,
-    view: u32,
-    today: bool,
-}
-
-impl Analysis {
-    fn change(&mut self, index: usize) {
-        match (self.tab, index) {
-            (_, 0..=3) => self.tab = index as u8,
-            (3, 4) => {
-                self.scope = self.scope.wrapping_add(1);
-                self.view = 0;
-            }
-            (3, 5) => self.goal ^= 1,
-            (3, 6) => self.view = self.view.wrapping_add(1),
-            (1 | 2, 4) => {
-                self.mode = (self.mode + 1) % 6;
-                self.b = 0;
-            }
-
-            _ => {}
-        }
-    }
-}
+use maapetit_island::data::Selection as Analysis;
 
 type TraceSnapshot = (Vec<std::sync::Arc<serde_json::Value>>, u64);
 
@@ -57,8 +26,7 @@ pub(super) struct Input {
     wheel: i32,
     pub scroll_hover: bool,
     fishing_active: bool,
-    analysis: Analysis,
-    analysis_dirty: bool,
+    pub(super) analysis: Analysis,
     pub hover: Option<std::time::Instant>,
     pub auto: bool,
     pub suppress_hover: bool,
@@ -172,27 +140,23 @@ impl Input {
                     _ => unreachable!(),
                 }
                 self.offset = 0;
-                self.analysis_dirty = true;
                 self.auto = false;
             }
             Action::Mode(mode) => {
                 self.analysis.mode = mode;
                 self.analysis.b = 0;
                 self.offset = 0;
-                self.analysis_dirty = true;
                 self.auto = false;
                 self.offset = 0;
             }
             Action::Compare(key) => {
                 self.analysis.b = key;
                 self.offset = 0;
-                self.analysis_dirty = true;
                 self.auto = false;
             }
             Action::Analysis(i) => {
                 self.analysis.change(i);
                 self.offset = 0;
-                self.analysis_dirty = true;
                 self.auto = false;
             }
             Action::Series(i) => {
@@ -203,7 +167,6 @@ impl Input {
             Action::Scope(today) => {
                 self.analysis.today = today;
                 self.offset = 0;
-                self.analysis_dirty = true;
             }
             Action::Thumb(_) => {}
             Action::Scroll(n) if self.expanded => {
@@ -455,11 +418,6 @@ pub(super) fn desktop_drop(x: i32, y: i32, w: i32, h: i32, debug: bool) -> (f64,
 
 impl Host {
     pub(super) fn send(&mut self, app: &AppHandle, debug: bool, desktop: bool, anchor: ScreenRect) {
-        if !debug && self.last.is_some() && self.input.analysis_dirty {
-            self.input.analysis_dirty = app
-                .emit_to("main", "island-native-analysis", self.input.analysis)
-                .is_err();
-        }
         if self.input.pending == Some(Action::Export) && debug {
             return;
         }
@@ -512,7 +470,7 @@ fn analysis_coalesces_clicks_without_losing_window_actions() {
         input.update(action);
     }
     assert_eq!(input.pending, Some(Action::Lock));
-    assert!(input.analysis_dirty && input.analysis.today);
+    assert!(input.analysis.today);
     assert_eq!(input.analysis.b, 2);
     for _ in 0..6 {
         input.update(Action::Analysis(4));

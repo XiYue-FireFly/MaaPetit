@@ -15,8 +15,12 @@ fn numbers<const N: usize>(v: &serde_json::Value, start: usize, count: usize) ->
         .collect()
 }
 
+#[cfg(test)]
 pub(super) fn frame(o: &FishingOverlayOptions) -> Option<Capsule> {
-    let input = o.native_summary.as_ref()?;
+    from_source(o, o.native_summary.as_ref()?)
+}
+
+fn from_source(o: &FishingOverlayOptions, input: &serde_json::Value) -> Option<Capsule> {
     let mut f: Capsule = serde::Deserialize::deserialize(input).ok()?;
     f.height = 115;
     f.opacity = (o.opacity as f32).clamp(0.45, 0.95);
@@ -45,19 +49,51 @@ pub(in crate::commands::overlay) fn tick(
     host: &mut Host,
     app: &tauri::AppHandle,
     request: &mut model::NativeRequest,
+    feed: &mut super::feed::Feed,
+    resident: &mut super::resident::Resident,
 ) -> Option<bool> {
-    let Some(o) = request.current() else {
+    let Some((o, changed)) = request.current() else {
+        *resident = Default::default();
+        feed.clear();
         host.hide();
         return None;
     };
+    let (o, changed) = resident.update(o, changed);
+    if !o.visible {
+        feed.clear();
+        host.hide();
+        return Some(o.watch_harvest);
+    }
     if !host.available() {
         return Some(o.watch_harvest);
     }
-    let Some(mut f) = frame(o).and_then(|f| compose(host, o, f)) else {
+    let Some(config) = o.native_summary.as_ref() else {
+        feed.clear();
+        host.hide();
+        return Some(o.watch_harvest);
+    };
+    let fish = config["scene"] == "fish";
+    let data = if fish {
+        host.switch_scene("fish");
+        let Some(frame) = feed.update(o, host.input.analysis, config, changed) else {
+            host.release_surface();
+            return Some(true);
+        };
+        frame
+    } else {
+        feed.clear();
+        config
+    };
+    let Some(mut f) = from_source(o, data).and_then(|f| compose(host, o, f, data)) else {
         // Incomplete snapshots can occur while changing account or scene.
         host.release_surface();
         return Some(o.watch_harvest);
     };
+    if fish {
+        if let Some(packet) = feed.telemetry() {
+            maapetit_island::data::live::apply(&mut f, packet, &config["words"]);
+        }
+    }
     if !o.preview || host.input.preview_nonce != o.preview_reset_nonce {
         host.input.preview_pos = None;
     }
@@ -99,8 +135,13 @@ pub(in crate::commands::overlay) fn tick(
     Some(o.watch_harvest || (host.last.is_some() && o.harvest.is_none()))
 }
 
-fn compose(host: &mut Host, o: &FishingOverlayOptions, mut f: Capsule) -> Option<Capsule> {
-    if let Some(data) = o.native_summary.as_ref() {
+fn compose(
+    host: &mut Host,
+    o: &FishingOverlayOptions,
+    mut f: Capsule,
+    data: &serde_json::Value,
+) -> Option<Capsule> {
+    {
         let scene = data["scene"].as_str().unwrap_or_default();
         host.switch_scene(scene);
         host.input
@@ -247,6 +288,7 @@ fn session_drawer_uses_exact_logical_height() {
                 height: 115,
                 ..Default::default()
             },
+            o.native_summary.as_ref().unwrap(),
         )
         .unwrap();
         assert_eq!(frame.height, expected);
