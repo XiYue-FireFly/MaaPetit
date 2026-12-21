@@ -21,6 +21,8 @@ pub(super) enum Action {
     Export,
 }
 
+type TraceSnapshot = (Vec<std::sync::Arc<serde_json::Value>>, u64);
+
 #[derive(Default)]
 pub(super) struct Input {
     down: Option<(POINT, (i32, i32), Action)>,
@@ -36,7 +38,7 @@ pub(super) struct Input {
     pub replay: bool,
     pub export: Option<std::sync::mpsc::Receiver<bool>>,
     pub exported: Option<bool>,
-    pub frozen: Option<Vec<std::sync::Arc<serde_json::Value>>>,
+    pub frozen: Option<TraceSnapshot>,
     pub pending: Option<Action>,
     pub scene: String,
 }
@@ -122,7 +124,7 @@ impl Input {
                 self.frozen = if self.frozen.is_some() {
                     None
                 } else {
-                    Some(crate::debug_trace::snapshot().0)
+                    Some(crate::debug_trace::snapshot())
                 };
                 self.page = 0;
             }

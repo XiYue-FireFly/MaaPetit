@@ -151,10 +151,10 @@ pub(in crate::commands::overlay) fn tick(
     }
     let f = if host.input.expanded {
         let live;
-        let events = if let Some(events) = host.input.frozen.as_ref() {
+        let (events, gaps) = if let Some(events) = host.input.frozen.as_ref() {
             events
         } else {
-            live = crate::debug_trace::snapshot().0;
+            live = crate::debug_trace::snapshot();
             &live
         };
         let current: Vec<_> = events.iter().rev().take(1).cloned().collect();
@@ -210,12 +210,13 @@ pub(in crate::commands::overlay) fn tick(
         if host.input.pending == Some(Action::Export) {
             host.input.pending = None;
             if !indices.is_empty() && host.input.export.is_none() {
+                let gaps = *gaps;
                 let selection: Vec<_> = indices.iter().rev().map(|&i| events[i].clone()).collect();
                 let (tx, rx) = std::sync::mpsc::sync_channel(1);
                 host.input.export = Some(rx);
                 tauri::async_runtime::spawn_blocking(move || {
                     let entries = selection.iter().map(|item| item.as_ref().clone()).collect();
-                    let _ = tx.send(crate::debug_export::build_export(entries, 0).is_ok());
+                    let _ = tx.send(crate::debug_export::build_export(entries, gaps).is_ok());
                 });
             } else {
                 host.input.exported = Some(false);

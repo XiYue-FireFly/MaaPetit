@@ -50,10 +50,7 @@ pub(in crate::commands::overlay) fn tick(host: &mut Host, app: &tauri::AppHandle
     };
     if let Some(data) = o.native_summary.as_ref() {
         let scene = data["scene"].as_str().unwrap_or_default();
-        if scene != host.input.scene {
-            host.input = Default::default();
-            host.input.scene = scene.to_owned();
-        }
+        host.switch_scene(scene);
         let source = data;
         if host.input.expanded {
             let tab = if scene == "fish" {

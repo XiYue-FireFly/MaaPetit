@@ -60,6 +60,19 @@ impl Host {
         self.protected = None;
     }
 
+    fn switch_scene(&mut self, scene: &str) {
+        if self.input.scene == scene {
+            return;
+        }
+        if let Some(popup) = &self.popup {
+            self.input.cancel(popup.0);
+        }
+        // Never hit-test queued pointer messages against the old drawer.
+        self.last = None;
+        self.input = Default::default();
+        self.input.scene = scene.to_owned();
+    }
+
     fn drawer(
         &mut self,
         frame: &mut Capsule,

@@ -139,6 +139,15 @@ fn live_popup_ownership() {
     host.show(unlocked.clone(), rect, None, true, pos).unwrap();
     assert_eq!(host.popup.as_ref().unwrap().0, hwnd);
     assert_eq!(unsafe { GetForegroundWindow() }, foreground);
+    // SAFETY: this test owns the popup on the current thread.
+    unsafe {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, SetCapture};
+        SetCapture(hwnd);
+        assert_eq!(GetCapture(), hwnd);
+        host.switch_scene("shore");
+        assert_ne!(GetCapture(), hwnd);
+        assert!(!host.input.expanded && host.last.is_none());
+    }
     unlocked.locked = true;
     host.show(unlocked, rect, None, true, pos).unwrap();
     assert_ne!(
