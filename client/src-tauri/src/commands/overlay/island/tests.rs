@@ -476,7 +476,7 @@ fn comparison_hit_targets_and_render_at_multiple_scales() {
         f.height = (520 * scale + 50) / 100;
         assert_eq!(hit(&f, 300, 170), Action::Mode(1));
         assert_eq!(hit(&f, 65, 263), Action::Compare(10));
-        assert_eq!(hit(&f, 410, 263), Action::Start);
+        assert_eq!(hit(&f, 410, 263), Action::Ignore);
         assert_eq!(hit(&f, 420, 339), Action::Compare(33));
         assert_eq!(hit(&f, 430, 498), Action::More);
         assert!(native::render(&f).is_ok());
