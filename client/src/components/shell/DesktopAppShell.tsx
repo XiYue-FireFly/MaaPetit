@@ -232,6 +232,7 @@ export function DesktopAppShell({
 
   return (
     <div
+      data-winter-sky={snow && !backgroundImageDataUrl ? true : undefined}
       data-window-platform={isTauri() ? detectPlatform() : undefined}
       className={`h-[100dvh] md:h-full w-full flex flex-col overflow-x-auto overflow-y-hidden md:overflow-hidden bg-bg-canvas relative ${backgroundImageDataUrl || snow ? 'has-background-image' : ''}`}
     >

@@ -22,6 +22,18 @@ export function SnowfallOverlay({ wallpaper }: { wallpaper: boolean }) {
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
+    // Reuse a six-armed crystal for the closest flakes.
+    const crystal = new Path2D();
+    for (let i = 0; i < 6; i++) {
+      const x = Math.cos(i * Math.PI / 3);
+      const y = Math.sin(i * Math.PI / 3);
+      crystal.moveTo(0, 0);
+      crystal.lineTo(x * 8, y * 8);
+      crystal.moveTo(x * 6 - y * 2, y * 6 + x * 2);
+      crystal.lineTo(x * 4, y * 4);
+      crystal.lineTo(x * 6 + y * 2, y * 6 - x * 2);
+    }
+
     const random = (() => {
       let seed = 0x5eeda11;
       return () => {
@@ -45,15 +57,15 @@ export function SnowfallOverlay({ wallpaper }: { wallpaper: boolean }) {
       canvas.width = Math.round(width * scale);
       canvas.height = Math.round(height * scale);
       context.setTransform(scale, 0, 0, scale, 0, 0);
-      const count = Math.max(42, Math.min(105, Math.round((width * height) / 12000)));
+      const count = Math.max(42, Math.min(105, Math.round((width * height) / 9400)));
       flakes = Array.from({ length: count }, (_, index) => {
-        const depth = index % 3;
+        const depth = index % 7 === 0 ? 3 : index % 3;
         return {
           x: random() * width,
           y: random() * height,
-          radius: depth === 0 ? 2.5 + random() * 2 : depth === 1 ? 1.5 + random() : 0.8 + random(),
-          speed: depth === 0 ? 10 + random() * 13 : 16 + random() * 22,
-          drift: (random() - 0.5) * (depth === 0 ? 12 : 8),
+          radius: depth === 0 ? 2.4 + random() * 1.6 : depth === 1 ? 1.5 + random() : 1 + random(),
+          speed: (depth === 3 ? 34 : 27 - depth * 8) + random() * 14,
+          drift: (random() - 0.5) * (depth === 3 ? 34 : 20),
           phase: random() * Math.PI * 2,
           depth,
         };
@@ -67,7 +79,9 @@ export function SnowfallOverlay({ wallpaper }: { wallpaper: boolean }) {
       const delta = Math.min(0.08, (timestamp - (lastPaint || timestamp)) / 1000);
       lastPaint = timestamp;
       context.clearRect(0, 0, width, height);
-      context.fillStyle = document.documentElement.classList.contains('dark') ? '#fff' : '#428ac9';
+      const dark = document.documentElement.classList.contains('dark');
+      context.fillStyle = '#fff';
+      context.lineCap = 'round';
       for (const flake of flakes) {
         flake.y += flake.speed * delta;
         flake.x += Math.sin(timestamp / 1700 + flake.phase) * flake.drift * delta;
@@ -77,14 +91,25 @@ export function SnowfallOverlay({ wallpaper }: { wallpaper: boolean }) {
         }
         if (flake.x < -8) flake.x = width + 8;
         if (flake.x > width + 8) flake.x = -8;
-        context.globalAlpha = flake.depth === 0 ? 0.8 : flake.depth === 1 ? 0.65 : 0.45;
+        if (flake.depth === 3) {
+          context.save();
+          context.translate(flake.x, flake.y);
+          context.rotate(flake.phase + timestamp / 5200);
+          context.globalAlpha = 0.85;
+          context.strokeStyle = dark ? '#e2f9ff' : '#fff';
+          context.lineWidth = 1.65;
+          context.stroke(crystal);
+          context.restore();
+          continue;
+        }
+        context.globalAlpha = 0.96 - flake.depth * 0.17;
         context.beginPath();
         context.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
         context.fill();
         if (flake.depth === 0) {
-          context.globalAlpha = 0.14;
+          context.globalAlpha = 0.2;
           context.beginPath();
-          context.arc(flake.x, flake.y, flake.radius * 1.55, 0, Math.PI * 2);
+          context.arc(flake.x, flake.y, flake.radius * 1.65, 0, Math.PI * 2);
           context.fill();
         }
       }

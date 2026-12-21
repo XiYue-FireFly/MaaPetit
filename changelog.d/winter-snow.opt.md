@@ -1,1 +1,1 @@
-- Add an optional low-overhead winter snowfall layer that is active from the winter release window through early February and can be disabled in Appearance settings.
+- Add optional winter snowfall with ice-blue skies, drifting snow crystals and two small sidebar snowmen through early February. Disable it in Appearance settings.
