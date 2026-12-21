@@ -27,11 +27,7 @@ html.dark .flower-bed .flower-tile.is-empty {
   background: var(--plot);
   box-shadow: inset 0 0 0 1px #ffffff08;
 }
-html.dark .flower-tile .flower-count, html.dark .flower-tile .flower-label {
-  background: #131b2bd9;
-  color: #f5f8ff;
-}
-html.dark .flower-bed.is-walled { border: 2px solid var(--color-text-muted); }
+html.dark .flower-bed.is-walled,
 .flower-bed.is-walled { border: 2px solid var(--color-text-muted); }
 .flower-axis {
   display: grid;
@@ -50,6 +46,7 @@ html.dark .flower-bed.is-walled { border: 2px solid var(--color-text-muted); }
   outline-offset: 1px;
   z-index: 1;
 }
+/* Flower colors and badges share the light palette, including in dark mode. */
 .flower-count,.flower-label {
   line-height: 1.15;
   font-size: 11px;
