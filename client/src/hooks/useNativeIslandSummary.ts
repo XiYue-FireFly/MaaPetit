@@ -1,4 +1,4 @@
-import { analysisPanel, changeAnalysis, initialAnalysis } from '@/utils/nativeIslandAnalysis';
+import { analysisPanel, initialAnalysis } from '@/utils/nativeIslandAnalysis';
 import { useEffect, useMemo, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
@@ -20,7 +20,7 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
   harvest: HarvestActivity | null, theme: string, appTheme: string) {
   const { t, i18n } = useTranslation();
   const [selection, select] = useState(initialAnalysis);
-  const [today, setToday] = useState(false);
+  const { today } = selection;
   const [fallback, setFallback] = useState(false);
   const [state, setState] = useState<{ response: FishingStatsResponse; owner?: string }>();
   const [telemetry, setTelemetry] = useState<DebugTelemetryState | null>(null);
@@ -38,13 +38,12 @@ export function useNativeIslandSummary(enabled: boolean, active: boolean, run: s
     return () => { disposed = true; void off.then(fn => fn()); };
   }, [enabled]);
   useEffect(() => {
-    if (!fish) { select(initialAnalysis); setToday(false); return; }
+    if (!fish) { select(initialAnalysis); return; }
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let latest: DebugTelemetryState | null = null;
     const listeners = [
-      listen<number>('island-native-analysis', e => { if (!disposed) select(s => changeAnalysis(s, e.payload)); }),
-      listen<boolean>('island-native-today', e => { if (!disposed) setToday(e.payload === true); }),
+      listen<typeof initialAnalysis>('island-native-analysis', e => { if (!disposed) select(e.payload); }),
       listen<SessionCommit>('harvest-session-committed', e => { if (!disposed) loader.committed(e.payload); }),
       listen<{ commitScope?: string }>('fishing-stats-changed', e => { if (!disposed) loader.notify(e.payload?.commitScope); }),
       listen<DebugTelemetryState>('island-native-telemetry', e => {

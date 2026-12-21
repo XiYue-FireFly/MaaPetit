@@ -8,21 +8,7 @@ const metrics = { cph: '效率 /时', catchRatePct: '上鱼率 %', failRatePct: 
   revenuePerHour: '收益 /时', catches: '渔获', durationMins: '时长 /分' };
 const signed = (n: number | null) => n == null ? '—' : (n > 0 ? '+' : '') + n.toFixed(1) + '%';
 
-export const initialAnalysis = { tab: 0, mode: 0, a: 0, b: 1, scope: 0, goal: 0, view: 0 };
-export function changeAnalysis(s: typeof initialAnalysis, action: number) {
-  if (action >= 0 && action <= 3) return { ...s, tab: action };
-  if (s.tab === 3) {
-    if (action === 4) return { ...s, scope: s.scope + 1, view: 0 };
-    if (action === 5) return { ...s, goal: 1 - s.goal };
-    if (action === 6) return { ...s, view: s.view + 1 };
-  } else {
-    if (action === 4) return { ...s, mode: (s.mode + 1) % modes.length, a: 0, b: 1 };
-    if (action === 5) return { ...s, a: s.a + 1 };
-    if (action === 6) return { ...s, b: s.b + 1 };
-  }
-  return s;
-}
-
+export const initialAnalysis = { tab: 0, mode: 0, a: 0, b: 1, scope: 0, goal: 0, view: 0, today: false };
 // Keep the original calculators and sample eligibility. Only send display data.
 export function analysisPanel(stats: FishingStatsResponse | null, s: typeof initialAnalysis) {
   const tab = s.tab;

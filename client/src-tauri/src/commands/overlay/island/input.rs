@@ -25,6 +25,57 @@ pub(super) enum Action {
     Export,
 }
 
+// Fold every click before publishing one absolute selection per message pump.
+// A second filter click must not overwrite the first, or a pending drag/lock.
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+struct Analysis {
+    tab: u8,
+    mode: u8,
+    a: u32,
+    b: u32,
+    scope: u32,
+    goal: u8,
+    view: u32,
+    today: bool,
+}
+
+impl Default for Analysis {
+    fn default() -> Self {
+        Self {
+            tab: 0,
+            mode: 0,
+            a: 0,
+            b: 1,
+            scope: 0,
+            goal: 0,
+            view: 0,
+            today: false,
+        }
+    }
+}
+
+impl Analysis {
+    fn change(&mut self, index: usize) {
+        match (self.tab, index) {
+            (_, 0..=3) => self.tab = index as u8,
+            (3, 4) => {
+                self.scope = self.scope.wrapping_add(1);
+                self.view = 0;
+            }
+            (3, 5) => self.goal ^= 1,
+            (3, 6) => self.view = self.view.wrapping_add(1),
+            (1 | 2, 4) => {
+                self.mode = (self.mode + 1) % 6;
+                self.a = 0;
+                self.b = 1;
+            }
+            (1, 5) => self.a = self.a.wrapping_add(1),
+            (1, 6) => self.b = self.b.wrapping_add(1),
+            _ => {}
+        }
+    }
+}
+
 type TraceSnapshot = (Vec<std::sync::Arc<serde_json::Value>>, u64);
 
 #[derive(Default)]
@@ -33,6 +84,8 @@ pub(super) struct Input {
     pub drag: Option<(i32, i32)>,
     pub expanded: bool,
     fishing_active: bool,
+    analysis: Analysis,
+    analysis_dirty: bool,
     pub hover: Option<std::time::Instant>,
     pub auto: bool,
     pub suppress_hover: bool,
@@ -178,8 +231,9 @@ impl Input {
                 self.auto = false;
                 self.page = 0;
             }
-            Action::Analysis(_) => {
-                self.pending = Some(a);
+            Action::Analysis(i) => {
+                self.analysis.change(i);
+                self.analysis_dirty = true;
                 self.page = 0;
                 self.auto = false;
             }
@@ -189,7 +243,8 @@ impl Input {
             }
             Action::FirstPage => self.page = 0,
             Action::Scope(today) => {
-                self.pending = Some(Action::Scope(today));
+                self.analysis.today = today;
+                self.analysis_dirty = true;
                 self.page = 0;
             }
             Action::Scroll(n) if self.expanded => {
@@ -404,6 +459,11 @@ pub(super) fn desktop_drop(x: i32, y: i32, w: i32, h: i32, debug: bool) -> (f64,
 
 impl Host {
     pub(super) fn send(&mut self, app: &AppHandle, debug: bool, desktop: bool, anchor: ScreenRect) {
+        if !debug && self.last.is_some() && self.input.analysis_dirty {
+            self.input.analysis_dirty = app
+                .emit_to("main", "island-native-analysis", self.input.analysis)
+                .is_err();
+        }
         if self.input.pending == Some(Action::Export) && debug {
             return;
         }
@@ -413,14 +473,6 @@ impl Host {
         let Some((frame, _)) = &self.last else {
             return;
         };
-        if let Action::Analysis(index) = a {
-            let _ = app.emit_to("main", "island-native-analysis", index);
-            return;
-        }
-        if let Action::Scope(today) = a {
-            let _ = app.emit_to("main", "island-native-today", today);
-            return;
-        }
         let prefix = if debug { "debug" } else { "fishing" };
         let (event, payload) = match a {
             Action::More => {
@@ -449,4 +501,37 @@ impl Host {
             payload,
         );
     }
+}
+
+#[test]
+fn analysis_coalesces_clicks_without_losing_window_actions() {
+    let mut input = Input::default();
+    for action in [
+        Action::Lock,
+        Action::Analysis(1),
+        Action::Analysis(5),
+        Action::Analysis(5),
+        Action::Scope(true),
+    ] {
+        input.update(action);
+    }
+    assert_eq!(input.pending, Some(Action::Lock));
+    assert!(input.analysis_dirty && input.analysis.today);
+    assert_eq!(input.analysis.a, 2);
+    for _ in 0..6 {
+        input.update(Action::Analysis(4));
+    }
+    assert_eq!(
+        (input.analysis.mode, input.analysis.a, input.analysis.b),
+        (0, 0, 1)
+    );
+    for i in [3, 5, 6, 4] {
+        input.update(Action::Analysis(i));
+    }
+    assert_eq!(
+        serde_json::to_value(input.analysis).unwrap(),
+        json!({
+            "tab":3, "mode":0, "a":0, "b":1, "scope":1, "goal":1, "view":0, "today":true
+        })
+    );
 }

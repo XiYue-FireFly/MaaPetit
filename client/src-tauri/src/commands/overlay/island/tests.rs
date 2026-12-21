@@ -417,3 +417,19 @@ fn one_rebuild_preserves_drawer_then_stops_on_repeated_failure() {
     host.presentation_failed();
     assert!(host.fallback && host.popup.is_none());
 }
+
+#[test]
+fn minimizing_keeps_selection_but_changing_scene_resets_it() {
+    let mut host = Host::default();
+    host.switch_scene("fish");
+    host.input.expanded = true;
+    host.input.page = 3;
+    host.input.pending = Some(input::Action::Drag(1, 2));
+    host.release_surface();
+    host.switch_scene("fish");
+    assert!(host.input.expanded && host.input.pending.is_none());
+    assert_eq!(host.input.page, 3);
+    host.switch_scene("shore");
+    assert!(!host.input.expanded);
+    assert_eq!(host.input.page, 0);
+}

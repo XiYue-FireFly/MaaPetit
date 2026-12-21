@@ -47,15 +47,19 @@ pub(super) struct Host {
 }
 
 impl Host {
-    // Drop the failed surface before retrying on the next coordinator tick.
+    // Release on device failure or temporary loss of the game anchor.
     // Preserve analysis, paging and frozen history, never stale pointer actions.
-    fn presentation_failed(&mut self) {
+    fn release_surface(&mut self) {
         if let Some(popup) = self.popup.take() {
             self.input.cancel(popup.0);
         }
         self.input.pending = None;
         self.last = None;
         self.protected = None;
+    }
+
+    fn presentation_failed(&mut self) {
+        self.release_surface();
         if self.rebuild_attempted {
             self.fallback();
         } else {
@@ -89,6 +93,9 @@ impl Host {
         self.last = None;
         self.input = Default::default();
         self.input.scene = scene.to_owned();
+        if scene == "fish" {
+            self.input.update(input::Action::Scope(false));
+        }
     }
 
     fn drawer(

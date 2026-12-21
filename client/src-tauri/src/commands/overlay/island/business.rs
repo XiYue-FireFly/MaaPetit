@@ -207,7 +207,7 @@ pub(in crate::commands::overlay) fn tick(
         } => (work_area, game_foreground_rect),
         OverlayAnchor::GameActive(r) => (r, None),
         _ => {
-            host.hide();
+            host.release_surface();
             return Some(o.watch_harvest);
         }
     };

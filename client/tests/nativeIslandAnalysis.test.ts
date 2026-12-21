@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { analysisPanel, changeAnalysis, initialAnalysis } from '@/utils/nativeIslandAnalysis';
+import { analysisPanel, initialAnalysis } from '@/utils/nativeIslandAnalysis';
 import type { FishingStatsResponse } from '@/utils/fishingStats';
 
 function data(n: number) {
@@ -13,16 +13,16 @@ function data(n: number) {
 }
 
 it('projects all six session metrics and switches comparison modes', () => {
-  const s = changeAnalysis(initialAnalysis, 1);
+  const s = { ...initialAnalysis, tab: 1 };
   expect(analysisPanel(data(4), s)?.rows).toHaveLength(6);
-  expect(analysisPanel(data(4), changeAnalysis(s, 4))?.rows).toEqual(['暂无可对比场次']);
-  expect(analysisPanel(data(4), changeAnalysis(s, 2))?.rows).toHaveLength(4);
+  expect(analysisPanel(data(4), { ...s, mode: 1 })?.rows).toEqual(['暂无可对比场次']);
+  expect(analysisPanel(data(4), { ...s, tab: 2 })?.rows).toHaveLength(4);
   expect(analysisPanel(null, initialAnalysis)).toBeNull();
 });
 
 it('never recommends a lone sample and respects the selected goal', () => {
-  const s = changeAnalysis(initialAnalysis, 3);
+  const s = { ...initialAnalysis, tab: 3 };
   expect(analysisPanel(data(3), s)?.rows[0]).toContain('暂无明确推荐');
   expect(analysisPanel(data(4), s)?.rows[0]).toContain('分段环塘内岸');
-  expect(analysisPanel(data(4), changeAnalysis(s, 5))?.rows[0]).not.toContain('分段环塘内岸');
+  expect(analysisPanel(data(4), { ...s, goal: 1 })?.rows[0]).not.toContain('分段环塘内岸');
 });
