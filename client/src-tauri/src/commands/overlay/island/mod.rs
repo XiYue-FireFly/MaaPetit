@@ -117,11 +117,11 @@ impl Host {
         more: &str,
     ) {
         const LIMIT: usize = 8;
-        let pages = rows.len().div_ceil(LIMIT).max(1);
-        self.input.page = self.input.page.min(pages - 1);
+        let count = rows.len();
+        self.input.offset = self.input.offset.min(count.saturating_sub(LIMIT));
         let visible: Vec<_> = rows
             .into_iter()
-            .skip(self.input.page * LIMIT)
+            .skip(self.input.offset)
             .take(LIMIT)
             .collect();
         let top = frame.height;
@@ -131,7 +131,9 @@ impl Host {
             debug,
             controls,
             rows: visible,
-            page: format!("{} / {}", self.input.page + 1, pages),
+            offset: self.input.offset,
+            count,
+            capacity: LIMIT,
             more: more.to_owned(),
             ..Default::default()
         });

@@ -1,4 +1,5 @@
 //! Rank observed combinations only. A pair of independent winners is not a sample.
+use super::super::fishing::native::StrategyPanel;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -25,9 +26,11 @@ struct Strategy {
     count: u32,
     average: f64,
     candidates: Vec<Candidate>,
+    #[serde(flatten)]
+    panel: StrategyPanel,
 }
 
-pub(super) fn recommend(data: &serde_json::Value) -> Option<[String; 3]> {
+pub(super) fn recommend(data: &serde_json::Value, offset: &mut usize) -> Option<StrategyPanel> {
     let Strategy {
         minimum: m,
         pond,
@@ -35,29 +38,61 @@ pub(super) fn recommend(data: &serde_json::Value) -> Option<[String; 3]> {
         count,
         average,
         mut candidates,
+        mut panel,
     } = Strategy::deserialize(data).ok()?;
     candidates.retain(|r| r.count >= m.sessions && r.attempts >= m.casts && r.seconds >= m.seconds);
     candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
     let unit = if rate { "%" } else { " 条/时" };
     let title = if pond { "搭配推荐" } else { "抛竿推荐" };
-    let winner = match candidates.as_slice() {
+    let (winner, score, detail) = match candidates.as_slice() {
         [first, second, ..] if first.score > second.score => {
-            format!("{}   ·   {:.1}{unit}", first.name, first.score)
+            let gap = if rate { " 个百分点" } else { unit };
+            (
+                first.name.clone(),
+                format!("{:.1}{unit}", first.score),
+                format!(
+                    "{} 场 · {} 竿 · 比达标次名高 {:.1}{gap}",
+                    first.count,
+                    first.attempts,
+                    first.score - second.score
+                ),
+            )
         }
-        [_, _, ..] => "暂无明确推荐 · 达标策略成绩相同".into(),
-        _ => "暂无明确推荐 · 至少需要两组达标策略".into(),
-    };
-    Some([
-        format!("{title}     ·     历史 {count} 场     ·     均值 {average:.1}{unit}"),
-        winner,
-        format!(
-            "{} 组达标     ·     每组至少 {} 场 / {} 竿 / {} 分钟",
-            candidates.len(),
-            m.sessions,
-            m.casts,
-            m.seconds / 60.
+        [_, _, ..] => (
+            "暂无明确推荐 · 达标策略成绩相同".into(),
+            String::new(),
+            String::new(),
         ),
-    ])
+        _ => (
+            "暂无明确推荐 · 至少需要两组达标策略".into(),
+            String::new(),
+            String::new(),
+        ),
+    };
+    panel.goal = usize::from(rate);
+    let goal = if rate {
+        "上鱼率优先"
+    } else {
+        "效率优先"
+    };
+    panel.header = [
+        format!("{title} · {goal}"),
+        format!("历史 {count} 场 · 均值 {average:.1}{unit}"),
+        winner,
+        score,
+        detail,
+    ];
+    panel.minimum = format!(
+        "推荐门槛为每组至少 {} 场、{} 竿、{} 分钟。跨版本统计已结束、满 30 秒且有抛竿的场次。",
+        m.sessions,
+        m.casts,
+        m.seconds / 60.
+    );
+    panel.count = panel.rows.len();
+    *offset = (*offset).min(panel.count.saturating_sub(5));
+    panel.offset = *offset;
+    panel.rows = panel.rows.into_iter().skip(*offset).take(5).collect();
+    Some(panel)
 }
 
 #[test]
@@ -66,12 +101,12 @@ fn recommendation_requires_two_distinct_eligible_scores() {
     let row = |name, seconds, score| json!({"name":name,"count":2,"attempts":20,"seconds":seconds,"score":score});
     let mut data = json!({"minimum":{"sessions":2,"casts":20,"seconds":600},"pond":true,"rate":false,
         "count":6,"average":50,"candidates":[row("short",599,110),row("first",600,80)]});
-    assert!(recommend(&data).unwrap()[1].contains("至少"));
+    assert!(recommend(&data, &mut 0).unwrap().header[2].contains("至少"));
     data["candidates"]
         .as_array_mut()
         .unwrap()
         .push(row("second", 600, 80));
-    assert!(recommend(&data).unwrap()[1].contains("相同"));
+    assert!(recommend(&data, &mut 0).unwrap().header[2].contains("相同"));
     data["candidates"][2] = row("second", 600, 90);
-    assert!(recommend(&data).unwrap()[1].starts_with("second"));
+    assert!(recommend(&data, &mut 0).unwrap().header[2].starts_with("second"));
 }

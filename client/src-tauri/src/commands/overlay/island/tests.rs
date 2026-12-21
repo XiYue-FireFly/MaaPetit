@@ -180,14 +180,16 @@ fn drawer_input_and_limits() {
         "更多",
     );
     let drawer = f.drawer.as_ref().unwrap();
-    assert_eq!(drawer.page, "3 / 3");
-    assert_eq!(drawer.rows.len(), 3);
-    assert_eq!(hit(&f, 225, 127), Action::FirstPage);
-    assert_eq!(hit(&f, 330, 126), Action::Scroll(-1));
+    assert_eq!(drawer.offset, 11);
+    assert_eq!(drawer.rows[0].0, "11");
+    assert!(matches!(hit(&f, 470, 166), Action::Thumb(_)));
+    assert_eq!(drawer.rows.len(), 8);
+    assert_eq!(hit(&f, 225, 127), Action::Start);
+    assert_eq!(hit(&f, 330, 126), Action::Start);
     assert_eq!(hit(&f, 445, 126), Action::More);
     assert!(native::render(&f).is_ok());
-    host.input.update(Action::FirstPage);
-    assert_eq!(host.input.page, 0);
+    host.input.update(Action::Start);
+    assert_eq!(host.input.offset, 0);
     host.hide();
     assert!(!host.input.expanded && host.input.pending.is_none());
 }
@@ -407,12 +409,12 @@ fn desktop_drag_and_reconnect() {
 fn one_rebuild_preserves_drawer_then_stops_on_repeated_failure() {
     let mut host = Host::default();
     host.input.expanded = true;
-    host.input.page = 2;
+    host.input.offset = 2;
     host.input.pending = Some(input::Action::Lock);
     host.protected = Some(true);
     host.presentation_failed();
     assert!(!host.fallback && host.input.expanded);
-    assert_eq!(host.input.page, 2);
+    assert_eq!(host.input.offset, 2);
     assert!(host.protected.is_none() && host.input.pending.is_none());
     host.presentation_failed();
     assert!(host.fallback && host.popup.is_none());
@@ -423,15 +425,15 @@ fn minimizing_keeps_selection_but_changing_scene_resets_it() {
     let mut host = Host::default();
     host.switch_scene("fish");
     host.input.expanded = true;
-    host.input.page = 3;
+    host.input.offset = 3;
     host.input.pending = Some(input::Action::Drag(1, 2));
     host.release_surface();
     host.switch_scene("fish");
     assert!(host.input.expanded && host.input.pending.is_none());
-    assert_eq!(host.input.page, 3);
+    assert_eq!(host.input.offset, 3);
     host.switch_scene("shore");
     assert!(!host.input.expanded);
-    assert_eq!(host.input.page, 0);
+    assert_eq!(host.input.offset, 0);
 }
 
 #[test]
@@ -460,7 +462,7 @@ fn comparison_hit_targets_and_render_at_multiple_scales() {
         f.height = (520 * scale + 50) / 100;
         assert_eq!(hit(&f, 300, 170), Action::Mode(1));
         assert_eq!(hit(&f, 65, 263), Action::Compare(10));
-        assert_eq!(hit(&f, 410, 263), Action::FirstPage);
+        assert_eq!(hit(&f, 410, 263), Action::Start);
         assert_eq!(hit(&f, 420, 339), Action::Compare(33));
         assert_eq!(hit(&f, 430, 498), Action::More);
         assert!(native::render(&f).is_ok());

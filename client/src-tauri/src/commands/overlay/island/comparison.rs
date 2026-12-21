@@ -9,7 +9,7 @@ struct Session {
     failures: f64,
     duration_secs: f64,
     estimated_revenue: f64,
-    // The shared stats page uses JS toFixed(1) for this rate, not Math.round.
+    // The shared stats offset uses JS toFixed(1) for this rate, not Math.round.
     cph: f64,
 }
 
@@ -49,7 +49,7 @@ impl Session {
     }
 }
 
-use super::super::fishing::native::{Metric, VersionCard, VersionPage};
+use super::super::fishing::native::{Metric, VersionCard, VersionList};
 type Comparison = Vec<Metric>;
 
 // One numeric pair per open drawer. Telemetry refreshes do not change the pair.
@@ -148,26 +148,26 @@ impl Group {
     }
 }
 
-// Keep just the four visible cards; a fifth group supplies the page-boundary delta.
+// Keep just the four visible cards; a fifth group supplies the next-version delta.
 #[derive(Default)]
 pub(super) struct Versions {
-    cached: Option<(serde_json::Value, usize, VersionPage)>,
+    cached: Option<(serde_json::Value, usize, VersionList)>,
 }
 
 impl Versions {
-    pub(super) fn page(
+    pub(super) fn visible(
         &mut self,
         data: &serde_json::Value,
-        page: &mut usize,
-    ) -> Option<VersionPage> {
+        offset: &mut usize,
+    ) -> Option<VersionList> {
         let count = data.as_array()?.len();
         if count == 0 {
             return None;
         }
-        let pages = count.div_ceil(4);
-        *page = (*page).min(pages - 1);
+
+        *offset = (*offset).min(count.saturating_sub(4));
         if let Some((source, previous, result)) = &self.cached {
-            if *previous == *page && source == data {
+            if *previous == *offset && source == data {
                 return Some(result.clone());
             }
         }
@@ -183,7 +183,7 @@ impl Versions {
         let cards = groups
             .iter()
             .enumerate()
-            .skip(*page * 4)
+            .skip(*offset)
             .take(4)
             .map(|(i, g)| {
                 let speed = g.efficiency();
@@ -229,18 +229,18 @@ impl Versions {
                 }
             })
             .collect();
-        let result = VersionPage {
+        let result = VersionList {
             cards,
             count,
-            page: format!("{} / {}", *page + 1, pages),
+            offset: *offset,
         };
-        self.cached = Some((data.clone(), *page, result.clone()));
+        self.cached = Some((data.clone(), *offset, result.clone()));
         Some(result)
     }
 }
 
 #[test]
-fn version_cards_compare_across_pages_and_keep_first_best() {
+fn version_cards_scroll_one_at_a_time_and_keep_first_best() {
     let data = serde_json::Value::Array(
         [20, 20, 15, 12, 10]
             .map(|n| {
@@ -252,15 +252,16 @@ fn version_cards_compare_across_pages_and_keep_first_best() {
             .into(),
     );
     let mut cache = Versions::default();
-    let mut page = 0;
-    let first = cache.page(&data, &mut page).unwrap();
+    let mut offset = 0;
+    let first = cache.visible(&data, &mut offset).unwrap();
     assert!(first.cards[0].best && !first.cards[1].best);
     assert_eq!(first.cards[0].rate, "120.0/时");
     assert_eq!(first.cards[3].delta, Some(20.));
-    page = 99;
-    let last = cache.page(&data, &mut page).unwrap();
-    assert_eq!(last.page, "2 / 2");
-    assert_eq!(last.cards[0].delta, None);
+    offset = 99;
+    let last = cache.visible(&data, &mut offset).unwrap();
+    assert_eq!(last.offset, 1);
+    assert_eq!(last.cards[0].rate, first.cards[1].rate);
+    assert_eq!(last.cards[3].delta, None);
 }
 
 #[cfg(test)]

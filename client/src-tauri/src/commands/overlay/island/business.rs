@@ -211,6 +211,7 @@ fn compose(host: &mut Host, o: &FishingOverlayOptions, mut f: Capsule) -> Option
                 .collect();
                 (rows, Vec::new())
             };
+            let offset = host.input.offset;
             host.drawer(
                 &mut f,
                 controls,
@@ -218,6 +219,9 @@ fn compose(host: &mut Host, o: &FishingOverlayOptions, mut f: Capsule) -> Option
                 false,
                 source["more"].as_str().unwrap_or("…"),
             );
+            if matches!(tab, 2 | 3) {
+                host.input.offset = offset;
+            }
             if let Some(drawer) = f.drawer.as_mut().filter(|_| fish) {
                 if tab == 0 {
                     drawer.trend = numbers(&source["trend"], 0, 10);
@@ -240,14 +244,17 @@ fn compose(host: &mut Host, o: &FishingOverlayOptions, mut f: Capsule) -> Option
                     } else if tab == 2 {
                         drawer.versions = host
                             .versions
-                            .page(&analysis["versions"], &mut host.input.version_page);
+                            .visible(&analysis["versions"], &mut host.input.offset);
                         if drawer.versions.is_some() {
                             f.height = 520;
                             drawer.mode = analysis["mode"].as_u64().unwrap_or_default() as usize;
                         }
                     } else if tab == 3 {
-                        drawer.strategy = super::strategy::recommend(&analysis["strategy"]);
-                        f.height = 520;
+                        drawer.strategy = super::strategy::recommend(
+                            &analysis["strategy"],
+                            &mut host.input.offset,
+                        );
+                        f.height = if drawer.strategy.is_some() { 464 } else { 438 };
                     } else {
                         f.height += 32;
                     }

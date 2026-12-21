@@ -21,11 +21,12 @@ export function analysisPanel(stats: FishingStatsResponse | null, s: typeof init
     const value = (n: number) => n.toFixed(1) + (s.goal ? '%' : ' 条/时');
     const summary = [['单场', session], ['版本', version[0]], ['寻路', route[0]], ['抛竿', cast[0]], ['搭配', scope.pond && pair[0]]] as const;
     const rows = view === '总览'
-      ? summary.flatMap(([tag, r]) => r ? [tag + '   ·   ' + r.name + '   ' + value(r[goal])] : [])
+      ? summary.flatMap(([tag, r]) => r ? [[tag, r.name, r.count + '场', value(r[goal])]] : [])
       : (view === '寻路' ? route : view === '抛竿' ? cast : pair).map(r =>
-          r.name + '   ·   ' + value(r[goal]) + '   ·   ' + r.count + ' 场 / ' + r.attempts + ' 竿' + (r.ready ? '' : '   样本不足'));
-    return { tab, filters: [name, s.goal ? '上鱼率优先' : '效率优先', view], rows,
+          [r.ready ? '达标' : '样本少', r.name, r.count + '场 · ' + r.attempts + '竿', value(r[goal])]);
+    return { tab, filters: [name], rows: [],
       strategy: {
+        scopes: scopes.map(([label]) => label), scope: s.scope % scopes.length, views, view: s.view % views.length, rows,
         minimum, pond: scope.pond, rate: goal === 'rate', count: overall.count, average: overall[goal],
         candidates: pair.map(r => ({ name: r.name, count: r.count, attempts: r.attempts,
           seconds: r.seconds, score: r[goal] })),

@@ -85,9 +85,9 @@ pub(crate) struct Metric {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct VersionPage {
+pub(crate) struct VersionList {
     pub cards: Vec<VersionCard>,
-    pub page: String,
+    pub offset: usize,
     pub count: usize,
 }
 
@@ -102,6 +102,21 @@ pub(crate) struct VersionCard {
     pub delta: Option<f64>,
 }
 
+#[derive(Default, Clone, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub(crate) struct StrategyPanel {
+    pub scopes: Vec<String>,
+    pub scope: usize,
+    pub views: Vec<String>,
+    pub view: usize,
+    pub rows: Vec<[String; 4]>,
+    pub header: [String; 5],
+    pub minimum: String,
+    pub goal: usize,
+    pub offset: usize,
+    pub count: usize,
+}
+
 #[derive(Clone, PartialEq,Default)]
 pub(crate) struct Drawer {
     pub details: Vec<String>,
@@ -109,8 +124,8 @@ pub(crate) struct Drawer {
     pub filters: Vec<String>,
     pub trend: Vec<[f32;5]>,
     pub history: Option<History>,
-    pub versions: Option<VersionPage>,
-    pub strategy: Option<[String;3]>,
+    pub versions: Option<VersionList>,
+    pub strategy: Option<StrategyPanel>,
     pub mode: usize,
     pub metrics: Vec<Metric>,
     pub hidden: u8,
@@ -119,7 +134,10 @@ pub(crate) struct Drawer {
     pub debug:bool,
     pub controls:Vec<(String,bool)>,
     pub rows:Vec<(String,bool)>,
-    pub page:String,
+    pub offset:usize,
+    pub count:usize,
+    pub capacity:usize,
+    pub status:String,
     pub more:String,
 }
 
@@ -301,6 +319,34 @@ pub async fn native_capsule(window: WebviewWindow, frame: Option<Capsule>) -> bo
         return false;
     }
     recv.await.unwrap_or(false)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Scrollbar {
+    pub top: f32,
+    pub height: f32,
+    pub thumb: f32,
+    pub length: f32,
+    pub max: usize,
+}
+
+impl Drawer {
+    pub(crate) fn scrollbar(&self) -> Option<Scrollbar> {
+        let (offset,count,limit,start,height) = if let Some(v)=&self.versions {
+            (v.offset,v.count,4,71.,298.)
+        } else if let Some(s)=&self.strategy {
+            (s.offset,s.count,5,181.,134.)
+        } else {
+            let start=if self.debug {69.} else if self.controls.len()==4 {215.} else {33.};
+            (self.offset,self.count,self.capacity,start,184.)
+        };
+        if count<=limit || limit==0 {return None;}
+        let top=self.top as f32+start;
+        let length=(height*limit as f32/count as f32).max(16.);
+        let max=count-limit;
+        let thumb=top+(height-length)*offset.min(max) as f32/max as f32;
+        Some(Scrollbar{top,height,thumb,length,max})
+    }
 }
 
 #[cfg(test)]

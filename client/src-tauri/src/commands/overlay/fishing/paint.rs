@@ -440,7 +440,198 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                 text(label, area, 10., bold, rgb, true)?;
             }
         }
-        if let Some(versions) = &drawer.versions {
+        if let Some(s) = &drawer.strategy {
+            let teal = pick(0x125e5c, 0x80e8db);
+            let chip = |name: &str, area, selected| {
+                if selected {
+                    panel(area, 10., color(sky, 0.11), color(0, 0.));
+                }
+                text(
+                    name,
+                    area,
+                    9.8,
+                    bold,
+                    if selected { sky } else { muted },
+                    true,
+                )
+            };
+            let width = (360 / s.scopes.len().max(1)).min(96) as f32;
+            for (i, name) in s.scopes.iter().enumerate() {
+                chip(
+                    name,
+                    rect(15. + i as f32 * width, y + 46., width - 2., 23.),
+                    s.scope == i,
+                )?;
+            }
+            panel(
+                rect(382., y + 45., 87., 25.),
+                12.,
+                color(muted, 0.1),
+                color(0, 0.),
+            );
+            for (i, name) in ["效率", "上鱼率"].iter().enumerate() {
+                chip(
+                    name,
+                    rect(383. + i as f32 * 43., y + 46., 42., 23.),
+                    s.goal == i,
+                )?;
+            }
+            panel(
+                rect(15., y + 77., 454., 69.),
+                14.,
+                color(0x14b8a6, 0.09),
+                color(0x14b8a6, 0.36),
+            );
+            let v = y + 88.;
+            line(
+                &[
+                    (31., v),
+                    (38., v),
+                    (37., v + 5.),
+                    (34.5, v + 7.),
+                    (32., v + 5.),
+                    (31., v),
+                ],
+                teal,
+            );
+            line(&[(34.5, v + 7.), (34.5, v + 10.)], teal);
+            line(&[(31., v + 10.), (38., v + 10.)], teal);
+            line(
+                &[(31., v + 1.), (28., v + 1.), (30., v + 4.), (32., v + 4.)],
+                teal,
+            );
+            line(
+                &[(38., v + 1.), (41., v + 1.), (39., v + 4.), (37., v + 4.)],
+                teal,
+            );
+            text(
+                &s.header[0],
+                rect(45., y + 83., 185., 20.),
+                10.,
+                bold,
+                teal,
+                false,
+            )?;
+            text(
+                &s.header[1],
+                rect(255., y + 83., 204., 20.),
+                10.,
+                bold,
+                teal,
+                true,
+            )?;
+            text(
+                &s.header[2],
+                rect(28., y + 102., 312., 21.),
+                12.,
+                bold,
+                teal,
+                false,
+            )?;
+            text(
+                &s.header[3],
+                rect(344., y + 102., 114., 21.),
+                12.,
+                bold,
+                teal,
+                true,
+            )?;
+            text(
+                &s.header[4],
+                rect(28., y + 122., 428., 18.),
+                10.,
+                medium,
+                teal,
+                false,
+            )?;
+            for (i, name) in s.views.iter().enumerate() {
+                chip(
+                    name,
+                    rect(15. + 40. * i as f32, y + 153., 38., 22.),
+                    s.view == i,
+                )?;
+            }
+            {
+                text(
+                    if s.view == 0 {
+                        "各项最高值 · 含小样本"
+                    } else {
+                        "按所选指标排序"
+                    },
+                    rect(319., y + 153., 150., 22.),
+                    10.,
+                    medium,
+                    muted,
+                    true,
+                )?;
+            }
+            panel(
+                rect(15., y + 181., 454., 134.),
+                13.,
+                color(muted, 0.075),
+                color(0, 0.),
+            );
+            if s.rows.is_empty() {
+                text(
+                    "暂无完整记录",
+                    rect(25., y + 224., 434., 28.),
+                    11.,
+                    medium,
+                    muted,
+                    true,
+                )?;
+            }
+            for (i, row) in s.rows.iter().enumerate() {
+                let top = y + 181. + 26.8 * i as f32;
+                if i > 0 {
+                    panel(
+                        rect(23., top, 438., 1.),
+                        0.,
+                        color(muted, 0.16),
+                        color(0, 0.),
+                    );
+                }
+                text(&row[0], rect(23., top, 34., 26.), 9.5, medium, muted, false)?;
+                text(
+                    &row[1],
+                    rect(58., top, if s.view == 0 { 276. } else { 214. }, 26.),
+                    10.,
+                    bold,
+                    ink,
+                    false,
+                )?;
+                text(
+                    &row[2],
+                    rect(
+                        if s.view == 0 { 335. } else { 273. },
+                        top,
+                        if s.view == 0 { 44. } else { 106. },
+                        26.,
+                    ),
+                    9.5,
+                    medium,
+                    muted,
+                    true,
+                )?;
+                text(&row[3], rect(379., top, 84., 26.), 10., bold, ink, true)?;
+            }
+            text(
+                &s.minimum,
+                rect(15., y + 318., 407., 22.),
+                9.4,
+                medium,
+                muted,
+                false,
+            )?;
+            text(
+                &drawer.more,
+                rect(427., y + 318., 42., 22.),
+                9.5,
+                bold,
+                sky,
+                true,
+            )?;
+        } else if let Some(versions) = &drawer.versions {
             text(
                 &format!("版本对比 ({}个版本)", versions.count),
                 rect(16., y + 42., 210., 23.),
@@ -537,17 +728,6 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                     )?;
                 }
             }
-            for (x, label) in [(105., "‹"), (264., "›")] {
-                text(label, rect(x, h - 29., 42., 26.), 18., bold, ink, true)?;
-            }
-            text(
-                &versions.page,
-                rect(152., h - 23., 110., 18.),
-                10.,
-                medium,
-                muted,
-                true,
-            )?;
             text(
                 &drawer.more,
                 rect(399., h - 29., 72., 24.),
@@ -807,12 +987,6 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
             )?;
         } else {
             let footer = if fish { h - 29. } else { y + 2. };
-            for (x, s) in [
-                (if fish { 105. } else { 314. }, "‹"),
-                (if fish { 264. } else { 356. }, "›"),
-            ] {
-                text(s, rect(x, footer, 42., 26.), 18., bold, ink, true)?;
-            }
             text(
                 &drawer.more,
                 rect(399., footer, 72., 24.),
@@ -963,41 +1137,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                     text(label, a, 10., medium, ink, true)?;
                 }
             }
-            if let Some([label, winner, minimum]) = &drawer.strategy {
-                panel(
-                    rect(15., y + 72., 454., 76.),
-                    12.,
-                    color(green, 0.08),
-                    color(green, 0.26),
-                );
-                text(
-                    label,
-                    rect(27., y + 76., 425., 21.),
-                    10.,
-                    bold,
-                    muted,
-                    false,
-                )?;
-                text(
-                    winner,
-                    rect(27., y + 96., 425., 25.),
-                    12.,
-                    bold,
-                    green,
-                    false,
-                )?;
-                text(
-                    minimum,
-                    rect(27., y + 121., 425., 21.),
-                    10.,
-                    medium,
-                    muted,
-                    false,
-                )?;
-            }
-            let top = y + if drawer.strategy.is_some() {
-                159.
-            } else if trend {
+            let top = y + if trend {
                 215.
             } else if fish || drawer.debug {
                 69.
@@ -1052,7 +1192,7 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                 )?;
             }
             text(
-                &drawer.page,
+                &drawer.status,
                 rect(
                     if fish { 152. } else { 16. },
                     h - 23.,
@@ -1064,6 +1204,20 @@ fn header(target: &ID2D1RenderTarget, write: &IDWriteFactory, f: &Capsule, h: f3
                 muted,
                 true,
             )?;
+        }
+        if let Some(t) = drawer.scrollbar() {
+            panel(
+                rect(470., t.top, 4., t.height),
+                2.,
+                color(muted, 0.15),
+                color(0, 0.),
+            );
+            panel(
+                rect(470., t.thumb, 4., t.length),
+                2.,
+                color(sky, 0.75),
+                color(0, 0.),
+            );
         }
     }
     if let Some(panel_kind) = &f.panel {
