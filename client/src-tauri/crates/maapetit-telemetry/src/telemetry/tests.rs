@@ -367,19 +367,57 @@ fn consent_gate_blocks_missing_or_outdated_records_and_reads_identifiers_readonl
     assert!(!has_valid_consent(Some(&serde_json::json!({
         "consentRecord": {
             "policyVersion": "0.9",
-            "confirmedAt": "2026-12-22T03:00:00.000Z"
+            "confirmedAt": "2026-12-22T03:00:00.000Z",
+            "telemetry": {
+                "diagnostics": true,
+                "usageTelemetry": true,
+                "coastalSamples": true
+            }
         }
     }))));
     assert!(!has_valid_consent(Some(&serde_json::json!({
         "consentRecord": {
             "policyVersion": CURRENT_CONSENT_POLICY_VERSION,
-            "confirmedAt": "   "
+            "confirmedAt": "   ",
+            "telemetry": {
+                "diagnostics": true,
+                "usageTelemetry": true,
+                "coastalSamples": true
+            }
         }
     }))));
-    assert!(has_valid_consent(Some(&serde_json::json!({
+    // Missing telemetry choices inside consentRecord is rejected.
+    assert!(!has_valid_consent(Some(&serde_json::json!({
         "consentRecord": {
             "policyVersion": CURRENT_CONSENT_POLICY_VERSION,
             "confirmedAt": "2026-12-22T03:00:00.000Z"
+        }
+    }))));
+
+    // P0 regression: legacy helpImproveSoftware=true with consentRecord.telemetry.diagnostics=false MUST stay disabled!
+    assert!(!consented_diagnostics_enabled(Some(&serde_json::json!({
+        "helpImproveSoftware": true,
+        "consentRecord": {
+            "policyVersion": CURRENT_CONSENT_POLICY_VERSION,
+            "confirmedAt": "2026-12-22T03:00:00.000Z",
+            "telemetry": {
+                "diagnostics": false,
+                "usageTelemetry": false,
+                "coastalSamples": false
+            }
+        }
+    }))));
+    // Only when both consentRecord.telemetry.diagnostics and helpImproveSoftware are true is diagnostics enabled.
+    assert!(consented_diagnostics_enabled(Some(&serde_json::json!({
+        "helpImproveSoftware": true,
+        "consentRecord": {
+            "policyVersion": CURRENT_CONSENT_POLICY_VERSION,
+            "confirmedAt": "2026-12-22T03:00:00.000Z",
+            "telemetry": {
+                "diagnostics": true,
+                "usageTelemetry": false,
+                "coastalSamples": false
+            }
         }
     }))));
 
@@ -392,6 +430,7 @@ fn consent_gate_blocks_missing_or_outdated_records_and_reads_identifiers_readonl
     let empty_ids = get_telemetry_identifiers(&temp_dir);
     assert_eq!(empty_ids.machine_id.len(), 64);
     assert_eq!(empty_ids.client_id, None);
+    assert!(empty_ids.client_ids.is_empty());
     assert!(!temp_dir.exists(), "reading identifiers must not create files");
 
     std::fs::create_dir_all(&config_dir).expect("create config dir");
@@ -400,7 +439,16 @@ fn consent_gate_blocks_missing_or_outdated_records_and_reads_identifiers_readonl
         r#"{"client_id": "A1B2C3D4E5F6", "date": "2026-12-22", "count": 1}"#,
     )
     .expect("write quota json");
+    std::fs::write(
+        config_dir.join("coastal_sample_quota.json"),
+        r#"{"client_id": "112233445566", "date": "2026-12-22", "count": 1}"#,
+    )
+    .expect("write coastal quota json");
     let loaded_ids = get_telemetry_identifiers(&temp_dir);
     assert_eq!(loaded_ids.client_id.as_deref(), Some("a1b2c3d4e5f6"));
+    assert_eq!(
+        loaded_ids.client_ids,
+        vec!["a1b2c3d4e5f6".to_string(), "112233445566".to_string()]
+    );
     let _ = std::fs::remove_dir_all(&temp_dir);
 }

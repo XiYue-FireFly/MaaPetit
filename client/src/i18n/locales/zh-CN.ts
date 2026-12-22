@@ -2697,6 +2697,7 @@ export default {
     consentPledgePrompt: '请手动输入下方确认承诺以完成声明（禁止粘贴）：',
     consentConfirmContinue: '确认并继续',
     consentDeclineExit: '暂不接受并退出',
+    consentDeclineWebHint: '浏览器标签页无法由脚本直接关闭，请手动关闭本页面；未确认协议前自动化功能不会启用。',
     consentContactTeam: '联系开发组',
     consentCompleteHint: '需将三份协议滚动阅读至底部并勾选全部三项后方可继续',
     consentScrollProgress: '请将全部三份协议滚动阅读至底部（已完成 {{done}}/{{total}}）',

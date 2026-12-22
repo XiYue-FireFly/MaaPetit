@@ -2695,6 +2695,7 @@ export default {
     consentPledgePrompt: '請手動輸入下方確認承諾以完成聲明（禁止貼上）：',
     consentConfirmContinue: '確認並繼續',
     consentDeclineExit: '暫不接受並退出',
+    consentDeclineWebHint: '瀏覽器分頁無法由腳本直接關閉，請手動關閉本頁面；未確認協議前自動化功能不會啟用。',
     consentContactTeam: '聯絡開發組',
     consentCompleteHint: '需將三份協議捲動閱讀至底部並勾選全部三項後方可繼續',
     consentScrollProgress: '請將全部三份協議捲動閱讀至底部（已完成 {{done}}/{{total}}）',

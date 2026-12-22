@@ -2742,6 +2742,7 @@ export default {
     consentPledgePrompt: 'Type the confirmation pledge below manually (pasting disabled):',
     consentConfirmContinue: 'Confirm & Continue',
     consentDeclineExit: 'Decline & Exit',
+    consentDeclineWebHint: 'Browser tabs cannot be closed automatically; please close this tab manually. Automation stays disabled until accepted.',
     consentContactTeam: 'Contact Team',
     consentCompleteHint: 'Scroll all 3 documents to the bottom and check all 3 boxes to continue',
     consentScrollProgress: 'Please scroll all 3 documents to the bottom ({{done}}/{{total}} completed)',

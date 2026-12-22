@@ -2737,6 +2737,7 @@ export default {
     consentPledgePrompt: '以下の確認文を手入力してください（貼り付け不可）：',
     consentConfirmContinue: '確認して続行',
     consentDeclineExit: '同意せず終了',
+    consentDeclineWebHint: 'ブラウザタブは自動では閉じられません。手動で閉じてください。同意するまで自動化機能は有効化されません。',
     consentContactTeam: '開発チームへ連絡',
     consentCompleteHint: '3つの規約をすべて末尾までスクロールし、3項目すべてにチェックを入れてください',
     consentScrollProgress: '3つの規約をすべて末尾までスクロールしてご確認ください（{{done}}/{{total}} 完了）',

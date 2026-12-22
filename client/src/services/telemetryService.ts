@@ -226,6 +226,7 @@ async function invokeTelemetryToggle(
 export interface TelemetryIdentifiers {
   machineId: string;
   clientId: string | null;
+  clientIds?: string[];
 }
 
 /**

@@ -1408,6 +1408,7 @@ pub fn save_config(
     degraded: Option<bool>,
 ) -> Result<maapetit_config::CommitReceipt, maapetit_config::CommitError> {
     let next = state.save_desktop(revision, config, degraded.unwrap_or(false))?;
+    maapetit_telemetry::reconcile_from_config(&state);
     maapetit_maa::emit_config_changed(&events, next.revision, change);
     Ok(next)
 }
@@ -1494,7 +1495,8 @@ pub fn config_import(
     events: State<'_, Arc<EventBus>>,
     payload: maapetit_config::ConfigChange,
 ) -> Result<u64, maapetit_config::CommitError> {
-    let revision = state.apply_web(payload)?.revision;
+    let revision = state.import_web(payload)?.revision;
+    maapetit_telemetry::reconcile_from_config(&state);
     maapetit_maa::emit_config_changed(&events, revision, None);
     Ok(revision)
 }

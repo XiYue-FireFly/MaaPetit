@@ -38,25 +38,32 @@ const CURRENT_CONSENT_POLICY_VERSION: &str = "1.0";
 
 fn has_valid_consent(settings: &serde_json::Value) -> bool {
     let record = &settings["consentRecord"];
+    let telemetry = &record["telemetry"];
     record["policyVersion"].as_str() == Some(CURRENT_CONSENT_POLICY_VERSION)
         && record["confirmedAt"]
             .as_str()
             .is_some_and(|s| !s.trim().is_empty())
+        && telemetry["diagnostics"].as_bool().is_some()
+        && telemetry["usageTelemetry"].as_bool().is_some()
+        && telemetry["coastalSamples"].as_bool().is_some()
 }
 
 /// Resolve `(usage_telemetry, coastal_samples)` with opt-in default-off rules matching the frontend.
-/// Without a valid `consentRecord` for the current policy version (including legacy upgrades),
-/// both switches stay disabled and never inherit legacy default-on values.
+/// Both `consentRecord.telemetry.*` and the matching `helpImprove*` switch must be `true`,
+/// preventing legacy `true` flags from activating when the user declined in consent.
 fn resolve_telemetry_switches(settings: &serde_json::Value, reports: bool) -> (bool, bool) {
     if !reports || !has_valid_consent(settings) {
         return (false, false);
     }
-    let coastal_samples = settings["helpImproveCoastalSamples"]
-        .as_bool()
-        .unwrap_or(false);
-    let usage_telemetry = settings["helpImproveUsageTelemetry"]
-        .as_bool()
-        .unwrap_or(false);
+    let telemetry = &settings["consentRecord"]["telemetry"];
+    let coastal_samples = telemetry["coastalSamples"].as_bool().unwrap_or(false)
+        && settings["helpImproveCoastalSamples"]
+            .as_bool()
+            .unwrap_or(false);
+    let usage_telemetry = telemetry["usageTelemetry"].as_bool().unwrap_or(false)
+        && settings["helpImproveUsageTelemetry"]
+            .as_bool()
+            .unwrap_or(false);
     (usage_telemetry, coastal_samples)
 }
 
@@ -366,9 +373,23 @@ mod tests {
 
     #[test]
     fn telemetry_switches_default_disabled_and_require_valid_consent() {
-        let valid_consent = serde_json::json!({
+        let consent_all_on = serde_json::json!({
             "policyVersion": "1.0",
-            "confirmedAt": "2026-12-22T03:00:00.000Z"
+            "confirmedAt": "2026-12-22T03:00:00.000Z",
+            "telemetry": {
+                "diagnostics": true,
+                "usageTelemetry": true,
+                "coastalSamples": true
+            }
+        });
+        let consent_all_off = serde_json::json!({
+            "policyVersion": "1.0",
+            "confirmedAt": "2026-12-22T03:00:00.000Z",
+            "telemetry": {
+                "diagnostics": false,
+                "usageTelemetry": false,
+                "coastalSamples": false
+            }
         });
 
         // Missing keys or missing consent (fresh install or legacy config) stay strictly disabled.
@@ -391,13 +412,30 @@ mod tests {
             ),
             (false, false)
         );
+        // P0 regression: legacy true switches + consentRecord.telemetry all false MUST remain off.
+        assert_eq!(
+            resolve_telemetry_switches(
+                &serde_json::json!({
+                    "consentRecord": consent_all_off,
+                    "helpImproveUsageTelemetry": true,
+                    "helpImproveCoastalSamples": true,
+                }),
+                true,
+            ),
+            (false, false)
+        );
         // Outdated policy version also blocks telemetry until re-confirmed.
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
                     "consentRecord": {
                         "policyVersion": "0.9",
-                        "confirmedAt": "2026-12-22T03:00:00.000Z"
+                        "confirmedAt": "2026-12-22T03:00:00.000Z",
+                        "telemetry": {
+                            "diagnostics": true,
+                            "usageTelemetry": true,
+                            "coastalSamples": true
+                        }
                     },
                     "helpImproveUsageTelemetry": true,
                     "helpImproveCoastalSamples": true,
@@ -410,7 +448,7 @@ mod tests {
         // With valid consent, omitted switches still default to false.
         assert_eq!(
             resolve_telemetry_switches(
-                &serde_json::json!({ "consentRecord": valid_consent }),
+                &serde_json::json!({ "consentRecord": consent_all_on }),
                 true,
             ),
             (false, false)
@@ -420,7 +458,7 @@ mod tests {
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
-                    "consentRecord": valid_consent,
+                    "consentRecord": consent_all_on,
                     "helpImproveUsageTelemetry": false,
                     "helpImproveCoastalSamples": true,
                 }),
@@ -431,7 +469,7 @@ mod tests {
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
-                    "consentRecord": valid_consent,
+                    "consentRecord": consent_all_on,
                     "helpImproveUsageTelemetry": true,
                     "helpImproveCoastalSamples": false,
                 }),
@@ -442,7 +480,7 @@ mod tests {
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
-                    "consentRecord": valid_consent,
+                    "consentRecord": consent_all_on,
                     "helpImproveUsageTelemetry": true,
                     "helpImproveCoastalSamples": true,
                 }),
@@ -459,7 +497,7 @@ mod tests {
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
-                    "consentRecord": valid_consent,
+                    "consentRecord": consent_all_on,
                     "helpImproveUsageTelemetry": true,
                     "helpImproveCoastalSamples": true,
                 }),

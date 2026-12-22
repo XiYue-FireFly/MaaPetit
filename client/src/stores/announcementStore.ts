@@ -8,6 +8,7 @@ import {
 import {
   CURRENT_CONSENT_POLICY_VERSION,
   getOfflineLegalDocuments,
+  renderLegalMarkdownToHtml,
   resolveLegalDocLink,
   type LegalDocId,
 } from '@/assets/legalDocs';
@@ -126,7 +127,7 @@ export function showLegalPoliciesModal(
     tabs: docs.map((doc) => ({
       id: doc.id,
       label: labelMap[doc.id],
-      content: doc.markdown,
+      html: renderLegalMarkdownToHtml(doc.markdown, effectiveLang),
     })),
     initialTabId: initialTab,
     displayPolicy: 'always',

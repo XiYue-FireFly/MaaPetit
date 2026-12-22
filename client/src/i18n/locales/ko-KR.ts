@@ -2725,6 +2725,7 @@ export default {
     consentPledgePrompt: '아래 확인 문구를 직접 입력해 주세요(붙여넣기 불가):',
     consentConfirmContinue: '확인하고 계속',
     consentDeclineExit: '동의하지 않고 종료',
+    consentDeclineWebHint: '브라우저 탭은 자동으로 닫을 수 없으므로 직접 닫아주세요. 동의하기 전까지 자동화 기능은 활성화되지 않습니다.',
     consentContactTeam: '개발팀 문의',
     consentCompleteHint: '3개 문서를 모두 끝까지 스크롤하여 읽고 3개 항목을 모두 체크해야 계속할 수 있습니다',
     consentScrollProgress: '3개 문서를 모두 끝까지 스크롤하여 읽어주세요 ({{done}}/{{total}} 완료)',

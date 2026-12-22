@@ -13,7 +13,12 @@ import {
   hasValidConsentRecord,
   type MxuConfig,
 } from '@/types/config';
-import { resolveLegalDocLink, getOfflineLegalDocuments } from '@/assets/legalDocs';
+import {
+  getOfflineLegalDocuments,
+  preprocessLegalMarkdown,
+  resolveExternalDocLink,
+  resolveLegalDocLink,
+} from '@/assets/legalDocs';
 import { setLanguage as setLocaleLanguage } from '@/i18n';
 import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
 
@@ -124,7 +129,7 @@ describe('Announcement module pure rules (#1423)', () => {
     expect(isConfirmationPhraseMatched('', expected)).toBe(false);
   });
 
-  it('resolves offline legal docs and relative .md cross-links', () => {
+  it('resolves offline legal docs, relative .md cross-links, external repo links, and GitHub alerts', () => {
     const zhDocs = getOfflineLegalDocuments('zh-CN');
     const enDocs = getOfflineLegalDocuments('en-US');
     expect(zhDocs.map((d) => d.id)).toEqual(['user-agreement', 'risk-disclaimer', 'privacy-policy']);
@@ -133,7 +138,23 @@ describe('Announcement module pure rules (#1423)', () => {
     expect(enDocs[0].markdown).toContain('MaaPetit User Agreement');
     expect(resolveLegalDocLink('risk-disclaimer.md')).toBe('risk-disclaimer');
     expect(resolveLegalDocLink('./privacy-policy.md#section-3')).toBe('privacy-policy');
+    expect(resolveLegalDocLink('../develop/non-goals.md')).toBeNull();
     expect(resolveLegalDocLink('https://github.com/architect9331/MaaPetit')).toBeNull();
+
+    // Non-bundled relative repo links rewrite to canonical GitHub docs URLs.
+    expect(resolveExternalDocLink('../develop/non-goals.md', 'zh-CN')).toBe(
+      'https://github.com/architect9331/MaaPetit/blob/main/docs/zh-cn/develop/non-goals.md',
+    );
+    expect(resolveExternalDocLink('../develop/non-goals.md', 'en-US')).toBe(
+      'https://github.com/architect9331/MaaPetit/blob/main/docs/en-us/develop/non-goals.md',
+    );
+
+    // GitHub alert blockquotes render as styled alert divs with no raw [!IMPORTANT] marker exposed.
+    const processedZh = preprocessLegalMarkdown(zhDocs[0].markdown, 'zh-CN');
+    expect(processedZh).toContain('mp-legal-alert-important');
+    expect(processedZh).toContain('重要提示');
+    expect(processedZh).not.toContain('[!IMPORTANT]');
+    expect(processedZh).not.toContain('(../develop/non-goals.md)');
   });
 });
 

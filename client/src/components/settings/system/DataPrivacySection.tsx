@@ -218,9 +218,17 @@ export function DataPrivacySection() {
       toast.error(t('settings.copyTelemetryIdentifiersFailed'));
       return;
     }
+    const allClientIds =
+      ids.clientIds && ids.clientIds.length > 0
+        ? ids.clientIds
+        : ids.clientId
+          ? [ids.clientId]
+          : [];
     const payload = [
       `machine_id: ${ids.machineId}`,
-      `client_id: ${ids.clientId ?? 'none'}`,
+      allClientIds.length > 1
+        ? `client_ids: ${allClientIds.join(', ')}`
+        : `client_id: ${allClientIds[0] ?? 'none'}`,
     ].join('\n');
     try {
       await navigator.clipboard.writeText(payload);
@@ -515,7 +523,9 @@ export function DataPrivacySection() {
                 <span>machine_id: {telemetryIds?.machineId ?? '—'}</span>
                 <span>
                   client_id:{' '}
-                  {telemetryIds?.clientId ?? t('settings.telemetryClientIdNotGenerated')}
+                  {telemetryIds?.clientIds && telemetryIds.clientIds.length > 0
+                    ? telemetryIds.clientIds.join(', ')
+                    : telemetryIds?.clientId ?? t('settings.telemetryClientIdNotGenerated')}
                 </span>
               </div>
             </div>

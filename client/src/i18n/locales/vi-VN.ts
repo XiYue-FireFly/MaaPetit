@@ -2743,6 +2743,7 @@ export default {
     consentPledgePrompt: 'Vui lòng nhập thủ công câu cam kết bên dưới (không cho dán):',
     consentConfirmContinue: 'Xác nhận & Tiếp tục',
     consentDeclineExit: 'Từ chối & Thoát',
+    consentDeclineWebHint: 'Không thể tự động đóng tab trình duyệt; vui lòng đóng tab thủ công. Tự động hóa vẫn tắt cho đến khi bạn xác nhận.',
     consentContactTeam: 'Liên hệ nhóm phát triển',
     consentCompleteHint: 'Cần cuộn đọc hết cả 3 tài liệu đến cuối và tích cả 3 ô để tiếp tục',
     consentScrollProgress: 'Vui lòng cuộn đọc cả 3 tài liệu đến cuối (đã xong {{done}}/{{total}})',
