@@ -404,7 +404,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
                   {visiblePages[index - 1]?.group !== item.group && (
                     <div
                       className={clsx(
-                        'px-2.5 pb-1 text-[11px] font-semibold tracking-wide text-text-muted/85 select-none',
+                        'px-2.5 pb-1 text-caption font-semibold tracking-wide text-text-muted/85 select-none',
                         index ? 'pt-2.5 mt-1 border-t border-border/50' : 'pt-0.5',
                         !matches && index > 0 && item.group === 'support' && 'mt-auto',
                       )}
@@ -419,7 +419,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
                     onClick={() => selectSection(item.id)}
                     data-selection-key={item.id}
                     className={clsx(
-                      'relative z-[1] w-full h-[30px] shrink-0 flex items-center gap-2 px-2.5 rounded-md text-[13px] text-left',
+                      'relative z-[1] w-full h-[30px] shrink-0 flex items-center gap-2 px-2.5 rounded-md text-body text-left',
                       matches ? 'transition-none' : 'transition-colors',
                       isActive && matches && 'bg-[var(--mp-selected-bg)]',
                       isActive
