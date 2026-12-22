@@ -10,7 +10,7 @@ use crate::{
 use chrono::NaiveTime;
 use serde::de::IgnoredAny;
 use serde_json::{
-    json, Map, Value,
+    json, Value,
     Value::{Array, Null, Object},
 };
 use std::{collections::HashSet, io::Result as IoResult};
@@ -72,60 +72,8 @@ const TASK: &[&str] = &[
     "customName",
 ];
 
-/// A missing type denotes a select in ProjectInterface v2.
-fn option_view(def: &Value, value: &Value) -> Option<Value> {
-    let kind = def["type"].as_str().unwrap_or("select");
-    if value["type"] != kind {
-        return None;
-    }
-    let view = match kind {
-        "select" => select(value, &["type", "caseName"]),
-        "checkbox" => select(value, &["type", "caseNames"]),
-        "switch" => select(value, &["type", "value"]),
-        "input" | "hotkey" => {
-            let mut input = select(value, &["type"]);
-            let mut fields = Map::new();
-            for field in def["inputs"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .chain(def["hotkeys"].as_array().into_iter().flatten())
-            {
-                if field["password"] == true
-                    || matches!(
-                        field["input_type"].as_str(),
-                        Some("file" | "directory" | "folder")
-                    )
-                {
-                    continue;
-                }
-                if let Some(name) = field["name"].as_str() {
-                    if let Some(text) = value["values"][name].as_str() {
-                        fields.insert(name.to_owned(), json!(text));
-                    }
-                }
-            }
-            input["values"] = Object(fields);
-            input
-        }
-        _ => return None,
-    };
-    Some(view)
-}
-
-fn options(values: &Value, project: Option<&Value>) -> Value {
-    Object(
-        values
-            .as_object()
-            .into_iter()
-            .flatten()
-            .filter_map(|(key, value)| {
-                let def = project?["option"].get(key)?;
-                Some((key.clone(), option_view(def, value)?))
-            })
-            .collect(),
-    )
-}
+mod access;
+use access::{merge_options, options};
 
 fn task_view(task: &Value, project: Option<&Value>) -> Value {
     let mut visible = select(task, TASK);
@@ -232,38 +180,6 @@ fn schedules(value: &Value) -> Result<(), CommitError> {
     Ok(())
 }
 
-/// Preserve password, encrypted and path fields omitted from a client snapshot.
-fn merge_options(
-    target: &mut Value,
-    options: &Value,
-    project: Option<&Value>,
-) -> Result<(), CommitError> {
-    if !target.is_object() {
-        *target = json!({});
-    }
-    for (key, value) in options.as_object().into_iter().flatten() {
-        let Some(def) = project.and_then(|pi| pi["option"].get(key)) else {
-            continue;
-        };
-        let value = option_view(def, value).ok_or(Invalid("选项类型与项目声明不符"))?;
-        if let Some(fields) = value["values"].as_object() {
-            if !target[key].is_object() {
-                target[key] = json!({});
-            }
-            target[key]["type"] = value["type"].clone();
-            if !target[key]["values"].is_object() {
-                target[key]["values"] = json!({});
-            }
-            for (name, text) in fields {
-                target[key]["values"][name] = text.clone();
-            }
-        } else {
-            target[key] = value;
-        }
-    }
-    Ok(())
-}
-
 /// Normalize Bot command authorization keys before projecting or saving,
 /// preserving legacy `qqCommands` booleans and stripping non-boolean values.
 fn delivery_view(delivery: &Value) -> Value {
@@ -348,7 +264,9 @@ fn notifications(previous_settings: &Value, incoming: &Value) -> Result<Value, C
         let fields = policy.editable;
         let secret = policy.primary;
         let mut channel = select(item, &["id", "type"]);
-        if !item[secret].as_str().is_some_and(|v| !v.trim().is_empty()) && old["type"] == item["type"] {
+        if !item[secret].as_str().is_some_and(|v| !v.trim().is_empty())
+            && old["type"] == item["type"]
+        {
             channel = old.clone();
             // Redacted fields round-trip as empty strings. Only explicit replacements edit them.
             for &key in fields {
@@ -398,9 +316,7 @@ fn notifications(previous_settings: &Value, incoming: &Value) -> Result<Value, C
 
 fn canonical_task_name(v: &Value) -> Option<&str> {
     match v.as_str() {
-        Some("__MXU_PRETASK__start_game" | "__MXU_PRETASK__start_game_macos") => {
-            Some("start_game")
-        }
+        Some("__MXU_PRETASK__start_game" | "__MXU_PRETASK__start_game_macos") => Some("start_game"),
         other => other,
     }
 }
@@ -531,17 +447,44 @@ impl AppConfigState {
 
     /// Merge a complete ordered instance selection against exactly its base revision.
     pub fn apply_web(&self, change: ConfigChange) -> Result<CommitReceipt, CommitError> {
+        self.apply_web_with_access(change, true)
+    }
+
+    pub fn apply_web_with_access(
+        &self,
+        change: ConfigChange,
+        manage: bool,
+    ) -> Result<CommitReceipt, CommitError> {
         let snapshot = self.snapshot();
         if change.revision != snapshot.revision {
             return Err(Conflict {
                 actual: snapshot.revision,
             });
         }
-        let incoming = &change.config;
+        let config = change.merge(&snapshot.value, self.interface(), manage)?;
+        let mut receipt = self.write_revision(change.revision, Replace(config))?;
+        receipt
+            .status
+            .locked_secrets
+            .retain(|e| !matches!(e.scope, ExternalNotification { .. }));
+        receipt.status.store_error = None;
+        Ok(receipt)
+    }
+}
+
+impl ConfigChange {
+    /// Validate the complete edit against the host snapshot before opening a write transaction.
+    fn merge(
+        &self,
+        previous_config: &Value,
+        project: Option<&Value>,
+        manage: bool,
+    ) -> Result<Value, CommitError> {
+        let incoming = &self.config;
         if !incoming["settings"].is_object() {
             return Err(Invalid("缺少设置"));
         }
-        let mut config = (*snapshot.value).clone();
+        let mut config = previous_config.clone();
         replace(&mut config, incoming, ROOT);
         replace(&mut config["settings"], &incoming["settings"], SETTINGS);
         // Older clients omit the clock setting. Keep the host's selection in that case.
@@ -565,7 +508,7 @@ impl AppConfigState {
         merge_options(
             &mut config["globalOptionValues"],
             &incoming["globalOptionValues"],
-            self.interface(),
+            project,
         )?;
         let mut instances = Vec::new();
         for selection in unique(&incoming["instances"])? {
@@ -580,8 +523,7 @@ impl AppConfigState {
             ] {
                 if let Some(name) = selection[key].as_str().filter(|s| !s.is_empty()) {
                     if instance[key] != name
-                        && !self
-                            .interface()
+                        && !project
                             .and_then(|p| p[scope].as_array())
                             .is_some_and(|defs| defs.iter().any(|d| d["name"] == name))
                     {
@@ -608,7 +550,7 @@ impl AppConfigState {
                             .as_str()
                             .and_then(|value| value.strip_prefix("registered:"))
                             .ok_or(Invalid("前置程序未在宿主登记"))?;
-                        let mut matching = snapshot.value["instances"]
+                        let mut matching = previous_config["instances"]
                             .as_array()
                             .into_iter()
                             .flatten()
@@ -648,8 +590,7 @@ impl AppConfigState {
                             .strip_prefix("__MXU_PRETASK__")
                             .map_or(("task", name), |n| ("pretask", n)),
                     };
-                    let declared = self
-                        .interface()
+                    let declared = project
                         .and_then(|p| p[scope].as_array())
                         .is_some_and(|defs| defs.iter().any(|def| def["name"] == entry));
                     if !declared || !task["taskName"].is_string() {
@@ -658,24 +599,17 @@ impl AppConfigState {
                     saved = json!({});
                 }
                 replace(&mut saved, task, TASK);
-                merge_options(
-                    &mut saved["optionValues"],
-                    &task["optionValues"],
-                    self.interface(),
-                )?;
+                merge_options(&mut saved["optionValues"], &task["optionValues"], project)?;
                 tasks.push(saved);
             }
             instance["tasks"] = Array(tasks);
             instances.push(instance);
         }
         config["instances"] = Array(instances);
-        let mut receipt = self.write_revision(change.revision, Replace(config))?;
-        receipt
-            .status
-            .locked_secrets
-            .retain(|e| !matches!(e.scope, ExternalNotification { .. }));
-        receipt.status.store_error = None;
-        Ok(receipt)
+        if !manage && !access::unchanged(previous_config, &config, project) {
+            return Err(Invalid("请在宿主或通过本机回环管理凭证"));
+        }
+        Ok(config)
     }
 }
 
@@ -813,10 +747,7 @@ mod tests {
             json!({"botControl":"true"}),
         ] {
             let incoming = json!({"configs":[],"delivery":delivery});
-            assert!(matches!(
-                notifications(&saved, &incoming),
-                Err(Invalid(_))
-            ));
+            assert!(matches!(notifications(&saved, &incoming), Err(Invalid(_))));
         }
     }
 
@@ -835,7 +766,8 @@ mod tests {
 
     #[test]
     fn projection_falls_back_from_null_new_switch_to_legacy() {
-        let delivery = delivery_view(&json!({"botCommands":null,"qqCommands":false,"botControl":null}));
+        let delivery =
+            delivery_view(&json!({"botCommands":null,"qqCommands":false,"botControl":null}));
         assert_eq!(delivery["botCommands"], false);
         assert!(delivery.get("qqCommands").is_none());
         assert!(delivery.get("botControl").is_none());
@@ -967,7 +899,10 @@ mod tests {
         );
         assert!(store.snapshot().value["instances"][0]["preActions"].is_null());
         assert!(store.snapshot().value["settings"]["devMode"].is_null());
-        read["settings"].as_object_mut().unwrap().remove("gameServer");
+        read["settings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("gameServer");
         read["instances"].as_array_mut().unwrap().reverse();
         store.apply_web(change(1, read)).unwrap();
         assert_eq!(store.snapshot().value["settings"]["gameServer"], "us");
@@ -1039,7 +974,8 @@ mod tests {
         let replacement = "scx-314159-Qw8Er7Ty6Ui5Op4As3Df2Gh1";
         assert_eq!(key.rsplit_once('-').unwrap().1.len(), 24);
         assert_eq!(replacement.rsplit_once('-').unwrap().1.len(), 24);
-        let saved = json!({"configs":[{"id":"scm","type":"serverChanMax","enabled":false,"sendKey":key}]});
+        let saved =
+            json!({"configs":[{"id":"scm","type":"serverChanMax","enabled":false,"sendKey":key}]});
         let view = store.project_config(&json!({"settings":{"externalNotification":saved}}));
         assert_eq!(
             view["settings"]["externalNotification"]["configs"][0],
@@ -1138,11 +1074,18 @@ mod tests {
 
     #[test]
     fn blank_web_credentials_preserve_only_the_original_channel() {
-        for (kind, key) in [("qqBot", "appSecret"), ("customWebhook", "url"), ("serverChanMax", "sendKey")] {
+        for (kind, key) in [
+            ("qqBot", "appSecret"),
+            ("customWebhook", "url"),
+            ("serverChanMax", "sendKey"),
+        ] {
             let saved = json!({"configs":[{"type":kind,"id":"a",(key):"private"}]});
             for blank in ["", "  "] {
                 let input = json!({"configs":[{"type":kind,"id":"a",(key):blank}]});
-                assert_eq!(notifications(&saved, &input).unwrap()["configs"][0][key], "private");
+                assert_eq!(
+                    notifications(&saved, &input).unwrap()["configs"][0][key],
+                    "private"
+                );
             }
             let mut backup = saved.clone();
             crate::redact::strip_credential_fields(&mut backup);

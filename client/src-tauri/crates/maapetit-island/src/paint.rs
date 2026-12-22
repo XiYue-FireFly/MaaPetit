@@ -2032,6 +2032,7 @@ fn draw_species_panel(
             );
         }
         let label = sp.filters.get(i).map(String::as_str).unwrap_or_default();
+        let pill_font = if label.chars().count() > 6 { 7.8 } else { 8.8 };
         if i > 0 {
             let dot_alpha = if active { 1.0 } else { 0.72 };
             panel(
@@ -2043,7 +2044,7 @@ fn draw_species_panel(
             text(
                 label,
                 rect(px + 12., y + 197., pw - 14., 18.),
-                8.8,
+                pill_font,
                 bold,
                 if active { rgb } else { muted },
                 true,
@@ -2052,7 +2053,7 @@ fn draw_species_panel(
             text(
                 label,
                 area,
-                8.8,
+                pill_font,
                 bold,
                 if active { rgb } else { muted },
                 true,
@@ -2229,8 +2230,21 @@ fn draw_species_panel(
             }
             solid(rect(cx + 10., cy - 2.6, 5.2, 5.2), 2.6, dot_rgb);
 
+            let badge_width = |tag: &str, min_w: f32, max_w: f32| {
+                (tag.chars()
+                    .map(|c| if c.is_ascii() { 5.2 } else { 9.5 })
+                    .sum::<f32>()
+                    + 8.)
+                    .clamp(min_w, max_w)
+            };
             let name_left = if item.radiant {
-                let badge_rect = rect(cx + 18.5, ry + 4.2, 26., 14.4);
+                let tag = if sp.radiant_badge.is_empty() {
+                    "焕彩"
+                } else {
+                    sp.radiant_badge.as_str()
+                };
+                let badge_w = badge_width(tag, 26., 44.);
+                let badge_rect = rect(cx + 18.5, ry + 4.2, badge_w, 14.4);
                 fill_linear_rect(
                     target,
                     badge_rect,
@@ -2242,13 +2256,8 @@ fn draw_species_panel(
                     false,
                 )?;
                 panel(badge_rect, 4.5, color(0, 0.), color(fuchsia_hi, 0.55));
-                let tag = if sp.radiant_badge.is_empty() {
-                    "焕彩"
-                } else {
-                    sp.radiant_badge.as_str()
-                };
                 text(tag, badge_rect, 7.6, bold, fuchsia_ink, true)?;
-                cx + 47.5
+                cx + 21.5 + badge_w
             } else {
                 cx + 18.5
             };
@@ -2288,6 +2297,13 @@ fn draw_species_panel(
     }
 
     // Subtle horizontal gradient hairline divider above bottom summary bar
+    let badge_width = |tag: &str, min_w: f32, max_w: f32| {
+        (tag.chars()
+            .map(|c| if c.is_ascii() { 5.2 } else { 9.5 })
+            .sum::<f32>()
+            + 8.)
+            .clamp(min_w, max_w)
+    };
     let fy = h - 29.;
     fill_linear_rect(
         target,
@@ -2304,7 +2320,13 @@ fn draw_species_panel(
 
     // Bottom summary bar: [最新] time [焕彩] name   |   catchRate summary   |   [更多]
     if !sp.latest_name.is_empty() {
-        let badge = rect(18., fy + 3., 28., 15.);
+        let latest_tag = if sp.latest_badge.is_empty() {
+            "最新"
+        } else {
+            sp.latest_badge.as_str()
+        };
+        let lb_w = badge_width(latest_tag, 28., 48.);
+        let badge = rect(18., fy + 3., lb_w, 15.);
         fill_linear_rect(
             target,
             badge,
@@ -2316,25 +2338,20 @@ fn draw_species_panel(
             false,
         )?;
         panel(badge, 4.5, color(0, 0.), color(amber, 0.42));
-        text(
-            if sp.latest_badge.is_empty() {
-                "最新"
-            } else {
-                sp.latest_badge.as_str()
-            },
-            badge,
-            8.0,
-            bold,
-            amber,
-            true,
-        )?;
-        let mut nx = 50.;
+        text(latest_tag, badge, 8.0, bold, amber, true)?;
+        let mut nx = 18. + lb_w + 4.;
         if !sp.latest_time.is_empty() {
             text(&sp.latest_time, rect(nx, fy, 33., 21.), 9.0, medium, muted, false)?;
             nx += 35.;
         }
         if sp.latest_radiant {
-            let rb = rect(nx, fy + 3., 26., 15.);
+            let tag = if sp.radiant_badge.is_empty() {
+                "焕彩"
+            } else {
+                sp.radiant_badge.as_str()
+            };
+            let rb_w = badge_width(tag, 26., 44.);
+            let rb = rect(nx, fy + 3., rb_w, 15.);
             fill_linear_rect(
                 target,
                 rb,
@@ -2346,19 +2363,8 @@ fn draw_species_panel(
                 false,
             )?;
             panel(rb, 4.5, color(0, 0.), color(fuchsia_hi, 0.50));
-            text(
-                if sp.radiant_badge.is_empty() {
-                    "焕彩"
-                } else {
-                    sp.radiant_badge.as_str()
-                },
-                rb,
-                7.6,
-                bold,
-                fuchsia_ink,
-                true,
-            )?;
-            nx += 30.;
+            text(tag, rb, 7.6, bold, fuchsia_ink, true)?;
+            nx += rb_w + 4.;
         }
         let latest_rgb = if sp.latest_radiant {
             fuchsia_ink
