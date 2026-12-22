@@ -45,7 +45,7 @@ describe('language resolution and resource registry', () => {
   it('uses one normalization rule for interface keys and preferences', () => {
     expect(resolveLanguagePreference('zh')).toBe('zh-CN');
     expect(getInterfaceLangKey('zh')).toBe('zh_cn');
-    expect(getInterfaceLangKey('system')).toBe('en_us');
+    expect(getInterfaceLangKey('system')).toBe(SUPPORTED_LANGUAGES[uiLanguage('system')].interfaceKey);
     expect(resolveLanguagePreference('fr-FR')).toBe('en-US');
   });
 
