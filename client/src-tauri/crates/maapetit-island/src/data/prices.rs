@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 
 struct Row {
     name: String,
+    icon_key: String,
     rarity: &'static str,
     rank: u8,
     count: u64,
@@ -18,6 +19,8 @@ pub(super) struct SpeciesProjection {
     pub rows: Vec<String>,
     pub entries: Vec<Value>,
     pub counts: [u64; 4], // [radiant, gold, purple, normal]
+    pub gold_total: u64,
+    pub purple_total: u64,
     pub kinds: usize,
 }
 pub(super) fn number(v: u64, lang: &str) -> String {
@@ -97,6 +100,36 @@ pub(super) fn history_shore(doc: &Value, c: &Value) -> f64 {
         })
         .sum()
 }
+pub(super) fn rarity_counts(doc: &Value, c: &Value, beach: bool) -> (f64, f64) {
+    let (field, rarity_field) = if beach {
+        ("species", "species_rarity")
+    } else {
+        ("fish", "fish_rarity")
+    };
+    let mut gold = 0.;
+    let mut purple = 0.;
+    for (name, q) in items_in(doc, field) {
+        let qty = q.as_f64().unwrap_or_default();
+        if qty <= 0. {
+            continue;
+        }
+        let item = if beach {
+            lookup_shore(c, name)
+        } else {
+            lookup(c, name)
+        };
+        match item["rarity"]
+            .as_str()
+            .or(doc[rarity_field][name].as_str())
+            .unwrap_or_default()
+        {
+            "gold" => gold += qty,
+            "purple" => purple += qty,
+            _ => {}
+        }
+    }
+    (gold, purple)
+}
 #[cfg(test)]
 pub(super) fn estimate(doc: &Value, day: &Value, c: &Value) -> (String, Vec<String>) {
     let proj = estimate_fish_panel(doc, day, c);
@@ -121,6 +154,7 @@ fn split_entries(rows: &[Row], c: &Value, lang: &str) -> (Vec<Value>, [u64; 4]) 
             };
             radiant_entries.push(json!({
                 "name": r.name,
+                "icon_key": r.icon_key,
                 "rarity": r.rarity,
                 "radiant": true,
                 "count": r.radiant,
@@ -145,6 +179,7 @@ fn split_entries(rows: &[Row], c: &Value, lang: &str) -> (Vec<Value>, [u64; 4]) 
                 .unwrap_or_else(|| "—".into());
             regular_entries.push(json!({
                 "name": r.name,
+                "icon_key": r.icon_key,
                 "rarity": r.rarity,
                 "radiant": false,
                 "count": regular,
@@ -198,6 +233,7 @@ pub(super) fn estimate_fish_panel(doc: &Value, day: &Value, c: &Value) -> Specie
         };
         rows.push(Row {
             name: item["name"].as_str().unwrap_or(name).to_owned(),
+            icon_key: name.to_owned(),
             rarity,
             rank,
             count: qty,
@@ -235,6 +271,16 @@ pub(super) fn estimate_fish_panel(doc: &Value, day: &Value, c: &Value) -> Specie
             })
     });
     let kinds = rows.len();
+    let gold_total: u64 = rows
+        .iter()
+        .filter(|r| r.rarity == "gold")
+        .map(|r| r.count)
+        .sum();
+    let purple_total: u64 = rows
+        .iter()
+        .filter(|r| r.rarity == "purple")
+        .map(|r| r.count)
+        .sum();
     let (entries, counts) = split_entries(&rows, c, lang);
     let legacy_rows = rows
         .into_iter()
@@ -259,6 +305,8 @@ pub(super) fn estimate_fish_panel(doc: &Value, day: &Value, c: &Value) -> Specie
         rows: legacy_rows,
         entries,
         counts,
+        gold_total,
+        purple_total,
         kinds,
     }
 }
@@ -311,6 +359,7 @@ pub(super) fn estimate_shore_panel(doc: &Value, day: &Value, c: &Value) -> Speci
             .to_owned();
         rows.push(Row {
             name: display,
+            icon_key: name.to_owned(),
             rarity,
             rank,
             count: qty,
@@ -332,6 +381,16 @@ pub(super) fn estimate_shore_panel(doc: &Value, day: &Value, c: &Value) -> Speci
             })
     });
     let kinds = rows.len();
+    let gold_total: u64 = rows
+        .iter()
+        .filter(|r| r.rarity == "gold")
+        .map(|r| r.count)
+        .sum();
+    let purple_total: u64 = rows
+        .iter()
+        .filter(|r| r.rarity == "purple")
+        .map(|r| r.count)
+        .sum();
     let (entries, counts) = split_entries(&rows, c, lang);
     let legacy_rows = rows
         .into_iter()
@@ -356,6 +415,8 @@ pub(super) fn estimate_shore_panel(doc: &Value, day: &Value, c: &Value) -> Speci
         rows: legacy_rows,
         entries,
         counts,
+        gold_total,
+        purple_total,
         kinds,
     }
 }
