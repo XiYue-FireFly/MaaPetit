@@ -16,6 +16,7 @@ export function searchable(label: string) {
 }
 
 const groupRows: Record<string, string[]> = {
+  'settings.cards.screenPrivacy': ['TaskUidMask', 'settings.overlayAntiCapture', 'settings.debugOverlayAntiCapture'],
   'settings.cards.storageAndLogs': [
     'debug.storageLogs', 'debug.storageCache', 'debug.exportLogs', 'debug.clearLogFiles',
     'debug.clearCache', 'debug.logRetention', 'settings.autoClearLogsOnLaunch',
