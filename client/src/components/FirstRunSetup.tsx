@@ -6,18 +6,17 @@ import {
   useMemo,
   useRef,
   useState,
-  type ClipboardEvent,
-  type DragEvent,
   type MouseEvent,
+  type UIEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
+  ArrowDown,
   ArrowUpRight,
   Check,
   CheckCircle2,
   ChevronRight,
-  Clock,
   Info,
   Loader2,
   RefreshCw,
@@ -42,10 +41,6 @@ import { maaService } from '@/services/maaService';
 import { syncDisplayProfile } from '@/services/displayProfileService';
 import { buildDesktopWindowControllerConfig } from '@/utils/controller';
 import { isLinuxOS, isTauri } from '@/utils/paths';
-import {
-  calculateMinReadSeconds,
-  isConfirmationPhraseMatched,
-} from '@/types/announcement';
 import type { ConsentTelemetryChoices } from '@/types/config';
 import {
   autoReconnectAttempted,
@@ -57,11 +52,10 @@ import type { PresetItem } from '@/types/interface';
 
 /** Raise this and SETUP_VERSION in useAppBindings.ts when the notice/policy changes materially. */
 export const SETUP_VERSION = 2;
-export const CONSENT_MIN_READ_FLOOR_SECONDS = 20;
-export const CONSENT_MIN_READ_MAX_SECONDS = 30;
 const REPO_URL = 'https://github.com/architect9331/MaaPetit';
 const CONTACT_URL = 'https://github.com/architect9331/MaaPetit#%E4%BA%A4%E6%B5%81%E4%B8%8E%E5%8F%8D%E9%A6%88';
 const WIZARD_TEMP_IDS_STORAGE_KEY = 'maapetit-first-run-wizard-ids';
+const SCROLL_BOTTOM_TOLERANCE_PX = 16;
 
 function readPersistedWizardIds(): string[] {
   try {
@@ -90,10 +84,11 @@ const EMPTY_PRESETS: PresetItem[] = [];
 
 type WizardStep = 'notice' | 'telemetry' | 'presets' | 'connect';
 
-export interface FirstRunSetupProps {
-  /** Optional override for automated tests; production uses content-calibrated duration (>= 20s). */
-  minReadSecondsOverride?: number;
-}
+const LEGAL_DOC_ORDER: readonly LegalDocId[] = [
+  'user-agreement',
+  'risk-disclaimer',
+  'privacy-policy',
+];
 
 function resolvePresetBundledIcon(preset: PresetItem): string {
   const name = preset.name.toLowerCase();
@@ -108,9 +103,12 @@ function resolvePresetBundledIcon(preset: PresetItem): string {
   return GAME_ICONS.plan;
 }
 
-export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {}) {
+export function FirstRunSetup() {
   const { t } = useTranslation();
-  const newUser = useAppStore((state) => !state.onboardingCompleted);
+  const isExistingUser = useAppStore(
+    (state) => state.onboardingCompleted || state.setupVersion >= 1 || state.instances.length > 0,
+  );
+  const newUser = !isExistingUser;
   const setSetupVersion = useAppStore((state) => state.setSetupVersion);
   const setConsentRecord = useAppStore((state) => state.setConsentRecord);
   const setHelpImproveSoftware = useAppStore((state) => state.setHelpImproveSoftware);
@@ -132,20 +130,6 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
   const langKey = getInterfaceLangKey(language);
 
   const legalDocs = useMemo(() => getOfflineLegalDocuments(language), [language]);
-  const requiredReadSeconds = useMemo(() => {
-    if (typeof minReadSecondsOverride === 'number' && Number.isFinite(minReadSecondsOverride)) {
-      return Math.max(0, Math.round(minReadSecondsOverride));
-    }
-    const combinedContent = [
-      t('firstRun.freeNoticeBody'),
-      ...legalDocs.map((doc) => doc.markdown),
-    ].join('\n');
-    return calculateMinReadSeconds(combinedContent, {
-      floorSeconds: CONSENT_MIN_READ_FLOOR_SECONDS,
-      maxSeconds: CONSENT_MIN_READ_MAX_SECONDS,
-      charsPerSecond: 300,
-    });
-  }, [legalDocs, minReadSecondsOverride, t]);
 
   const steps: WizardStep[] = useMemo(() => {
     if (!newUser) return ['notice', 'telemetry'];
@@ -158,12 +142,14 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
   const legalScrollRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<WizardStep>('notice');
   const [activeDocTab, setActiveDocTab] = useState<LegalDocId>('user-agreement');
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(requiredReadSeconds);
+  const [scrolledDocs, setScrolledDocs] = useState<Record<LegalDocId, boolean>>({
+    'user-agreement': false,
+    'risk-disclaimer': false,
+    'privacy-policy': false,
+  });
   const [acceptedAgreement, setAcceptedAgreement] = useState(false);
   const [acceptedRisk, setAcceptedRisk] = useState(false);
   const [readPrivacy, setReadPrivacy] = useState(false);
-  const [pledgeInput, setPledgeInput] = useState('');
-  const [pasteBlocked, setPasteBlocked] = useState(false);
   // Page 2 optional telemetry choices: strictly OFF by default (never inherit legacy true).
   const [optDiagnostics, setOptDiagnostics] = useState(false);
   const [optUsageTelemetry, setOptUsageTelemetry] = useState(false);
@@ -192,14 +178,31 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
 
   useModalFocusTrap({ containerRef: panelRef, initialFocusRef: panelRef, onEscape: () => {} });
 
-  // Countdown timer for mandatory reading period (>= 20s in production)
+  const markDocReadIfAtBottom = useCallback((el: HTMLDivElement | null, docId: LegalDocId) => {
+    if (!el) return;
+    if (el.clientHeight <= 0 || el.scrollHeight <= 0) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - SCROLL_BOTTOM_TOLERANCE_PX) {
+      setScrolledDocs((prev) => (prev[docId] ? prev : { ...prev, [docId]: true }));
+    }
+  }, []);
+
+  const handleLegalScroll = useCallback(
+    (event: UIEvent<HTMLDivElement>) => {
+      markDocReadIfAtBottom(event.currentTarget, activeDocTab);
+    },
+    [activeDocTab, markDocReadIfAtBottom],
+  );
+
+  // If a document fits without needing to scroll (e.g. tall viewport), mark it read after layout.
   useEffect(() => {
-    if (remainingSeconds <= 0) return;
-    const timer = window.setInterval(() => {
-      setRemainingSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [remainingSeconds]);
+    if (step !== 'notice' || typeof requestAnimationFrame !== 'function') return;
+    const raf = requestAnimationFrame(() => {
+      markDocReadIfAtBottom(legalScrollRef.current, activeDocTab);
+    });
+    return () => {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+    };
+  }, [step, activeDocTab, language, markDocReadIfAtBottom]);
 
   const activeLegalDoc = useMemo(
     () => legalDocs.find((doc) => doc.id === activeDocTab) ?? legalDocs[0],
@@ -209,21 +212,13 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
     () => markdownToHtml(activeLegalDoc?.markdown ?? ''),
     [activeLegalDoc],
   );
-  const requiredPledge = t('firstRun.consentPledgePhrase');
-  const pledgeMatched = isConfirmationPhraseMatched(pledgeInput, requiredPledge);
+  const scrolledDocsCount = LEGAL_DOC_ORDER.filter((id) => scrolledDocs[id]).length;
+  const allDocsScrolledToBottom = scrolledDocsCount === LEGAL_DOC_ORDER.length;
   const canConfirmNotice =
-    remainingSeconds === 0 &&
+    allDocsScrolledToBottom &&
     acceptedAgreement &&
     acceptedRisk &&
-    readPrivacy &&
-    pledgeMatched;
-  const readingProgressPercent =
-    requiredReadSeconds > 0
-      ? Math.min(
-          100,
-          Math.max(0, Math.round(((requiredReadSeconds - remainingSeconds) / requiredReadSeconds) * 100)),
-        )
-      : 100;
+    readPrivacy;
 
   // Sync selection map if presets load after mount
   useEffect(() => {
@@ -368,7 +363,6 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
       setConsentRecord({
         policyVersion: CURRENT_CONSENT_POLICY_VERSION,
         confirmedAt: new Date().toISOString(),
-        typedPledge: pledgeInput.trim(),
         telemetry: finalTelemetry,
       });
       setHelpImproveSoftware(finalTelemetry.diagnostics);
@@ -382,7 +376,6 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
     [
       chosenTelemetry,
       ensureStarterInstances,
-      pledgeInput,
       setConsentRecord,
       setHelpImproveCoastalSamples,
       setHelpImproveSoftware,
@@ -432,16 +425,6 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
       openAnnouncementExternalLink(href);
     }
   }, []);
-
-  const handlePledgePaste = (event: ClipboardEvent<HTMLInputElement>) => {
-    event.preventDefault();
-    setPasteBlocked(true);
-  };
-
-  const handlePledgeDrop = (event: DragEvent<HTMLInputElement>) => {
-    event.preventDefault();
-    setPasteBlocked(true);
-  };
 
   const handleConnectAndStart = useCallback(async () => {
     const instance = ensureStarterInstances();
@@ -629,41 +612,6 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
                   />
                 </div>
 
-                {/* Reading countdown progress bar */}
-                {requiredReadSeconds > 0 && (
-                  <div className="shrink-0 space-y-1">
-                    <div className="flex items-center justify-between text-xs tabular-nums">
-                      <span
-                        className={clsx(
-                          'inline-flex items-center gap-1.5 font-medium',
-                          remainingSeconds > 0 ? 'text-warning' : 'text-success',
-                        )}
-                      >
-                        {remainingSeconds > 0 ? (
-                          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        ) : (
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        )}
-                        <span>
-                          {remainingSeconds > 0
-                            ? t('firstRun.consentReadingProgress', { seconds: remainingSeconds })
-                            : t('firstRun.consentReadingReady')}
-                        </span>
-                      </span>
-                      <span className="text-text-muted">{readingProgressPercent}%</span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-bg-tertiary overflow-hidden">
-                      <div
-                        className={clsx(
-                          'h-full rounded-full transition-all duration-300',
-                          remainingSeconds > 0 ? 'bg-warning' : 'bg-success',
-                        )}
-                        style={{ width: `${readingProgressPercent}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-
                 {/* Merged Free & Open-Source Anti-Resale Statement */}
                 <div className="shrink-0 rounded-lg border border-error/30 bg-error/6 px-4 py-2.5 flex flex-col gap-1 text-xs leading-relaxed text-text-primary">
                   <div className="text-reading font-semibold text-error flex items-center gap-1.5">
@@ -690,50 +638,104 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
                   </div>
                 </div>
 
-                {/* Offline Tabbed Legal Document Viewer */}
+                {/* Offline Tabbed Legal Document Viewer (must scroll all 3 documents to bottom) */}
                 <div className="shrink-0 rounded-lg border border-border bg-bg-secondary overflow-hidden flex flex-col">
-                  <div
-                    role="tablist"
-                    aria-label={t('firstRun.stepConsent')}
-                    className="shrink-0 flex items-center gap-1 px-2.5 py-2 border-b border-border bg-bg-tertiary/50 flex-wrap"
-                  >
-                    {(
-                      [
-                        ['user-agreement', t('firstRun.consentTabAgreement')],
-                        ['risk-disclaimer', t('firstRun.consentTabRisk')],
-                        ['privacy-policy', t('firstRun.consentTabPrivacy')],
-                      ] as const
-                    ).map(([tabId, label]) => {
-                      const active = activeDocTab === tabId;
-                      return (
-                        <button
-                          key={tabId}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => {
-                            setActiveDocTab(tabId);
-                            legalScrollRef.current?.scrollTo({ top: 0 });
-                          }}
-                          className={clsx(
-                            'px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
-                            active
-                              ? 'bg-accent/15 text-accent border border-accent/30'
-                              : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary border border-transparent',
-                          )}
-                        >
-                          {label}
-                        </button>
-                      );
-                    })}
+                  <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 py-2 border-b border-border bg-bg-tertiary/50 flex-wrap">
+                    <div
+                      role="tablist"
+                      aria-label={t('firstRun.stepConsent')}
+                      className="flex items-center gap-1 flex-wrap"
+                    >
+                      {(
+                        [
+                          ['user-agreement', t('firstRun.consentTabAgreement')],
+                          ['risk-disclaimer', t('firstRun.consentTabRisk')],
+                          ['privacy-policy', t('firstRun.consentTabPrivacy')],
+                        ] as const
+                      ).map(([tabId, label]) => {
+                        const active = activeDocTab === tabId;
+                        const isRead = scrolledDocs[tabId];
+                        return (
+                          <button
+                            key={tabId}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            data-testid={`consent-tab-${tabId}`}
+                            onClick={() => {
+                              setActiveDocTab(tabId);
+                              legalScrollRef.current?.scrollTo({ top: 0 });
+                            }}
+                            className={clsx(
+                              'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
+                              active
+                                ? 'bg-accent/15 text-accent border border-accent/30'
+                                : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary border border-transparent',
+                            )}
+                          >
+                            <span>{label}</span>
+                            {isRead && (
+                              <CheckCircle2
+                                className="w-3.5 h-3.5 text-success shrink-0"
+                                aria-label={t('firstRun.consentTabRead')}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <span
+                      data-testid="consent-scroll-progress"
+                      className={clsx(
+                        'inline-flex items-center gap-1 text-caption font-medium tabular-nums',
+                        allDocsScrolledToBottom ? 'text-success' : 'text-warning',
+                      )}
+                    >
+                      {allDocsScrolledToBottom ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <ArrowDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>
+                        {allDocsScrolledToBottom
+                          ? t('firstRun.consentScrollReady')
+                          : t('firstRun.consentScrollProgress', {
+                              done: scrolledDocsCount,
+                              total: LEGAL_DOC_ORDER.length,
+                            })}
+                      </span>
+                    </span>
                   </div>
                   <div
                     ref={legalScrollRef}
                     data-testid="first-run-legal-reader"
-                    className="h-[230px] sm:h-[260px] overflow-y-auto px-4 py-3 text-xs mp-welcome-prose"
+                    onScroll={handleLegalScroll}
+                    className="h-[250px] sm:h-[280px] overflow-y-auto px-4 py-3 text-xs mp-welcome-prose"
                     onClick={handleLegalProseClick}
                     dangerouslySetInnerHTML={{ __html: activeLegalHtml }}
                   />
+                  <div
+                    className={clsx(
+                      'shrink-0 px-3.5 py-1.5 border-t border-border text-caption flex items-center justify-between gap-2',
+                      scrolledDocs[activeDocTab]
+                        ? 'bg-success/8 text-success'
+                        : 'bg-bg-tertiary/40 text-text-muted',
+                    )}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {scrolledDocs[activeDocTab] ? (
+                        <>
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>{t('firstRun.consentTabRead')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <ArrowDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>{t('firstRun.consentScrollTabHint')}</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Three explicit unchecked consent checkboxes */}
@@ -768,44 +770,6 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
                     />
                     <span>{t('firstRun.consentCheckPrivacy')}</span>
                   </label>
-                </div>
-
-                {/* Manual typed commitment pledge */}
-                <div className="shrink-0 rounded-lg border border-border bg-bg-secondary px-3.5 py-2.5 space-y-2">
-                  <div className="text-xs font-medium text-text-primary">
-                    {t('firstRun.consentPledgePrompt')}
-                  </div>
-                  <div
-                    data-testid="consent-pledge-target"
-                    className="rounded-md border border-warning/30 bg-warning/8 px-3 py-1.5 text-xs font-semibold text-text-primary select-none leading-relaxed"
-                  >
-                    {requiredPledge}
-                  </div>
-                  <input
-                    type="text"
-                    value={pledgeInput}
-                    onChange={(e) => {
-                      setPledgeInput(e.target.value);
-                      if (pasteBlocked) setPasteBlocked(false);
-                    }}
-                    onPaste={handlePledgePaste}
-                    onDrop={handlePledgeDrop}
-                    placeholder={t('announcement.pledgePlaceholder')}
-                    autoComplete="off"
-                    spellCheck={false}
-                    data-testid="consent-pledge-input"
-                    className="w-full h-9 rounded-md border border-border bg-bg-primary px-3 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"
-                  />
-                  {pasteBlocked ? (
-                    <p className="text-xs text-warning">{t('announcement.pledgePasteBlocked')}</p>
-                  ) : pledgeInput.trim().length > 0 && !pledgeMatched ? (
-                    <p className="text-xs text-error">{t('announcement.pledgeMismatch')}</p>
-                  ) : pledgeMatched ? (
-                    <p className="inline-flex items-center gap-1 text-xs text-success">
-                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{t('announcement.pledgeMatched')}</span>
-                    </p>
-                  ) : null}
                 </div>
               </>
             )}
@@ -1236,14 +1200,9 @@ export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {
                     disabled={!canConfirmNotice}
                     onClick={() => setStep('telemetry')}
                     data-testid="consent-confirm-btn"
-                    className="mp-btn mp-btn-primary px-[20px] shrink-0 tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="mp-btn mp-btn-primary px-[20px] shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    {remainingSeconds > 0
-                      ? t('announcement.countdownConfirm', {
-                          label: t('firstRun.consentConfirmContinue'),
-                          seconds: remainingSeconds,
-                        })
-                      : t('firstRun.consentConfirmContinue')}
+                    {t('firstRun.consentConfirmContinue')}
                   </button>
                 </div>
               </div>

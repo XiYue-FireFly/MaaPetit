@@ -270,12 +270,12 @@ describe('AnnouncementModal & FirstRunSetup interactive flows', () => {
     expect(pledgeTarget?.textContent).toBe(phrase);
   });
 
-  it('FirstRunSetup renders merged anti-scam notice, 3 offline legal tabs, countdown >= 20s, and default-off telemetry page', async () => {
+  it('FirstRunSetup renders merged anti-scam notice, 3 offline legal tabs with scroll-to-bottom gate, no 30s countdown or signature input, and 2-step flow for existing users', async () => {
     const { useAppStore } = await import('@/stores/appStore');
-    const { FirstRunSetup, CONSENT_MIN_READ_FLOOR_SECONDS } = await import('@/components/FirstRunSetup');
+    const { FirstRunSetup } = await import('@/components/FirstRunSetup');
 
     useAppStore.setState({
-      onboardingCompleted: true,
+      onboardingCompleted: false,
       setupVersion: 1,
       consentRecord: undefined,
       language: 'zh-CN',
@@ -303,16 +303,26 @@ describe('AnnouncementModal & FirstRunSetup interactive flows', () => {
     expect(bodyText).toContain('用户协议');
     expect(bodyText).toContain('风险声明与免责');
     expect(bodyText).toContain('隐私与遥测政策');
+    expect(bodyText).toContain('已完成 0/3');
 
-    // Confirm button starts disabled with countdown >= 20s.
+    // Existing user upgrading (setupVersion=1) should only see 2 steps (no presets/connect step).
+    expect(bodyText).toContain('协议与风险确认');
+    expect(bodyText).toContain('遥测隐私授权');
+    expect(bodyText).not.toContain('选择初始自动流');
+    expect(bodyText).not.toContain('检测并连接窗口');
+
+    // No mandatory 30s countdown and no typed signature input.
     const confirmBtn = dom.document.body
       .elements('button')
       .find((el) => el.getAttribute('data-testid') === 'consent-confirm-btn');
     expect(confirmBtn).toBeDefined();
     expect(confirmBtn?.getAttribute('disabled')).not.toBeNull();
-    const match = confirmBtn?.textContent.match(/(\d+)s/);
-    expect(match).not.toBeNull();
-    expect(Number(match![1])).toBeGreaterThanOrEqual(CONSENT_MIN_READ_FLOOR_SECONDS);
+    expect(confirmBtn?.textContent).toBe('确认并继续');
+    expect(
+      dom.document.body
+        .elements('input')
+        .find((el) => el.getAttribute('data-testid') === 'consent-pledge-input'),
+    ).toBeUndefined();
 
     // All three consent checkboxes start unchecked.
     for (const testId of ['consent-check-agreement', 'consent-check-risk', 'consent-check-privacy']) {

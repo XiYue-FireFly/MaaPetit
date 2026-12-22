@@ -2,11 +2,13 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ClipboardEvent,
   type DragEvent,
   type MouseEvent,
   type ReactNode,
+  type UIEvent,
 } from 'react';
 import {
   AlertTriangle,
@@ -103,6 +105,7 @@ export function AnnouncementModal({
   initialTabId,
   minReadSeconds,
   autoMinReadSeconds,
+  requireScrollToBottom = false,
   requireConfirmation = false,
   allowSkip,
   confirmationPhrase,
@@ -135,10 +138,34 @@ export function AnnouncementModal({
   );
   const [pledgeInput, setPledgeInput] = useState('');
   const [pasteBlocked, setPasteBlocked] = useState(false);
+  const [scrolledToBottom, setScrolledToBottom] = useState(!requireScrollToBottom);
+  const contentScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setRemainingSeconds(totalSeconds);
-  }, [totalSeconds, open]);
+    setScrolledToBottom(!requireScrollToBottom);
+  }, [totalSeconds, requireScrollToBottom, open]);
+
+  const checkScrollBottom = useCallback((el: HTMLDivElement | null) => {
+    if (!requireScrollToBottom || !el) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 16) {
+      setScrolledToBottom(true);
+    }
+  }, [requireScrollToBottom]);
+
+  useEffect(() => {
+    if (!open || isLoading || !requireScrollToBottom || typeof requestAnimationFrame !== 'function') {
+      return;
+    }
+    const raf = requestAnimationFrame(() => checkScrollBottom(contentScrollRef.current));
+    return () => {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+    };
+  }, [open, isLoading, requireScrollToBottom, activeTabId, checkScrollBottom]);
+
+  const handleContentScroll = (event: UIEvent<HTMLDivElement>) => {
+    checkScrollBottom(event.currentTarget);
+  };
 
   useEffect(() => {
     if (tabs && tabs.length > 0) {
@@ -172,7 +199,8 @@ export function AnnouncementModal({
 
   const phraseRequired = Boolean(confirmationPhrase && confirmationPhrase.trim().length > 0);
   const phraseMatched = !phraseRequired || isConfirmationPhraseMatched(pledgeInput, confirmationPhrase!);
-  const canConfirm = !isLoading && remainingSeconds === 0 && phraseMatched;
+  const scrollSatisfied = !requireScrollToBottom || scrolledToBottom;
+  const canConfirm = !isLoading && remainingSeconds === 0 && scrollSatisfied && phraseMatched;
   const canSkipNow = effectiveAllowSkip && remainingSeconds === 0;
 
   const style = TYPE_STYLES[type] ?? TYPE_STYLES.info;
@@ -272,6 +300,8 @@ export function AnnouncementModal({
                   <Clock className="w-3.5 h-3.5 text-warning shrink-0" aria-hidden="true" />
                   <span>{t('announcement.countdownHint', { seconds: remainingSeconds })}</span>
                 </>
+              ) : !scrollSatisfied ? (
+                <span>{t('announcement.scrollToBottomHint')}</span>
               ) : footerHint ? (
                 <span>{footerHint}</span>
               ) : !effectiveAllowSkip ? (
@@ -359,7 +389,12 @@ export function AnnouncementModal({
           )}
 
           <div
-            className="max-w-none mp-welcome-prose"
+            ref={contentScrollRef}
+            onScroll={handleContentScroll}
+            className={clsx(
+              'max-w-none mp-welcome-prose',
+              requireScrollToBottom && 'max-h-[320px] overflow-y-auto pr-1',
+            )}
             onClick={handleProseClick}
             dangerouslySetInnerHTML={{ __html: renderedHtml }}
           />

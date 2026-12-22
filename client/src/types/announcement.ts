@@ -55,6 +55,8 @@ export interface AnnouncementOptions {
   minReadSeconds?: number;
   /** Calculate minimum reading time from content length with configurable bounds. */
   autoMinReadSeconds?: boolean | AutoMinReadOptions;
+  /** When true, user must scroll the content (or all tabs) to the bottom before confirming. */
+  requireScrollToBottom?: boolean;
   /** Display policy controlling repeat triggers (default: 'always'). */
   displayPolicy?: AnnouncementDisplayPolicy;
   /** Convenience shorthand: when true and displayPolicy is omitted, maps to 'per-content-version'. */

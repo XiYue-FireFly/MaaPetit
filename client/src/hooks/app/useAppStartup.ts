@@ -139,12 +139,16 @@ export function useAppStartup(
 
       pendingLockedBannerRef.current = loaded.lockedSecrets.length;
 
-      // 应用配置（含空实例但存在锁定项/外部通知/全局选项的场景）
+      // 应用配置（含空实例但存在锁定项/外部通知/全局选项/已完成引导或协议确认记录的场景）
       const delivery = config.settings.externalNotification?.delivery;
       const shouldImport =
         config.instances.length > 0 ||
         (config.recentlyClosed?.length ?? 0) > 0 ||
         loaded.lockedSecrets.length > 0 ||
+        (config.settings.setupVersion ?? 0) > 0 ||
+        config.settings.onboardingCompleted === true ||
+        Boolean(config.settings.consentRecord) ||
+        Object.keys(config.settings.acknowledgedAnnouncements ?? {}).length > 0 ||
         // 微信独立绑定。只开整点提醒时，可能既没有自动流也没有 QQ 或 Webhook 配置。
         delivery?.enable === true ||
         (delivery?.botCommands ?? delivery?.qqCommands) === true ||
