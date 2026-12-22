@@ -10,6 +10,7 @@ import type {
   AccentColor,
   AccentInfo,
   CustomAccent,
+  SemanticColors,
 } from './types';
 import { createLogger } from '@/utils/logger';
 import { resolveLanguagePreference, type LanguagePreference } from '@/i18n';
@@ -115,7 +116,7 @@ const registeredCustomAccentNames = new Set<AccentColor>();
  * 语义色配置
  * 成功、警告、错误按昼夜模式配置，信息色跟随当前模式的强调色。
  */
-const semanticColors = {
+const semanticColors: Record<ThemeMode, SemanticColors> = {
   light: {
     success: '#047857',
     warning: '#d97706',
@@ -390,6 +391,7 @@ export type {
   AccentColor,
   AccentInfo,
   CustomAccent,
+  SemanticColors,
 } from './types';
 
 /**
