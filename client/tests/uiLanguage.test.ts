@@ -58,6 +58,8 @@ describe('language resolution and resource registry', () => {
     }
   });
 
+});
+
 describe('language preference storage', () => {
   it('persists and reads back explicit and system preferences', () => {
     const store = new Map<string, string>();
