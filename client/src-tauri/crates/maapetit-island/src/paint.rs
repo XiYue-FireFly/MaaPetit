@@ -1869,8 +1869,8 @@ fn draw_versions(
         )?;
         text(
             &v.detail,
-            rect(26., top + 39., 356., 25.),
-            10.,
+            rect(26., top + 39., if v.best { 358. } else { 428. }, 25.),
+            9.4,
             medium,
             ink,
             false,
@@ -2230,7 +2230,6 @@ fn draw_species_panel(
 ) -> Result<()> {
     let DrawerPaint {
         target,
-        h,
         light,
         pick,
         panel,
@@ -2440,109 +2439,16 @@ fn draw_species_panel(
     }
 
     // Gold / Purple / Radiant drop-rate metrics strip
-    let rate_y = y + 229.;
-    let gold_n = if sp.gold_total > 0 {
-        sp.gold_total
-    } else {
-        sp.counts[1]
-    };
-    let purple_n = if sp.purple_total > 0 {
-        sp.purple_total
-    } else {
-        sp.counts[2]
-    };
-    let radiant_n = sp.counts[0];
-    let pct_str = |n: u64| -> String {
-        if total_count > 0 {
-            format!("{:.1}%", ((n as f64 / total_count as f64) * 100.).min(100.))
-        } else {
-            "—".into()
-        }
-    };
-    let mut rx = 25.;
-    let rate_chips: Vec<(String, u32, u32, bool)> = vec![
-        (format!("出金 {}", pct_str(gold_n)), amber, gold_ink, gold_n > 0),
-        (
-            format!("出紫 {}", pct_str(purple_n)),
-            purple,
-            purple_ink,
-            purple_n > 0,
-        ),
-    ];
-    for (label, dot_col, ink_col, active_val) in rate_chips {
-        let cw = (label
-            .chars()
-            .map(|c| if c.is_ascii() { 5.2 } else { 9.0 })
-            .sum::<f32>()
-            + 18.)
-            .clamp(66., 112.);
-        let cr = rect(rx, rate_y, cw, 15.);
-        panel(
-            cr,
-            7.5,
-            color(
-                if active_val { dot_col } else { muted },
-                if active_val {
-                    if light { 0.11 } else { 0.14 }
-                } else {
-                    0.07
-                },
-            ),
-            color(
-                if active_val { dot_col } else { muted },
-                if active_val { 0.30 } else { 0.12 },
-            ),
-        );
-        solid(
-            rect(rx + 5.5, rate_y + 5.2, 4.6, 4.6),
-            2.3,
-            if active_val { dot_col } else { muted },
-        );
-        text(
-            &label,
-            rect(rx + 12., rate_y, cw - 15., 15.),
-            8.4,
-            bold,
-            if active_val { ink_col } else { muted },
-            false,
-        )?;
-        rx += cw + 6.;
-    }
-    if radiant_n > 0 {
-        let label = format!("{} {}", if sp.radiant_badge.is_empty() { "焕彩" } else { sp.radiant_badge.as_str() }, pct_str(radiant_n));
-        let cw = (label
-            .chars()
-            .map(|c| if c.is_ascii() { 5.2 } else { 9.0 })
-            .sum::<f32>()
-            + 18.)
-            .clamp(68., 118.);
-        let cr = rect(rx, rate_y, cw, 15.);
-        panel(
-            cr,
-            7.5,
-            color(fuchsia, if light { 0.14 } else { 0.18 }),
-            color(fuchsia, 0.42),
-        );
-        solid(rect(rx + 5.5, rate_y + 5.2, 4.6, 4.6), 2.3, fuchsia);
-        text(
-            &label,
-            rect(rx + 12., rate_y, cw - 15., 15.),
-            8.4,
-            bold,
-            fuchsia_ink,
-            false,
-        )?;
-    }
-    if total_count > 0 {
-        let combined = (gold_n + purple_n).min(total_count);
-        text_right(
-            &format!("金紫合计 {:.1}%", (combined as f64 / total_count as f64) * 100.),
-            rect(340., rate_y, 119., 15.),
-            8.4,
-            medium,
-            muted,
-        )?;
-    }
+    draw_species_rarity_rates(
+        ctx,
+        sp,
+        total_count,
+        fuchsia,
+        fuchsia_ink,
+        gold_ink,
+        purple,
+        purple_ink,
+    )?;
 
     // 2-column structured species cards (5 visible rows × 2 columns = 10 items) with creature icons
     if sp.items.is_empty() {
@@ -2715,7 +2621,188 @@ fn draw_species_panel(
         }
     }
 
-    // Subtle horizontal gradient hairline divider above bottom summary bar
+    // Subtle horizontal gradient hairline divider + bottom summary bar
+    draw_species_latest_footer(
+        ctx,
+        drawer,
+        sp,
+        fuchsia,
+        fuchsia_hi,
+        fuchsia_ink,
+        gold_hi,
+        gold_ink,
+        purple,
+        purple_ink,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_species_rarity_rates(
+    ctx: &DrawerPaint<'_>,
+    sp: &crate::SpeciesPanel,
+    total_count: u64,
+    fuchsia: u32,
+    fuchsia_ink: u32,
+    gold_ink: u32,
+    purple: u32,
+    purple_ink: u32,
+) -> Result<()> {
+    let DrawerPaint {
+        light,
+        panel,
+        solid,
+        text,
+        text_right,
+        bold,
+        medium,
+        muted,
+        amber,
+        y,
+        ..
+    } = *ctx;
+    let rate_y = y + 229.;
+    let gold_n = if sp.gold_total > 0 {
+        sp.gold_total
+    } else {
+        sp.counts[1]
+    };
+    let purple_n = if sp.purple_total > 0 {
+        sp.purple_total
+    } else {
+        sp.counts[2]
+    };
+    let radiant_n = sp.counts[0];
+    let pct_str = |n: u64| -> String {
+        if total_count > 0 {
+            format!("{:.1}%", ((n as f64 / total_count as f64) * 100.).min(100.))
+        } else {
+            "—".into()
+        }
+    };
+    let mut rx = 25.;
+    let rate_chips: Vec<(String, u32, u32, bool)> = vec![
+        (format!("出金 {}", pct_str(gold_n)), amber, gold_ink, gold_n > 0),
+        (
+            format!("出紫 {}", pct_str(purple_n)),
+            purple,
+            purple_ink,
+            purple_n > 0,
+        ),
+    ];
+    for (label, dot_col, ink_col, active_val) in rate_chips {
+        let cw = (label
+            .chars()
+            .map(|c| if c.is_ascii() { 5.2 } else { 9.0 })
+            .sum::<f32>()
+            + 18.)
+            .clamp(66., 112.);
+        let cr = rect(rx, rate_y, cw, 15.);
+        panel(
+            cr,
+            7.5,
+            color(
+                if active_val { dot_col } else { muted },
+                if active_val {
+                    if light { 0.11 } else { 0.14 }
+                } else {
+                    0.07
+                },
+            ),
+            color(
+                if active_val { dot_col } else { muted },
+                if active_val { 0.30 } else { 0.12 },
+            ),
+        );
+        solid(
+            rect(rx + 5.5, rate_y + 5.2, 4.6, 4.6),
+            2.3,
+            if active_val { dot_col } else { muted },
+        );
+        text(
+            &label,
+            rect(rx + 12., rate_y, cw - 15., 15.),
+            8.4,
+            bold,
+            if active_val { ink_col } else { muted },
+            false,
+        )?;
+        rx += cw + 6.;
+    }
+    if radiant_n > 0 {
+        let label = format!(
+            "{} {}",
+            if sp.radiant_badge.is_empty() {
+                "焕彩"
+            } else {
+                sp.radiant_badge.as_str()
+            },
+            pct_str(radiant_n)
+        );
+        let cw = (label
+            .chars()
+            .map(|c| if c.is_ascii() { 5.2 } else { 9.0 })
+            .sum::<f32>()
+            + 18.)
+            .clamp(68., 118.);
+        let cr = rect(rx, rate_y, cw, 15.);
+        panel(
+            cr,
+            7.5,
+            color(fuchsia, if light { 0.14 } else { 0.18 }),
+            color(fuchsia, 0.42),
+        );
+        solid(rect(rx + 5.5, rate_y + 5.2, 4.6, 4.6), 2.3, fuchsia);
+        text(
+            &label,
+            rect(rx + 12., rate_y, cw - 15., 15.),
+            8.4,
+            bold,
+            fuchsia_ink,
+            false,
+        )?;
+    }
+    if total_count > 0 {
+        let combined = (gold_n + purple_n).min(total_count);
+        text_right(
+            &format!("金紫合计 {:.1}%", (combined as f64 / total_count as f64) * 100.),
+            rect(340., rate_y, 119., 15.),
+            8.4,
+            medium,
+            muted,
+        )?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_species_latest_footer(
+    ctx: &DrawerPaint<'_>,
+    drawer: &crate::Drawer,
+    sp: &crate::SpeciesPanel,
+    fuchsia: u32,
+    fuchsia_hi: u32,
+    fuchsia_ink: u32,
+    gold_hi: u32,
+    gold_ink: u32,
+    purple: u32,
+    purple_ink: u32,
+) -> Result<()> {
+    let DrawerPaint {
+        target,
+        h,
+        light,
+        panel,
+        solid,
+        text,
+        text_right,
+        bold,
+        medium,
+        ink,
+        muted,
+        sky,
+        amber,
+        ..
+    } = *ctx;
     let badge_width = |tag: &str, min_w: f32, max_w: f32| {
         (tag.chars()
             .map(|c| if c.is_ascii() { 5.2 } else { 9.5 })
@@ -2737,7 +2824,7 @@ fn draw_species_panel(
         false,
     )?;
 
-    // Bottom summary bar: [最新] time [焕彩] name   |   catchRate summary   |   [更多]
+    // Bottom summary bar: [最新] time [avatar] [焕彩] name   |   catchRate summary   |   [更多]
     if !sp.latest_name.is_empty() {
         let latest_tag = if sp.latest_badge.is_empty() {
             "最新"

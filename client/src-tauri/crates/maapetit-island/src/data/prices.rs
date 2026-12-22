@@ -35,6 +35,25 @@ pub(super) fn number(v: u64, lang: &str) -> String {
     }
     result
 }
+pub(super) fn canonical_key(c: &Value, name: &str) -> String {
+    let key = name.trim();
+    if key.is_empty() {
+        return String::new();
+    }
+    let normalized: String = key
+        .chars()
+        .map(|ch| {
+            c["variants"][ch.to_string()]
+                .as_str()
+                .and_then(|v| v.chars().next())
+                .unwrap_or(ch)
+        })
+        .collect();
+    c["aliases"][&normalized]
+        .as_str()
+        .unwrap_or(&normalized)
+        .to_owned()
+}
 pub(super) fn lookup<'a>(c: &'a Value, name: &str) -> &'a Value {
     let key = name.trim();
     if let Some(item) = c["prices"].get(key) {
@@ -100,7 +119,7 @@ pub(super) fn history_shore(doc: &Value, c: &Value) -> f64 {
         })
         .sum()
 }
-pub(super) fn rarity_counts(doc: &Value, c: &Value, beach: bool) -> (f64, f64) {
+pub(super) fn rarity_counts(doc: &Value, day: &Value, c: &Value, beach: bool) -> (f64, f64) {
     let (field, rarity_field) = if beach {
         ("species", "species_rarity")
     } else {
@@ -121,6 +140,7 @@ pub(super) fn rarity_counts(doc: &Value, c: &Value, beach: bool) -> (f64, f64) {
         match item["rarity"]
             .as_str()
             .or(doc[rarity_field][name].as_str())
+            .or(day[rarity_field][name].as_str())
             .unwrap_or_default()
         {
             "gold" => gold += qty,
@@ -233,7 +253,7 @@ pub(super) fn estimate_fish_panel(doc: &Value, day: &Value, c: &Value) -> Specie
         };
         rows.push(Row {
             name: item["name"].as_str().unwrap_or(name).to_owned(),
-            icon_key: name.to_owned(),
+            icon_key: canonical_key(c, name),
             rarity,
             rank,
             count: qty,
@@ -359,7 +379,7 @@ pub(super) fn estimate_shore_panel(doc: &Value, day: &Value, c: &Value) -> Speci
             .to_owned();
         rows.push(Row {
             name: display,
-            icon_key: name.to_owned(),
+            icon_key: canonical_key(c, name),
             rarity,
             rank,
             count: qty,

@@ -414,7 +414,7 @@ mod tests {
                 latest_icon: Some(icon.clone()),
                 summary: "合计 33条 · ≈6,420".into(),
                 filters: ["全部".into(), "金".into(), "紫".into(), "焕彩".into()],
-                counts: [33, 4, 9, 1],
+                counts: [1, 3, 9, 20],
                 gold_total: 4,
                 purple_total: 9,
                 filter: 0,

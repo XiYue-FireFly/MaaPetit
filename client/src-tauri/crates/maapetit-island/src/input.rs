@@ -87,7 +87,7 @@ pub fn hit(f: &Capsule, x: i32, y: i32) -> Action {
                     {
                         return Action::StrategyView(((x - 15) / 40) as u32);
                     }
-                    if row >= 314 && x >= 427 {
+                    if row >= 314 && x >= 418 {
                         return Action::More;
                     }
                     return Action::Ignore;

@@ -256,14 +256,14 @@ impl Versions {
                     },
                     detail: {
                         let base_detail = format!(
-                            "{rate_label} {:.1}%   {fail_label} {:.1}%   时均 ≈{income:.0}",
+                            "{rate_label} {:.1}%  {fail_label} {:.1}%  时均 ≈{income:.0}",
                             rate(g.catches),
                             rate(g.failures)
                         );
                         if g.catches > 0. && (g.gold_catches > 0. || g.purple_catches > 0.) {
                             let gp = tenth(g.gold_catches / g.catches * 100.).min(100.);
                             let pp = tenth(g.purple_catches / g.catches * 100.).min(100.);
-                            format!("{base_detail}   出金 {gp:.1}% · 出紫 {pp:.1}%")
+                            format!("{base_detail}  出金 {gp:.1}% · 出紫 {pp:.1}%")
                         } else {
                             base_detail
                         }

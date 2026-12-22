@@ -103,7 +103,7 @@ pub(super) fn panel(days: &Value, c: &Value, sel: Selection) -> Value {
             let (gold, purple) = if tab == 3 {
                 (0., 0.)
             } else {
-                prices::rarity_counts(row, c, false)
+                prices::rarity_counts(row, doc, c, false)
             };
             items.push(Sample {
                 row,
@@ -381,7 +381,7 @@ pub(super) fn panel_beachcombing(days: &Value, c: &Value, sel: Selection) -> Val
             let (gold, purple) = if tab == 3 {
                 (0., 0.)
             } else {
-                prices::rarity_counts(row, c, true)
+                prices::rarity_counts(row, doc, c, true)
             };
             items.push(Sample {
                 row,
