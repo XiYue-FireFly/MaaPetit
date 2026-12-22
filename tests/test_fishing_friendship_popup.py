@@ -146,15 +146,15 @@ class FriendshipPopupTests(unittest.TestCase):
         # green water (V ~ 121): does not touch ROI edges and has fill ~ 0.53, yet must not
         # masquerade as the bright golden friendship stars (HSV ~ 25, 214, 247).
         guard = RecoveryGuard(FakeRuntime(), FakeFoodVision(), ToolIdlePolicy(is_idle=lambda _: True))
-        for hsv_color in ((19, 176, 198), (19, 168, 228), (20, 175, 205)):
+        for hsv_color in ((19, 176, 198), (19, 168, 228), (20, 175, 205), (22, 175, 198)):
             with self.subTest(hsv_color=hsv_color):
                 frame = np.full((720, 1280, 3), (58, 121, 52), dtype=np.uint8)
                 cliff_bgr = tuple(
                     int(v)
                     for v in cv2.cvtColor(np.array([[hsv_color]], dtype=np.uint8), cv2.COLOR_HSV2BGR)[0, 0]
                 )
-                cliff = np.array([[589, 181], [662, 181], [662, 207], [625, 238], [589, 238]])
-                cv2.fillConvexPoly(frame, cliff, cliff_bgr)
+                cliff = np.array([[589, 181], [662, 181], [662, 205], [615, 205], [615, 238], [589, 238]])
+                cv2.fillPoly(frame, [cliff], cliff_bgr)
                 self.assertFalse(_has_friendship_completion_cue(frame))
                 self.assertTrue(guard.ready(frame))
 
