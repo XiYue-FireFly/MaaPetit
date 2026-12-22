@@ -81,6 +81,7 @@ export const PAGE_VIEWS = [
   'clothing',
   'starsea',
   'assist',
+  'minigames',
   'album',
   'music',
 ] as const;
