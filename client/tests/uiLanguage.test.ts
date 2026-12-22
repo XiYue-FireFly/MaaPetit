@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getStoredLanguagePreference, setLanguage, uiLanguage } from '@/i18n';
+import i18n, {
+  getInterfaceLangKey,
+  getStoredLanguagePreference,
+  getSupportedLanguages,
+  resolveLanguagePreference,
+  setLanguage,
+  SUPPORTED_LANGUAGES,
+  uiLanguage,
+} from '@/i18n';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -32,6 +40,23 @@ describe('uiLanguage', () => {
     expect(uiLanguage(undefined)).toBe('en-US');
   });
 });
+
+describe('language resolution and resource registry', () => {
+  it('uses one normalization rule for interface keys and preferences', () => {
+    expect(resolveLanguagePreference('zh')).toBe('zh-CN');
+    expect(getInterfaceLangKey('zh')).toBe('zh_cn');
+    expect(getInterfaceLangKey('system')).toBe('en_us');
+    expect(resolveLanguagePreference('fr-FR')).toBe('en-US');
+  });
+
+  it('registers every supported language resource exactly once', () => {
+    const languages = getSupportedLanguages();
+    expect(Object.keys(SUPPORTED_LANGUAGES)).toEqual(languages);
+    for (const language of languages) {
+      expect(SUPPORTED_LANGUAGES[language].translation).toBeDefined();
+      expect(i18n.hasResourceBundle(language, 'translation')).toBe(true);
+    }
+  });
 
 describe('language preference storage', () => {
   it('persists and reads back explicit and system preferences', () => {
