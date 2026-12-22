@@ -46,7 +46,7 @@ describe('Galactic Bazaar navigation', () => {
     expect(sidebar).toContain('iconSrc: GAME_ICONS.minigames');
     expect(appShell).toContain('<MiniGamesPage />');
     expect(readFileSync(join(SRC_DIR, 'components/ResidentAssistModal.tsx'), 'utf8')).not.toContain('StoryAuctionPanel');
-    expect(readFileSync(join(SRC_DIR, 'components/MiniGamesPage.tsx'), 'utf8')).toContain('<StoryAuctionPanel />');
+    expect(readFileSync(join(SRC_DIR, 'components/MiniGamesPage.tsx'), 'utf8')).toContain('<StoryAuctionPanel');
   });
 });
 

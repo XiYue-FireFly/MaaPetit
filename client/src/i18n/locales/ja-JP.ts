@@ -5256,4 +5256,42 @@ export default {
       "rhythmMeta": "{{hits}} 回 · {{bpm}} BPM"
     }
   },
+  starlightBazaar: {
+    tabs: {
+      hub: 'マーケット概要',
+      music: '自動音楽',
+      dance: 'ステージダンス',
+      auction: 'ネタ力オークション',
+    },
+    hub: {
+      musicTemplatesBadge: '保存済み音楽テンプレート {{count}} 件',
+      musicLibraryBadge: 'ブグ小調ライブラリ',
+      musicDesc: 'ブグ小調の公開曲庫や音声・MIDI 解析から 7 音階タイル順を生成し、リコーダー・ギター・マラカス・ドラムを自動演奏します。',
+      musicInlineSummary: 'テンプレート {{count}} 件 · 試聴と自動演奏に対応',
+      enterMusic: '自動音楽工房を開く',
+      openMusicQuick: '自動音楽を開く',
+      danceStatusBadge: 'ステージダンス：{{status}}',
+      enterDance: '認識モードとビート確認を開く',
+      enterAuction: 'オークション台本と制御を開く',
+    },
+    dance: {
+      cardTitle: 'アライステージ · 自動ダンス',
+      syncedWithAssist: '{{hotkey}} 常駐アシストと双方向同期',
+      modeAudio: '音声認識',
+      modeVisual: '視覚認識',
+      badgeRunning: '実行中',
+      badgeArmed: '待機中',
+      assistRuntimeLabel: '常駐アシスト主スイッチ',
+      assistRuntimeHint: 'オンにするとアライステージのリズム挑戦に応答します。{{hotkey}} でも切替可能です。',
+      startAssist: '常駐アシストを開始',
+      stopAssist: '常駐アシストを停止',
+      stagePreviewTitle: 'ステージビート再生プレビュー',
+      keyLeft: '左ステップ',
+      keyCenter: '中央ステップ',
+      keyRight: '右ステップ',
+      stageHint: '司会の動きに合わせて A / W / D をビート再生',
+      simulateBeat: '次のビート',
+      audioTip: 'ヒント：音声認識モードはゲーム音から直接ビートを判定します。ゲームをミュートにしないか、上の「音声認識」をオフにして視覚認識を使用してください。',
+    },
+  },
 };

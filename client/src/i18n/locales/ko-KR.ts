@@ -5244,4 +5244,42 @@ export default {
       "rhythmMeta": "{{hits}}회 · {{bpm}} BPM"
     }
   },
+  starlightBazaar: {
+    tabs: {
+      hub: '마켓 개요',
+      music: '자동 음악',
+      dance: '무대 댄스',
+      auction: '스토리 경매',
+    },
+    hub: {
+      musicTemplatesBadge: '저장된 음악 템플릿 {{count}}개',
+      musicLibraryBadge: '부구 소곡 라이브러리',
+      musicDesc: '부구 소곡 라이브러리와 로컬 오디오/MIDI 채보로 7음계 타일 순서를 만들고 피리·기타·마라카스·드럼을 자동 연주합니다.',
+      musicInlineSummary: '로컬 템플릿 {{count}}개 · 미리듣기 및 자동 연주 지원',
+      enterMusic: '자동 음악 공방 열기',
+      openMusicQuick: '자동 음악 열기',
+      danceStatusBadge: '무대 댄스: {{status}}',
+      enterDance: '인식 모드 및 박자 미리보기 설정',
+      enterAuction: '스토리 경매 프롬프터 열기',
+    },
+    dance: {
+      cardTitle: '아라이 무대 · 자동 댄스',
+      syncedWithAssist: '{{hotkey}} 상주 보조와 양방향 동기화',
+      modeAudio: '오디오 인식',
+      modeVisual: '시각 인식',
+      badgeRunning: '실행 중',
+      badgeArmed: '무대 준비됨',
+      assistRuntimeLabel: '상주 보조 마스터 스위치',
+      assistRuntimeHint: '켜면 아라이 무대 리듬 챌린지에 즉시 반응하며 {{hotkey}} 키로도 언제든 전환할 수 있습니다.',
+      startAssist: '상주 보조 시작',
+      stopAssist: '상주 보조 중지',
+      stagePreviewTitle: '무대 박자 재생 미리보기',
+      keyLeft: '왼쪽',
+      keyCenter: '중앙',
+      keyRight: '오른쪽',
+      stageHint: '진행자 동작 박자에 맞춰 A / W / D 키를 재생합니다',
+      simulateBeat: '다음 박자',
+      audioTip: '팁: 오디오 인식 모드는 게임 소리를 직접 감지합니다. 게임 음소거를 해제하거나 위의 오디오 인식을 꺼서 시각 인식으로 전환하세요.',
+    },
+  },
 };

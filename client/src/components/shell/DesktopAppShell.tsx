@@ -59,11 +59,6 @@ const PhotoAlbumPage = lazy(() =>
     default: m.PhotoAlbumPage,
   })),
 );
-const MusicWorkbenchModal = lazy(() =>
-  import('@/components/MusicWorkbenchModal').then((m) => ({
-    default: m.MusicWorkbenchModal,
-  })),
-);
 
 export interface DesktopAppShellProps {
   backgroundImageDataUrl?: string;
@@ -78,7 +73,7 @@ export interface DesktopAppShellProps {
 }
 
 type WorkbenchKey =
-  | 'crop' | 'flower' | 'cooking' | 'neighbor' | 'creature' | 'furniture' | 'clothing' | 'starsea' | 'album' | 'tileArt' | 'music';
+  | 'crop' | 'flower' | 'cooking' | 'neighbor' | 'creature' | 'furniture' | 'clothing' | 'starsea' | 'album' | 'tileArt';
 
 export function DesktopAppShell({
   backgroundImageDataUrl,
@@ -155,7 +150,6 @@ export function DesktopAppShell({
       starsea: currentPage === 'starsea',
       album: currentPage === 'album',
       tileArt: currentPage === 'tileArt',
-      music: currentPage === 'music',
     }),
   );
   const mainRef = useRef<HTMLElement>(null);
@@ -179,8 +173,7 @@ export function DesktopAppShell({
       currentPage === 'clothing' ||
       currentPage === 'starsea' ||
       currentPage === 'album' ||
-      currentPage === 'tileArt' ||
-      currentPage === 'music'
+      currentPage === 'tileArt'
     ) {
       setVisitedWorkbenches((prev) =>
         prev[currentPage] ? prev : { ...prev, [currentPage]: true },
@@ -234,10 +227,11 @@ export function DesktopAppShell({
       case 'starsea':
       case 'album':
       case 'tileArt':
-      case 'music':
         return null;
       case 'minigames':
-        return isTauri() && detectPlatform() === 'windows' ? <MiniGamesPage /> : mainWorkspace;
+        return <MiniGamesPage />;
+      case 'music':
+        return <MiniGamesPage initialTab="music" />;
       case 'assist':
         return isTauri() ? (
           <ResidentAssistModal
@@ -484,16 +478,6 @@ export function DesktopAppShell({
             </Suspense>
             <Suspense fallback={currentPage === 'tileArt' ? loadingFallback : null}>
               {visitedWorkbenches.tileArt && <TileArtPage open={currentPage === 'tileArt'} />}
-            </Suspense>
-            <Suspense fallback={currentPage === 'music' ? loadingFallback : null}>
-              {visitedWorkbenches.music && (
-                <MusicWorkbenchModal
-                  open={currentPage === 'music'}
-                  variant="page"
-                  backBanner={currentPage === 'music' ? backBanner : null}
-                  onClose={returnToMain}
-                />
-              )}
             </Suspense>
           </main>
         </div>

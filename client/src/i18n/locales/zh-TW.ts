@@ -5211,4 +5211,42 @@ export default {
       "rhythmMeta": "{{hits}} 次 · {{bpm}} BPM"
     }
   },
+  starlightBazaar: {
+    tabs: {
+      hub: '街市總覽',
+      music: '自動音樂',
+      dance: '舞台跳舞',
+      auction: '梗力收購',
+    },
+    hub: {
+      musicTemplatesBadge: '已儲存 {{count}} 個音樂範本',
+      musicLibraryBadge: '布谷小調曲庫',
+      musicDesc: '接入布谷小調公開曲庫與本機音訊/MIDI 扒譜，產生七音階地磚序列並自動演奏笛子、吉他、沙錘與鼓。',
+      musicInlineSummary: '本機範本 {{count}} 個 · 支援試聽與自動演奏',
+      enterMusic: '進入自動音樂工坊',
+      openMusicQuick: '進入自動音樂',
+      danceStatusBadge: '舞台跳舞：{{status}}',
+      enterDance: '設定辨識模式與節拍預覽',
+      enterAuction: '進入梗力收購提詞與控制',
+    },
+    dance: {
+      cardTitle: '阿萊舞台 · 自動跳舞',
+      syncedWithAssist: '與 {{hotkey}} 常駐輔助雙向同步',
+      modeAudio: '音訊辨識',
+      modeVisual: '視覺辨識',
+      badgeRunning: '執行中',
+      badgeArmed: '舞台就緒',
+      assistRuntimeLabel: '常駐輔助總開關',
+      assistRuntimeHint: '開啟後可直接回應阿萊舞台節奏挑戰，也可隨時按 {{hotkey}} 快捷啟停。',
+      startAssist: '啟動常駐輔助',
+      stopAssist: '停止常駐輔助',
+      stagePreviewTitle: '舞台節拍回放預覽',
+      keyLeft: '左步',
+      keyCenter: '中步',
+      keyRight: '右步',
+      stageHint: '依主持人動作節拍依序回放 A / W / D',
+      simulateBeat: '模擬下一拍',
+      audioTip: '提示：音訊辨識模式會直接擷取遊戲音訊節拍，請保持遊戲未靜音；若未開啟聲音，可關閉上方「音訊辨識」改用視覺辨識。',
+    },
+  },
 };

@@ -35,6 +35,7 @@ import { MusicAutoPlayPanel } from '@/components/MusicAutoPlayPanel';
 import { MusicBuguLibraryModal } from '@/components/MusicBuguLibraryModal';
 import { MusicSourcePicker } from '@/components/MusicSourcePicker';
 import { MusicTemplatesPanel } from '@/components/MusicTemplatesPanel';
+import { MusicStaffMotif } from '@/components/starlightBazaar/BazaarMotifs';
 import { isTauri } from '@/utils/paths';
 import { pickNativeFiles } from '@/utils/nativeFilePicker';
 import { encodeWavPcm16 } from '@/utils/music/wav';
@@ -76,6 +77,8 @@ import {
 export interface MusicWorkbenchModalProps {
   open: boolean;
   variant?: 'modal' | 'page';
+  /** When true, renders the workbench body directly inside a host page tab without an outer HandbookModal shell. */
+  embedded?: boolean;
   backBanner?: ReactNode;
   onClose: () => void;
 }
@@ -132,6 +135,17 @@ const TILE_BY_ID = Object.fromEntries(MUSIC_TILES.map((tile) => [tile.id, tile])
   TileId,
   TileDefinition
 >;
+
+const TILE_TONE_ACCENTS: readonly string[] = [
+  '#38bdf8', // Do
+  '#818cf8', // Re
+  '#a78bfa', // Mi
+  '#fb7185', // Fa
+  '#fbbf24', // Sol
+  '#34d399', // La
+  '#2dd4bf', // Si
+  '#0ea5e9', // Do↑
+];
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -208,6 +222,7 @@ function readableError(error: unknown): string {
 export function MusicWorkbenchModal({
   open,
   variant = 'modal',
+  embedded = false,
   backBanner,
   onClose,
 }: MusicWorkbenchModalProps) {
@@ -1477,17 +1492,11 @@ export function MusicWorkbenchModal({
       </span>
     ) : null;
 
-  return (
-    <HandbookModal
-      open={open}
-      onClose={onClose}
-      title={t('music.title')}
-      variant={variant}
-      backBanner={backBanner}
-    >
+  const workbenchBody = (
       <div className="mx-auto w-full max-w-5xl space-y-4 pb-6" data-testid="music-workbench">
-        <section className="rounded-xl border border-border bg-bg-elevated p-4 shadow-[var(--mp-card-shadow)] md:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <section className="relative overflow-hidden rounded-xl border border-border bg-bg-elevated p-4 shadow-[var(--mp-card-shadow)] md:p-5">
+          <MusicStaffMotif className="opacity-[0.09] dark:opacity-[0.14]" />
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-reading font-semibold text-text-primary">
               <AudioLines className="h-4 w-4 text-accent" aria-hidden="true" />
               {t('music.inputTitle')}
@@ -2131,28 +2140,44 @@ export function MusicWorkbenchModal({
                   </span>
                 </div>
                 <div className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-8" data-testid="music-counts">
-                  {MUSIC_TILES.map((tile) => {
-                    const count = plan.counts[tile.id];
-                    return (
-                      <div
-                        key={tile.id}
-                        className={clsx(
-                          'flex flex-col items-center justify-center rounded-xl border px-1.5 py-2.5',
-                          count > 0
-                            ? 'border-accent/35 bg-accent/[0.08]'
-                            : 'border-border bg-bg-primary/40 opacity-55',
-                        )}
-                      >
-                        <span className="text-caption font-semibold leading-none text-text-primary">
-                          {tile.label}
-                          {tile.high && <span className="ml-0.5 align-super text-micro text-accent">↑</span>}
-                        </span>
-                        <span className="mt-1.5 text-heading font-bold leading-none tabular-nums text-text-primary">
-                          ×{count}
-                        </span>
-                      </div>
-                    );
-                  })}
+                  {(() => {
+                    const maxCount = Math.max(1, ...MUSIC_TILES.map((item) => plan.counts[item.id]));
+                    return MUSIC_TILES.map((tile, idx) => {
+                      const count = plan.counts[tile.id];
+                      const tone = TILE_TONE_ACCENTS[idx % TILE_TONE_ACCENTS.length];
+                      const ratio = count > 0 ? Math.max(14, Math.round((count / maxCount) * 100)) : 0;
+                      return (
+                        <div
+                          key={tile.id}
+                          className={clsx(
+                            'relative flex flex-col items-center justify-center overflow-hidden rounded-xl border px-1.5 py-2.5',
+                            count > 0
+                              ? 'border-accent/35 bg-accent/[0.08]'
+                              : 'border-border bg-bg-primary/40 opacity-55',
+                          )}
+                        >
+                          <span
+                            className="absolute inset-x-0 top-0 h-[3px]"
+                            style={{ backgroundColor: tone, opacity: count > 0 ? 0.9 : 0.25 }}
+                            aria-hidden="true"
+                          />
+                          <span className="text-caption font-semibold leading-none text-text-primary">
+                            {tile.label}
+                            {tile.high && <span className="ml-0.5 align-super text-micro text-accent">↑</span>}
+                          </span>
+                          <span className="mt-1.5 text-heading font-bold leading-none tabular-nums text-text-primary">
+                            ×{count}
+                          </span>
+                          <span className="mt-2 h-1 w-full overflow-hidden rounded-full bg-bg-primary/70" aria-hidden="true">
+                            <span
+                              className="block h-full rounded-full transition-[width] duration-200"
+                              style={{ width: `${ratio}%`, backgroundColor: tone }}
+                            />
+                          </span>
+                        </div>
+                      );
+                    });
+                  })()}
                 </div>
               </div>
 
@@ -2319,6 +2344,21 @@ export function MusicWorkbenchModal({
           onSelect={handleBuguSelect}
         />
       </div>
+  );
+
+  if (embedded) {
+    return open ? workbenchBody : null;
+  }
+
+  return (
+    <HandbookModal
+      open={open}
+      onClose={onClose}
+      title={t('music.title')}
+      variant={variant}
+      backBanner={backBanner}
+    >
+      {workbenchBody}
     </HandbookModal>
   );
 }

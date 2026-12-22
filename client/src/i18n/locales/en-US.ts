@@ -5289,4 +5289,42 @@ export default {
       "rhythmMeta": "{{hits}} hits · {{bpm}} BPM"
     }
   },
+  starlightBazaar: {
+    tabs: {
+      hub: 'Overview',
+      music: 'Auto Music',
+      dance: 'Stage Dance',
+      auction: 'Story Auction',
+    },
+    hub: {
+      musicTemplatesBadge: '{{count}} saved music templates',
+      musicLibraryBadge: 'Bugu Tunes Library',
+      musicDesc: 'Browse Bugu Tunes or transcribe local audio/MIDI into 7-tone tile sequences and auto-play recorder, guitar, maracas, and drums.',
+      musicInlineSummary: '{{count}} local templates · preview & auto-play ready',
+      enterMusic: 'Open Auto Music Workbench',
+      openMusicQuick: 'Open Auto Music',
+      danceStatusBadge: 'Stage Dance: {{status}}',
+      enterDance: 'Configure recognition & beat preview',
+      enterAuction: 'Open Story Auction prompter',
+    },
+    dance: {
+      cardTitle: 'Alai Stage · Auto Dance',
+      syncedWithAssist: 'Two-way synced with {{hotkey}} Resident Assist',
+      modeAudio: 'Audio recognition',
+      modeVisual: 'Visual recognition',
+      badgeRunning: 'Running',
+      badgeArmed: 'Stage ready',
+      assistRuntimeLabel: 'Resident Assist master switch',
+      assistRuntimeHint: 'Enables live Alai Stage rhythm response. You can also toggle anytime with {{hotkey}}.',
+      startAssist: 'Start Resident Assist',
+      stopAssist: 'Stop Resident Assist',
+      stagePreviewTitle: 'Stage Beat Replay Preview',
+      keyLeft: 'Left',
+      keyCenter: 'Center',
+      keyRight: 'Right',
+      stageHint: 'Replays A / W / D on beat with the host cues',
+      simulateBeat: 'Next Beat',
+      audioTip: 'Tip: Audio recognition listens to in-game sound for higher precision—keep the game unmuted, or turn off Audio Recognition above to fall back to visual cues.',
+    },
+  },
 };
