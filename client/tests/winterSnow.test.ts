@@ -19,7 +19,8 @@ describe('winter snowfall season', () => {
 
   it('caps particle count within lightweight bounds across viewport sizes', () => {
     expect(computeWinterFlakeCount(0, 720)).toBe(0);
+    expect(computeWinterFlakeCount(200, 200)).toBe(28);
     expect(computeWinterFlakeCount(800, 600)).toBeGreaterThanOrEqual(28);
-    expect(computeWinterFlakeCount(3840, 2160)).toBeLessThanOrEqual(64);
+    expect(computeWinterFlakeCount(3840, 2160)).toBe(64);
   });
 });

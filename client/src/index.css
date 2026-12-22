@@ -910,7 +910,7 @@ html.dark .has-background-image .mp-nav-shell {
   );
   box-shadow: inset -1px 0 color-mix(in srgb, var(--color-text-primary) 6%, transparent);
 }
-.has-background-image .mp-page:not([data-scrolled]):not(:has(> .mp-panes-under-header > .mp-floating-scroll > [data-scrolled])) > .mp-page-header::before {
+.has-background-image:not([data-winter-sky]) .mp-page:not([data-scrolled]):not(:has(> .mp-panes-under-header > .mp-floating-scroll > [data-scrolled])) > .mp-page-header::before {
   opacity: 0;
 }
 
@@ -970,12 +970,14 @@ html.debug-overlay-page #root {
 }
 .has-background-image[data-winter-sky] .mp-nav-shell {
   --mp-wallpaper-tint: 44%;
+  --mp-selected-bg: rgba(255, 255, 255, 0.62);
   --color-text-primary: #10253b;
   --color-text-secondary: #1e3b58;
   --color-text-muted: #355675;
 }
 html.dark .has-background-image[data-winter-sky] .mp-nav-shell {
   --mp-wallpaper-tint: 38%;
+  --mp-selected-bg: rgba(114, 196, 248, 0.20);
   --color-text-primary: #edf6ff;
   --color-text-secondary: #cbe2f5;
   --color-text-muted: #93b7d4;
@@ -983,11 +985,11 @@ html.dark .has-background-image[data-winter-sky] .mp-nav-shell {
 [data-winter-sky] .mp-nav-shell > .mp-nav-rail {
   background-image: linear-gradient(
     180deg,
-    rgba(240, 249, 255, 0.74) 0px,
-    rgba(224, 241, 253, 0.56) calc(var(--mp-header-height, 48px) - 1px),
-    rgba(92, 158, 212, 0.24) calc(var(--mp-header-height, 48px) - 1px),
-    rgba(92, 158, 212, 0.24) var(--mp-header-height, 48px),
-    rgba(228, 243, 254, 0.52) var(--mp-header-height, 48px),
+    rgba(240, 249, 255, 0.88) 0px,
+    rgba(224, 241, 253, 0.84) calc(var(--mp-header-height, 56px) - 1px),
+    rgba(92, 158, 212, 0.24) calc(var(--mp-header-height, 56px) - 1px),
+    rgba(92, 158, 212, 0.24) var(--mp-header-height, 56px),
+    rgba(228, 243, 254, 0.52) var(--mp-header-height, 56px),
     rgba(214, 235, 250, 0.48) 70%,
     rgba(202, 227, 246, 0.62) 100%
   );
@@ -998,30 +1000,27 @@ html.dark .has-background-image[data-winter-sky] .mp-nav-shell {
 .dark [data-winter-sky] .mp-nav-shell > .mp-nav-rail {
   background-image: linear-gradient(
     180deg,
-    rgba(18, 52, 86, 0.76) 0px,
-    rgba(13, 39, 68, 0.56) calc(var(--mp-header-height, 48px) - 1px),
-    rgba(114, 196, 248, 0.16) calc(var(--mp-header-height, 48px) - 1px),
-    rgba(114, 196, 248, 0.16) var(--mp-header-height, 48px),
-    rgba(11, 31, 56, 0.54) var(--mp-header-height, 48px),
+    rgba(18, 52, 86, 0.88) 0px,
+    rgba(13, 39, 68, 0.84) calc(var(--mp-header-height, 56px) - 1px),
+    rgba(114, 196, 248, 0.16) calc(var(--mp-header-height, 56px) - 1px),
+    rgba(114, 196, 248, 0.16) var(--mp-header-height, 56px),
+    rgba(11, 31, 56, 0.54) var(--mp-header-height, 56px),
     rgba(14, 38, 66, 0.46) 100%
   );
   box-shadow:
     inset 0 1px 0 rgba(168, 224, 255, 0.20),
     inset -1px 0 rgba(132, 204, 252, 0.14);
 }
-[data-winter-sky] .mp-nav-row[aria-current="page"] {
-  background-color: rgba(255, 255, 255, 0.62);
+[data-winter-sky] .mp-selection-indicator-nav {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(24, 72, 118, 0.08);
 }
-.dark [data-winter-sky] .mp-nav-row[aria-current="page"] {
-  background-color: rgba(114, 196, 248, 0.18);
+.dark [data-winter-sky] .mp-selection-indicator-nav {
   box-shadow: inset 0 1px 0 rgba(186, 232, 255, 0.18);
 }
 
 /* Lightweight pure-CSS winter titlebar & page-header skin (no backdrop-filter over canvas). */
-[data-winter-sky] .mp-page > .mp-page-header::before,
 [data-winter-sky] .mp-page-header::before {
-  opacity: 1 !important;
+  opacity: 1;
   bottom: 0;
   mask-image: none;
   -webkit-mask-image: none;
@@ -1029,47 +1028,36 @@ html.dark .has-background-image[data-winter-sky] .mp-nav-shell {
   -webkit-backdrop-filter: none;
   background:
     radial-gradient(ellipse 300px 58px at 92% 0%, rgba(255, 255, 255, 0.52), transparent 72%),
-    linear-gradient(180deg, rgba(240, 249, 255, 0.74) 0%, rgba(224, 241, 253, 0.54) 100%);
+    linear-gradient(180deg, rgba(240, 249, 255, 0.88) 0%, rgba(224, 241, 253, 0.84) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.82),
     inset 0 -1px 0 rgba(92, 158, 212, 0.24);
 }
-.dark [data-winter-sky] .mp-page > .mp-page-header::before,
+[data-winter-sky] .mp-page:is([data-scrolled], :has(> .mp-panes-under-header > .mp-floating-scroll > [data-scrolled])) > .mp-page-header::before {
+  background:
+    radial-gradient(ellipse 300px 58px at 92% 0%, rgba(255, 255, 255, 0.56), transparent 72%),
+    linear-gradient(180deg, rgba(240, 249, 255, 0.94) 0%, rgba(224, 241, 253, 0.92) 100%);
+}
 .dark [data-winter-sky] .mp-page-header::before {
   background:
     radial-gradient(ellipse 320px 60px at 92% 0%, rgba(124, 212, 255, 0.18), transparent 74%),
-    linear-gradient(180deg, rgba(18, 52, 86, 0.76) 0%, rgba(13, 39, 68, 0.54) 100%);
+    linear-gradient(180deg, rgba(18, 52, 86, 0.88) 0%, rgba(13, 39, 68, 0.84) 100%);
   box-shadow:
     inset 0 1px 0 rgba(168, 224, 255, 0.22),
     inset 0 -1px 0 rgba(114, 196, 248, 0.16);
 }
-[data-winter-sky] .mp-window-controls {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(232, 246, 255, 0.34) 28%,
-    rgba(240, 250, 255, 0.48) 100%
-  );
+.dark [data-winter-sky] .mp-page:is([data-scrolled], :has(> .mp-panes-under-header > .mp-floating-scroll > [data-scrolled])) > .mp-page-header::before {
+  background:
+    radial-gradient(ellipse 320px 60px at 92% 0%, rgba(124, 212, 255, 0.20), transparent 74%),
+    linear-gradient(180deg, rgba(18, 52, 86, 0.94) 0%, rgba(13, 39, 68, 0.92) 100%);
 }
-[data-winter-sky] .mp-window-controls > button {
-  color: #163756;
+.has-background-image[data-winter-sky] .mp-window-controls {
+  --color-text-secondary: #163756;
+  --color-bg-hover: rgba(255, 255, 255, 0.56);
 }
-[data-winter-sky] .mp-window-controls > button:not(:last-child):hover {
-  background-color: rgba(255, 255, 255, 0.56);
-}
-.dark [data-winter-sky] .mp-window-controls {
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(16, 48, 82, 0.28) 28%,
-    rgba(22, 62, 102, 0.44) 100%
-  );
-}
-.dark [data-winter-sky] .mp-window-controls > button {
-  color: #d6effe;
-}
-.dark [data-winter-sky] .mp-window-controls > button:not(:last-child):hover {
-  background-color: rgba(142, 212, 255, 0.18);
+html.dark .has-background-image[data-winter-sky] .mp-window-controls {
+  --color-text-secondary: #d6effe;
+  --color-bg-hover: rgba(142, 212, 255, 0.18);
 }
 
 /* Consume only spare rail height. Cancel the nav gap even if no room remains. */
