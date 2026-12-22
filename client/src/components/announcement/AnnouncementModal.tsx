@@ -8,10 +8,10 @@ import {
   type DragEvent,
   type MouseEvent,
   type ReactNode,
-  type UIEvent,
 } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   Clock,
   Info,
@@ -23,6 +23,7 @@ import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { useMultiTabScrollToBottom } from '@/hooks/useMultiTabScrollToBottom';
 import { markdownToHtml } from '@/services/contentResolver';
 import { isTauri, loggers } from '@/utils';
 import {
@@ -138,34 +139,11 @@ export function AnnouncementModal({
   );
   const [pledgeInput, setPledgeInput] = useState('');
   const [pasteBlocked, setPasteBlocked] = useState(false);
-  const [scrolledToBottom, setScrolledToBottom] = useState(!requireScrollToBottom);
   const contentScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setRemainingSeconds(totalSeconds);
-    setScrolledToBottom(!requireScrollToBottom);
-  }, [totalSeconds, requireScrollToBottom, open]);
-
-  const checkScrollBottom = useCallback((el: HTMLDivElement | null) => {
-    if (!requireScrollToBottom || !el) return;
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 16) {
-      setScrolledToBottom(true);
-    }
-  }, [requireScrollToBottom]);
-
-  useEffect(() => {
-    if (!open || isLoading || !requireScrollToBottom || typeof requestAnimationFrame !== 'function') {
-      return;
-    }
-    const raf = requestAnimationFrame(() => checkScrollBottom(contentScrollRef.current));
-    return () => {
-      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
-    };
-  }, [open, isLoading, requireScrollToBottom, activeTabId, checkScrollBottom]);
-
-  const handleContentScroll = (event: UIEvent<HTMLDivElement>) => {
-    checkScrollBottom(event.currentTarget);
-  };
+  }, [totalSeconds, open]);
 
   useEffect(() => {
     if (tabs && tabs.length > 0) {
@@ -189,6 +167,24 @@ export function AnnouncementModal({
     [tabs, activeTabId],
   );
 
+  const scrollKeys = useMemo<string[]>(
+    () => (tabs && tabs.length > 0 ? tabs.map((tab) => tab.id) : ['__single__']),
+    [tabs],
+  );
+  const activeScrollKey = activeTab?.id ?? '__single__';
+  const {
+    scrolledMap,
+    allScrolled: scrollSatisfied,
+    handleScroll: handleContentScroll,
+  } = useMultiTabScrollToBottom({
+    enabled: open && !isLoading && requireScrollToBottom,
+    keys: scrollKeys,
+    activeKey: activeScrollKey,
+    containerRef: contentScrollRef,
+    resetKey: open,
+    contentKey: `${activeScrollKey}:${tabs?.length ?? 0}`,
+  });
+
   const renderedHtml = useMemo(() => {
     if (activeTab) {
       return activeTab.html ?? markdownToHtml(activeTab.content ?? '');
@@ -199,7 +195,6 @@ export function AnnouncementModal({
 
   const phraseRequired = Boolean(confirmationPhrase && confirmationPhrase.trim().length > 0);
   const phraseMatched = !phraseRequired || isConfirmationPhraseMatched(pledgeInput, confirmationPhrase!);
-  const scrollSatisfied = !requireScrollToBottom || scrolledToBottom;
   const canConfirm = !isLoading && remainingSeconds === 0 && scrollSatisfied && phraseMatched;
   const canSkipNow = effectiveAllowSkip && remainingSeconds === 0;
 
@@ -367,21 +362,29 @@ export function AnnouncementModal({
             >
               {tabs.map((tab) => {
                 const isActive = activeTab?.id === tab.id;
+                const tabRead = requireScrollToBottom && Boolean(scrolledMap[tab.id]);
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     role="tab"
                     aria-selected={isActive}
-                    onClick={() => setActiveTabId(tab.id)}
+                    data-testid={`announcement-tab-${tab.id}`}
+                    onClick={() => {
+                      setActiveTabId(tab.id);
+                      contentScrollRef.current?.scrollTo?.({ top: 0 });
+                    }}
                     className={clsx(
-                      'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
+                      'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
                       isActive
                         ? 'bg-accent/15 text-accent border border-accent/30'
                         : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary border border-transparent',
                     )}
                   >
-                    {tab.label}
+                    <span>{tab.label}</span>
+                    {tabRead && (
+                      <Check className="w-3 h-3 text-success shrink-0" aria-hidden="true" />
+                    )}
                   </button>
                 );
               })}
@@ -391,6 +394,7 @@ export function AnnouncementModal({
           <div
             ref={contentScrollRef}
             onScroll={handleContentScroll}
+            data-testid="announcement-scroll-body"
             className={clsx(
               'max-w-none mp-welcome-prose',
               requireScrollToBottom && 'max-h-[320px] overflow-y-auto pr-1',

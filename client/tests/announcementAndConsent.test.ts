@@ -20,7 +20,8 @@ import {
   resolveLegalDocLink,
 } from '@/assets/legalDocs';
 import { setLanguage as setLocaleLanguage } from '@/i18n';
-import { makeWorkbenchDom, WorkbenchElement } from './stubs/workbenchDom';
+import { isElementScrolledToBottom } from '@/hooks/useMultiTabScrollToBottom';
+import { makeWorkbenchDom, WorkbenchElement, WorkbenchEvent } from './stubs/workbenchDom';
 
 vi.mock('sonner', () => ({
   toast: {
@@ -352,5 +353,208 @@ describe('AnnouncementModal & FirstRunSetup interactive flows', () => {
         .find((el) => el.getAttribute('data-testid') === testId) as unknown as { checked?: boolean };
       expect(cb?.checked).toBe(false);
     }
+
+    // Complete Step 1: scroll all 3 legal tabs to bottom + check all 3 boxes.
+    const legalReader = dom.document.body
+      .elements()
+      .find((el) => el.getAttribute('data-testid') === 'first-run-legal-reader') as
+      | (WorkbenchElement & { scrollTop: number; scrollHeight: number; scrollTo?: () => void })
+      | undefined;
+    expect(legalReader).toBeDefined();
+    legalReader!.scrollTo = () => {};
+
+    for (const tabId of ['user-agreement', 'risk-disclaimer', 'privacy-policy'] as const) {
+      const tabBtn = dom.document.body
+        .elements('button')
+        .find((el) => el.getAttribute('data-testid') === `consent-tab-${tabId}`);
+      expect(tabBtn).toBeDefined();
+      await React.act(async () => {
+        tabBtn!.click();
+      });
+      legalReader!.clientHeight = 280;
+      legalReader!.scrollHeight = 900;
+      legalReader!.scrollTop = 620;
+      await React.act(async () => {
+        legalReader!.dispatchEvent(new WorkbenchEvent('scroll'));
+      });
+    }
+
+    for (const testId of ['consent-check-agreement', 'consent-check-risk', 'consent-check-privacy']) {
+      const cb = dom.document.body
+        .elements('input')
+        .find((el) => el.getAttribute('data-testid') === testId) as
+        | (WorkbenchElement & { checked?: boolean })
+        | undefined;
+      expect(cb).toBeDefined();
+      await React.act(async () => {
+        cb!.checked = true;
+        cb!.click();
+      });
+    }
+
+    const unlockedConfirmBtn = dom.document.body
+      .elements('button')
+      .find((el) => el.getAttribute('data-testid') === 'consent-confirm-btn');
+    expect(unlockedConfirmBtn?.getAttribute('disabled')).toBeNull();
+
+    // Advance to Step 2 (optional telemetry): verify all 3 toggles are strictly OFF by default.
+    await React.act(async () => {
+      unlockedConfirmBtn!.click();
+    });
+
+    for (const testId of ['telemetry-opt-diagnostics', 'telemetry-opt-usage', 'telemetry-opt-samples']) {
+      const toggle = dom.document.body
+        .elements('input')
+        .find((el) => el.getAttribute('data-testid') === testId) as unknown as { checked?: boolean };
+      expect(toggle).toBeDefined();
+      expect(toggle?.checked).toBe(false);
+    }
+
+    // Clicking "Decline all & continue" persists consentRecord with all telemetry false and bumps setupVersion.
+    const declineAllBtn = dom.document.body
+      .elements('button')
+      .find((el) => el.getAttribute('data-testid') === 'telemetry-decline-all-btn');
+    expect(declineAllBtn).toBeDefined();
+    await React.act(async () => {
+      declineAllBtn!.click();
+    });
+
+    const finalState = useAppStore.getState();
+    expect(finalState.setupVersion).toBe(2);
+    expect(finalState.consentRecord?.policyVersion).toBe(CURRENT_CONSENT_POLICY_VERSION);
+    expect(finalState.consentRecord?.telemetry).toEqual({
+      diagnostics: false,
+      usageTelemetry: false,
+      coastalSamples: false,
+    });
+    expect(finalState.helpImproveSoftware).toBe(false);
+    expect(finalState.helpImproveUsageTelemetry).toBe(false);
+    expect(finalState.helpImproveCoastalSamples).toBe(false);
+  });
+
+  it('AnnouncementModal guards zero-height layout and requires scrolling ALL tabs to bottom when requireScrollToBottom is true', async () => {
+    expect(isElementScrolledToBottom({ clientHeight: 0, scrollHeight: 0, scrollTop: 0 })).toBe(false);
+    expect(isElementScrolledToBottom({ clientHeight: 200, scrollHeight: 600, scrollTop: 100 })).toBe(false);
+    expect(isElementScrolledToBottom({ clientHeight: 200, scrollHeight: 600, scrollTop: 390 })).toBe(true);
+
+    const { AnnouncementModal } = await import('@/components/announcement');
+    const onConfirm = vi.fn();
+
+    await React.act(async () => {
+      root.render(
+        React.createElement(AnnouncementModal, {
+          id: 'multi-tab-scroll-test',
+          type: 'important',
+          title: '多标签滚动校验测试',
+          requireScrollToBottom: true,
+          requireConfirmation: true,
+          tabs: [
+            { id: 'tab-a', label: '条款 A', content: 'A 内容' },
+            { id: 'tab-b', label: '条款 B', content: 'B 内容' },
+          ],
+          onConfirm,
+        }),
+      );
+    });
+
+    const getConfirmBtn = () =>
+      dom.document.body
+        .elements('button')
+        .find((el) => el.getAttribute('data-testid') === 'announcement-confirm-btn');
+    const getScrollBody = () =>
+      dom.document.body
+        .elements()
+        .find((el) => el.getAttribute('data-testid') === 'announcement-scroll-body') as
+        | (WorkbenchElement & { scrollTop: number; scrollHeight: number; scrollTo?: () => void })
+        | undefined;
+
+    // Initial unlaid-out state (clientHeight=0, scrollHeight=0): flush rAF must NOT falsely unlock.
+    await React.act(async () => {
+      dom.flushFrames();
+    });
+    expect(getConfirmBtn()?.getAttribute('disabled')).not.toBeNull();
+
+    // Scroll only tab-a to bottom -> still locked because tab-b is unread.
+    const bodyEl = getScrollBody()!;
+    bodyEl.scrollTo = () => {};
+    bodyEl.clientHeight = 200;
+    bodyEl.scrollHeight = 500;
+    bodyEl.scrollTop = 300;
+    await React.act(async () => {
+      bodyEl.dispatchEvent(new WorkbenchEvent('scroll'));
+    });
+    expect(getConfirmBtn()?.getAttribute('disabled')).not.toBeNull();
+
+    // Switch to tab-b and scroll tab-b to bottom -> now unlocked.
+    const tabB = dom.document.body
+      .elements('button')
+      .find((el) => el.getAttribute('data-testid') === 'announcement-tab-tab-b');
+    expect(tabB).toBeDefined();
+    await React.act(async () => {
+      tabB!.click();
+    });
+    expect(getConfirmBtn()?.getAttribute('disabled')).not.toBeNull();
+
+    bodyEl.clientHeight = 200;
+    bodyEl.scrollHeight = 500;
+    bodyEl.scrollTop = 300;
+    await React.act(async () => {
+      bodyEl.dispatchEvent(new WorkbenchEvent('scroll'));
+    });
+    expect(getConfirmBtn()?.getAttribute('disabled')).toBeNull();
+
+    await React.act(async () => {
+      getConfirmBtn()!.click();
+    });
+    expect(onConfirm).toHaveBeenCalledWith({ shown: true, confirmed: true, skipped: false });
+  });
+
+  it('AnnouncementHost renders queued showAnnouncement modals and persists acknowledgment on confirm', async () => {
+    const { useAppStore } = await import('@/stores/appStore');
+    const { showAnnouncement, useAnnouncementStore } = await import('@/stores/announcementStore');
+    const { AnnouncementHost } = await import('@/components/announcement');
+
+    useAppStore.setState({ acknowledgedAnnouncements: {} });
+    useAnnouncementStore.setState({ queue: [] });
+
+    await React.act(async () => {
+      root.render(React.createElement(AnnouncementHost));
+    });
+
+    let resultPromise!: Promise<{ shown: boolean; confirmed: boolean; skipped: boolean }>;
+    await React.act(async () => {
+      resultPromise = showAnnouncement({
+        id: 'host-e2e-notice',
+        version: 1,
+        displayPolicy: 'per-content-version',
+        title: '宿主公告测试',
+        content: '公告正文',
+        requireConfirmation: true,
+      });
+    });
+
+    const confirmBtn = dom.document.body
+      .elements('button')
+      .find((el) => el.getAttribute('data-testid') === 'announcement-confirm-btn');
+    expect(confirmBtn).toBeDefined();
+    expect(confirmBtn?.getAttribute('disabled')).toBeNull();
+
+    await React.act(async () => {
+      confirmBtn!.click();
+    });
+
+    const result = await resultPromise;
+    expect(result).toEqual({ shown: true, confirmed: true, skipped: false });
+    expect(useAppStore.getState().acknowledgedAnnouncements['host-e2e-notice']?.version).toBe(1);
+
+    // Calling again with same content version must be skipped without showing.
+    const secondResult = await showAnnouncement({
+      id: 'host-e2e-notice',
+      version: 1,
+      displayPolicy: 'per-content-version',
+      title: '宿主公告测试',
+      content: '公告正文',
+    });
+    expect(secondResult).toEqual({ shown: false, confirmed: true, skipped: false });
   });
 });
