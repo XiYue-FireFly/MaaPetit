@@ -1,27 +1,52 @@
 import { TitleBar } from './TitleBar';
 import { buildInitialPresetSelection, getStarterPresets } from '@/utils/starterPresets';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type MouseEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
   ArrowUpRight,
   Check,
+  CheckCircle2,
   ChevronRight,
+  Clock,
   Info,
   Loader2,
   RefreshCw,
+  ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { useAppStore } from '@/stores/appStore';
+import { flushSaveConfig, useAppStore } from '@/stores/appStore';
 import { ModalPortal, useModalFocusTrap } from '@/components/ui/Modal';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { GAME_ICONS } from '@/assets/gameIcons';
+import {
+  CURRENT_CONSENT_POLICY_VERSION,
+  getOfflineLegalDocuments,
+  resolveLegalDocLink,
+  type LegalDocId,
+} from '@/assets/legalDocs';
+import { openAnnouncementExternalLink } from '@/components/announcement';
+import { markdownToHtml } from '@/services/contentResolver';
 import { getInterfaceLangKey } from '@/i18n';
 import { maaService } from '@/services/maaService';
 import { syncDisplayProfile } from '@/services/displayProfileService';
 import { buildDesktopWindowControllerConfig } from '@/utils/controller';
-import { isLinuxOS } from '@/utils/paths';
+import { isLinuxOS, isTauri } from '@/utils/paths';
+import {
+  calculateMinReadSeconds,
+  isConfirmationPhraseMatched,
+} from '@/types/announcement';
+import type { ConsentTelemetryChoices } from '@/types/config';
 import {
   autoReconnectAttempted,
   startGlobalCallbackListener,
@@ -30,9 +55,12 @@ import {
 import type { Win32Window } from '@/types/maa';
 import type { PresetItem } from '@/types/interface';
 
-/** Raise this and the copy in App.tsx when the notice changes materially. */
-const SETUP_VERSION = 1;
+/** Raise this and SETUP_VERSION in useAppBindings.ts when the notice/policy changes materially. */
+export const SETUP_VERSION = 2;
+export const CONSENT_MIN_READ_FLOOR_SECONDS = 20;
+export const CONSENT_MIN_READ_MAX_SECONDS = 30;
 const REPO_URL = 'https://github.com/architect9331/MaaPetit';
+const CONTACT_URL = 'https://github.com/architect9331/MaaPetit#%E4%BA%A4%E6%B5%81%E4%B8%8E%E5%8F%8D%E9%A6%88';
 const WIZARD_TEMP_IDS_STORAGE_KEY = 'maapetit-first-run-wizard-ids';
 
 function readPersistedWizardIds(): string[] {
@@ -60,7 +88,12 @@ function writePersistedWizardIds(ids: string[]): void {
 const EMPTY_WINDOWS: Win32Window[] = [];
 const EMPTY_PRESETS: PresetItem[] = [];
 
-type WizardStep = 'notice' | 'presets' | 'connect';
+type WizardStep = 'notice' | 'telemetry' | 'presets' | 'connect';
+
+export interface FirstRunSetupProps {
+  /** Optional override for automated tests; production uses content-calibrated duration (>= 20s). */
+  minReadSecondsOverride?: number;
+}
 
 function resolvePresetBundledIcon(preset: PresetItem): string {
   const name = preset.name.toLowerCase();
@@ -75,10 +108,14 @@ function resolvePresetBundledIcon(preset: PresetItem): string {
   return GAME_ICONS.plan;
 }
 
-export function FirstRunSetup() {
+export function FirstRunSetup({ minReadSecondsOverride }: FirstRunSetupProps = {}) {
   const { t } = useTranslation();
   const newUser = useAppStore((state) => !state.onboardingCompleted);
   const setSetupVersion = useAppStore((state) => state.setSetupVersion);
+  const setConsentRecord = useAppStore((state) => state.setConsentRecord);
+  const setHelpImproveSoftware = useAppStore((state) => state.setHelpImproveSoftware);
+  const setHelpImproveUsageTelemetry = useAppStore((state) => state.setHelpImproveUsageTelemetry);
+  const setHelpImproveCoastalSamples = useAppStore((state) => state.setHelpImproveCoastalSamples);
   const projectInterface = useAppStore((state) => state.projectInterface);
   const language = useAppStore((state) => state.language);
   const resolveI18nText = useAppStore((state) => state.resolveI18nText);
@@ -94,14 +131,48 @@ export function FirstRunSetup() {
   );
   const langKey = getInterfaceLangKey(language);
 
+  const legalDocs = useMemo(() => getOfflineLegalDocuments(language), [language]);
+  const requiredReadSeconds = useMemo(() => {
+    if (typeof minReadSecondsOverride === 'number' && Number.isFinite(minReadSecondsOverride)) {
+      return Math.max(0, Math.round(minReadSecondsOverride));
+    }
+    const combinedContent = [
+      t('firstRun.freeNoticeBody'),
+      ...legalDocs.map((doc) => doc.markdown),
+    ].join('\n');
+    return calculateMinReadSeconds(combinedContent, {
+      floorSeconds: CONSENT_MIN_READ_FLOOR_SECONDS,
+      maxSeconds: CONSENT_MIN_READ_MAX_SECONDS,
+      charsPerSecond: 300,
+    });
+  }, [legalDocs, minReadSecondsOverride, t]);
+
   const steps: WizardStep[] = useMemo(() => {
-    if (!newUser) return ['notice'];
-    return presets.length > 0 ? ['notice', 'presets', 'connect'] : ['notice', 'connect'];
+    if (!newUser) return ['notice', 'telemetry'];
+    return presets.length > 0
+      ? ['notice', 'telemetry', 'presets', 'connect']
+      : ['notice', 'telemetry', 'connect'];
   }, [newUser, presets.length]);
 
   const panelRef = useRef<HTMLDivElement>(null);
+  const legalScrollRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<WizardStep>('notice');
-  const [accepted, setAccepted] = useState(false);
+  const [activeDocTab, setActiveDocTab] = useState<LegalDocId>('user-agreement');
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(requiredReadSeconds);
+  const [acceptedAgreement, setAcceptedAgreement] = useState(false);
+  const [acceptedRisk, setAcceptedRisk] = useState(false);
+  const [readPrivacy, setReadPrivacy] = useState(false);
+  const [pledgeInput, setPledgeInput] = useState('');
+  const [pasteBlocked, setPasteBlocked] = useState(false);
+  // Page 2 optional telemetry choices: strictly OFF by default (never inherit legacy true).
+  const [optDiagnostics, setOptDiagnostics] = useState(false);
+  const [optUsageTelemetry, setOptUsageTelemetry] = useState(false);
+  const [optCoastalSamples, setOptCoastalSamples] = useState(false);
+  const [chosenTelemetry, setChosenTelemetry] = useState<ConsentTelemetryChoices>({
+    diagnostics: false,
+    usageTelemetry: false,
+    coastalSamples: false,
+  });
   const [selectedPresets, setSelectedPresets] = useState<Record<string, boolean>>(() =>
     buildInitialPresetSelection(presets),
   );
@@ -120,6 +191,39 @@ export function FirstRunSetup() {
   const appliedSelectionSigRef = useRef<string | null>(null);
 
   useModalFocusTrap({ containerRef: panelRef, initialFocusRef: panelRef, onEscape: () => {} });
+
+  // Countdown timer for mandatory reading period (>= 20s in production)
+  useEffect(() => {
+    if (remainingSeconds <= 0) return;
+    const timer = window.setInterval(() => {
+      setRemainingSeconds((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [remainingSeconds]);
+
+  const activeLegalDoc = useMemo(
+    () => legalDocs.find((doc) => doc.id === activeDocTab) ?? legalDocs[0],
+    [legalDocs, activeDocTab],
+  );
+  const activeLegalHtml = useMemo(
+    () => markdownToHtml(activeLegalDoc?.markdown ?? ''),
+    [activeLegalDoc],
+  );
+  const requiredPledge = t('firstRun.consentPledgePhrase');
+  const pledgeMatched = isConfirmationPhraseMatched(pledgeInput, requiredPledge);
+  const canConfirmNotice =
+    remainingSeconds === 0 &&
+    acceptedAgreement &&
+    acceptedRisk &&
+    readPrivacy &&
+    pledgeMatched;
+  const readingProgressPercent =
+    requiredReadSeconds > 0
+      ? Math.min(
+          100,
+          Math.max(0, Math.round(((requiredReadSeconds - remainingSeconds) / requiredReadSeconds) * 100)),
+        )
+      : 100;
 
   // Sync selection map if presets load after mount
   useEffect(() => {
@@ -255,15 +359,89 @@ export function FirstRunSetup() {
   }, [langKey, newUser, presets, selectedPresets, skipPresetSelection, t]);
 
   const finish = useCallback(
-    (applyPresets = true) => {
+    (applyPresets = true, telemetryOverride?: ConsentTelemetryChoices) => {
+      const finalTelemetry = telemetryOverride ?? chosenTelemetry;
       if (applyPresets) {
         ensureStarterInstances();
       }
       writePersistedWizardIds([]);
+      setConsentRecord({
+        policyVersion: CURRENT_CONSENT_POLICY_VERSION,
+        confirmedAt: new Date().toISOString(),
+        typedPledge: pledgeInput.trim(),
+        telemetry: finalTelemetry,
+      });
+      setHelpImproveSoftware(finalTelemetry.diagnostics);
+      setHelpImproveUsageTelemetry(finalTelemetry.usageTelemetry);
+      setHelpImproveCoastalSamples(finalTelemetry.coastalSamples);
       setSetupVersion(SETUP_VERSION);
+      if (isTauri()) {
+        flushSaveConfig();
+      }
     },
-    [ensureStarterInstances, setSetupVersion],
+    [
+      chosenTelemetry,
+      ensureStarterInstances,
+      pledgeInput,
+      setConsentRecord,
+      setHelpImproveCoastalSamples,
+      setHelpImproveSoftware,
+      setHelpImproveUsageTelemetry,
+      setSetupVersion,
+    ],
   );
+
+  const handleCompleteTelemetryStep = useCallback(
+    (telemetry: ConsentTelemetryChoices) => {
+      setChosenTelemetry(telemetry);
+      if (!newUser) {
+        finish(false, telemetry);
+      } else {
+        setStep(presets.length > 0 ? 'presets' : 'connect');
+      }
+    },
+    [finish, newUser, presets.length],
+  );
+
+  const handleDeclineAndExit = useCallback(() => {
+    if (isTauri()) {
+      void import('@tauri-apps/api/window')
+        .then(({ getCurrentWindow }) => getCurrentWindow().close())
+        .catch(() => {
+          window.close();
+        });
+    } else {
+      window.close();
+    }
+  }, []);
+
+  const handleLegalProseClick = useCallback((event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    const anchor = target?.closest('a');
+    const href = anchor?.getAttribute('href');
+    if (!href) return;
+    const docId = resolveLegalDocLink(href);
+    if (docId) {
+      event.preventDefault();
+      setActiveDocTab(docId);
+      legalScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (/^https?:\/\//i.test(href)) {
+      event.preventDefault();
+      openAnnouncementExternalLink(href);
+    }
+  }, []);
+
+  const handlePledgePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    event.preventDefault();
+    setPasteBlocked(true);
+  };
+
+  const handlePledgeDrop = (event: DragEvent<HTMLInputElement>) => {
+    event.preventDefault();
+    setPasteBlocked(true);
+  };
 
   const handleConnectAndStart = useCallback(async () => {
     const instance = ensureStarterInstances();
@@ -322,16 +500,12 @@ export function FirstRunSetup() {
     }
   }, [ensureStarterInstances, finish, hdrBrightness, hdrCaptureMode, selectedWindow, t, win32Controller]);
 
-  const openRepo = () => {
-    void import('@tauri-apps/plugin-opener')
-      .then(({ openUrl }) => openUrl(REPO_URL))
-      .catch(() => {
-        window.open(REPO_URL, '_blank', 'noopener,noreferrer');
-      });
-  };
+  const openRepo = () => openAnnouncementExternalLink(REPO_URL);
+  const openContact = () => openAnnouncementExternalLink(CONTACT_URL);
 
   const stepLabels = steps.map((s) => {
-    if (s === 'notice') return t('firstRun.stepNotice');
+    if (s === 'notice') return t('firstRun.stepConsent');
+    if (s === 'telemetry') return t('firstRun.stepTelemetry');
     if (s === 'presets') return t('firstRun.stepSelectPresets', '选择初始自动流');
     return t('firstRun.stepConnectWindow', '检测并连接窗口');
   });
@@ -365,7 +539,7 @@ export function FirstRunSetup() {
       >
         <TitleBar />
         <div
-          className="mxu-overlay-surface flex flex-col w-full max-w-[700px] max-h-full rounded-xl border border-border bg-bg-primary shadow-2xl overflow-hidden outline-none focus:outline-none"
+          className="mxu-overlay-surface flex flex-col w-full max-w-[760px] max-h-full rounded-xl border border-border bg-bg-primary shadow-2xl overflow-hidden outline-none focus:outline-none"
         >
           <div
             data-testid="first-run-scroll-body"
@@ -405,18 +579,18 @@ export function FirstRunSetup() {
               })}
             </div>
 
-            {/* Step 1: Welcome & Notice (01a) */}
+            {/* Step 1: Anti-Resale Notice + Offline Legal Docs + 3 Checkboxes + Mandatory Countdown + Typed Pledge */}
             {step === 'notice' && (
               <>
                 <div
-                  className="flex items-center justify-between gap-4 rounded-xl px-4 py-3 sm:px-5 sm:py-3.5 border"
+                  className="shrink-0 flex items-center justify-between gap-4 rounded-xl px-4 py-3 sm:px-5 sm:py-3.5 border"
                   style={{
                     background: 'var(--mp-hero-bg)',
                     borderColor: 'var(--mp-hero-border)',
                   }}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-lg border border-bg-secondary bg-bg-secondary overflow-hidden shrink-0 flex items-center justify-center">
+                    <div className="w-10 h-10 rounded-lg border border-bg-secondary bg-bg-secondary overflow-hidden shrink-0 flex items-center justify-center">
                       {!logoError ? (
                         <img
                           src="/favicon.png"
@@ -429,17 +603,21 @@ export function FirstRunSetup() {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <h1
-                        id="first-run-title"
-                        className="text-title leading-tight font-semibold text-text-primary"
-                      >
-                        {t('firstRun.welcomeTitle', '欢迎使用 MaaPetit')}
-                      </h1>
-                      <p className="text-body text-text-secondary mt-0.5 max-w-[420px]">
-                        {t('firstRun.welcomeSubtitle', {
-                          count: stepLabels.length,
-                          defaultValue: `《星布谷地》桌面自动化与种植规划伴侣，完成 ${stepLabels.length} 步即可开始日常挂机。`,
-                        })}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h1
+                          id="first-run-title"
+                          className="text-title leading-tight font-semibold text-text-primary"
+                        >
+                          {t('firstRun.consentHeroTitle')}
+                        </h1>
+                        <span className="px-2 py-0.5 rounded-md bg-accent/15 text-accent font-mono text-caption font-medium">
+                          {t('firstRun.consentVersionBadge', {
+                            version: CURRENT_CONSENT_POLICY_VERSION,
+                          })}
+                        </span>
+                      </div>
+                      <p className="text-xs text-text-secondary mt-0.5 leading-relaxed">
+                        {t('firstRun.consentHeroSubtitle')}
                       </p>
                     </div>
                   </div>
@@ -447,25 +625,54 @@ export function FirstRunSetup() {
                     src={GAME_ICONS.homeWorld}
                     alt=""
                     aria-hidden="true"
-                    className="hidden sm:block w-[68px] h-[56px] object-contain shrink-0 select-none"
+                    className="hidden sm:block w-[62px] h-[52px] object-contain shrink-0 select-none"
                   />
                 </div>
 
-                <div className="rounded-lg border border-border bg-bg-secondary px-4 py-3 flex flex-col gap-1.5 text-body leading-[19px] text-text-secondary">
-                  <div className="text-reading font-semibold text-text-primary flex items-center gap-1.5">
-                    <span className="text-warning text-sm leading-none">✦</span>
-                    <span>
-                      {t('firstRun.freeNoticeTitle')} · {t('firstRun.stepNotice')}
-                    </span>
+                {/* Reading countdown progress bar */}
+                {requiredReadSeconds > 0 && (
+                  <div className="shrink-0 space-y-1">
+                    <div className="flex items-center justify-between text-xs tabular-nums">
+                      <span
+                        className={clsx(
+                          'inline-flex items-center gap-1.5 font-medium',
+                          remainingSeconds > 0 ? 'text-warning' : 'text-success',
+                        )}
+                      >
+                        {remainingSeconds > 0 ? (
+                          <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>
+                          {remainingSeconds > 0
+                            ? t('firstRun.consentReadingProgress', { seconds: remainingSeconds })
+                            : t('firstRun.consentReadingReady')}
+                        </span>
+                      </span>
+                      <span className="text-text-muted">{readingProgressPercent}%</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-bg-tertiary overflow-hidden">
+                      <div
+                        className={clsx(
+                          'h-full rounded-full transition-all duration-300',
+                          remainingSeconds > 0 ? 'bg-warning' : 'bg-success',
+                        )}
+                        style={{ width: `${readingProgressPercent}%` }}
+                      />
+                    </div>
                   </div>
-                  <p>1. {t('firstRun.freeNoticeBody')}</p>
-                  <p>
-                    2. {t('firstRun.freeNoticeMirrorNote')} {t('firstRun.disclaimerBody')}
-                    <strong className="font-medium text-text-primary">
-                      {t('firstRun.disclaimerRisk')}
-                    </strong>
-                  </p>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs">
+                )}
+
+                {/* Merged Free & Open-Source Anti-Resale Statement */}
+                <div className="shrink-0 rounded-lg border border-error/30 bg-error/6 px-4 py-2.5 flex flex-col gap-1 text-xs leading-relaxed text-text-primary">
+                  <div className="text-reading font-semibold text-error flex items-center gap-1.5">
+                    <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{t('firstRun.freeNoticeTitle')}</span>
+                  </div>
+                  <p>{t('firstRun.freeNoticeBody')}</p>
+                  <p className="text-text-secondary">{t('firstRun.freeNoticeMirrorNote')}</p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5">
                     <button
                       type="button"
                       onClick={openRepo}
@@ -481,6 +688,226 @@ export function FirstRunSetup() {
                       )}
                     </span>
                   </div>
+                </div>
+
+                {/* Offline Tabbed Legal Document Viewer */}
+                <div className="shrink-0 rounded-lg border border-border bg-bg-secondary overflow-hidden flex flex-col">
+                  <div
+                    role="tablist"
+                    aria-label={t('firstRun.stepConsent')}
+                    className="shrink-0 flex items-center gap-1 px-2.5 py-2 border-b border-border bg-bg-tertiary/50 flex-wrap"
+                  >
+                    {(
+                      [
+                        ['user-agreement', t('firstRun.consentTabAgreement')],
+                        ['risk-disclaimer', t('firstRun.consentTabRisk')],
+                        ['privacy-policy', t('firstRun.consentTabPrivacy')],
+                      ] as const
+                    ).map(([tabId, label]) => {
+                      const active = activeDocTab === tabId;
+                      return (
+                        <button
+                          key={tabId}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => {
+                            setActiveDocTab(tabId);
+                            legalScrollRef.current?.scrollTo({ top: 0 });
+                          }}
+                          className={clsx(
+                            'px-2.5 py-1 rounded-md text-xs font-medium transition-colors',
+                            active
+                              ? 'bg-accent/15 text-accent border border-accent/30'
+                              : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary border border-transparent',
+                          )}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div
+                    ref={legalScrollRef}
+                    data-testid="first-run-legal-reader"
+                    className="h-[230px] sm:h-[260px] overflow-y-auto px-4 py-3 text-xs mp-welcome-prose"
+                    onClick={handleLegalProseClick}
+                    dangerouslySetInnerHTML={{ __html: activeLegalHtml }}
+                  />
+                </div>
+
+                {/* Three explicit unchecked consent checkboxes */}
+                <div className="shrink-0 rounded-lg border border-border bg-bg-secondary px-3.5 py-2.5 space-y-2 text-xs text-text-primary">
+                  <label className="flex items-start gap-2 cursor-pointer select-none leading-relaxed">
+                    <input
+                      type="checkbox"
+                      checked={acceptedAgreement}
+                      onChange={(e) => setAcceptedAgreement(e.target.checked)}
+                      data-testid="consent-check-agreement"
+                      className="mt-0.5 h-4 w-4 rounded cursor-pointer shrink-0"
+                    />
+                    <span>{t('firstRun.consentCheckAgreement')}</span>
+                  </label>
+                  <label className="flex items-start gap-2 cursor-pointer select-none leading-relaxed">
+                    <input
+                      type="checkbox"
+                      checked={acceptedRisk}
+                      onChange={(e) => setAcceptedRisk(e.target.checked)}
+                      data-testid="consent-check-risk"
+                      className="mt-0.5 h-4 w-4 rounded cursor-pointer shrink-0"
+                    />
+                    <span>{t('firstRun.consentCheckRisk')}</span>
+                  </label>
+                  <label className="flex items-start gap-2 cursor-pointer select-none leading-relaxed">
+                    <input
+                      type="checkbox"
+                      checked={readPrivacy}
+                      onChange={(e) => setReadPrivacy(e.target.checked)}
+                      data-testid="consent-check-privacy"
+                      className="mt-0.5 h-4 w-4 rounded cursor-pointer shrink-0"
+                    />
+                    <span>{t('firstRun.consentCheckPrivacy')}</span>
+                  </label>
+                </div>
+
+                {/* Manual typed commitment pledge */}
+                <div className="shrink-0 rounded-lg border border-border bg-bg-secondary px-3.5 py-2.5 space-y-2">
+                  <div className="text-xs font-medium text-text-primary">
+                    {t('firstRun.consentPledgePrompt')}
+                  </div>
+                  <div
+                    data-testid="consent-pledge-target"
+                    className="rounded-md border border-warning/30 bg-warning/8 px-3 py-1.5 text-xs font-semibold text-text-primary select-none leading-relaxed"
+                  >
+                    {requiredPledge}
+                  </div>
+                  <input
+                    type="text"
+                    value={pledgeInput}
+                    onChange={(e) => {
+                      setPledgeInput(e.target.value);
+                      if (pasteBlocked) setPasteBlocked(false);
+                    }}
+                    onPaste={handlePledgePaste}
+                    onDrop={handlePledgeDrop}
+                    placeholder={t('announcement.pledgePlaceholder')}
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-testid="consent-pledge-input"
+                    className="w-full h-9 rounded-md border border-border bg-bg-primary px-3 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"
+                  />
+                  {pasteBlocked ? (
+                    <p className="text-xs text-warning">{t('announcement.pledgePasteBlocked')}</p>
+                  ) : pledgeInput.trim().length > 0 && !pledgeMatched ? (
+                    <p className="text-xs text-error">{t('announcement.pledgeMismatch')}</p>
+                  ) : pledgeMatched ? (
+                    <p className="inline-flex items-center gap-1 text-xs text-success">
+                      <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{t('announcement.pledgeMatched')}</span>
+                    </p>
+                  ) : null}
+                </div>
+              </>
+            )}
+
+            {/* Step 2: Independent Optional Telemetry Consent (all OFF by default) */}
+            {step === 'telemetry' && (
+              <>
+                <div>
+                  <h1
+                    id="first-run-title"
+                    className="text-title leading-tight font-semibold text-text-primary"
+                  >
+                    {t('firstRun.telemetryTitle')}
+                  </h1>
+                  <p className="text-body text-text-secondary mt-1 leading-relaxed">
+                    {t('firstRun.telemetrySubtitle')}
+                  </p>
+                </div>
+
+                <div className="rounded-lg border border-border bg-bg-secondary px-4 py-2.5 text-xs leading-relaxed text-text-secondary">
+                  {t('firstRun.telemetryRetentionNote')}
+                </div>
+
+                <div className="space-y-2.5">
+                  <label
+                    className={clsx(
+                      'flex items-start gap-3 rounded-lg border px-4 py-3 cursor-pointer transition-colors',
+                      optDiagnostics
+                        ? 'border-accent bg-accent/[0.06]'
+                        : 'border-border bg-bg-secondary hover:bg-bg-hover/60',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={optDiagnostics}
+                      onChange={(e) => setOptDiagnostics(e.target.checked)}
+                      data-testid="telemetry-opt-diagnostics"
+                      className="mt-0.5 h-4 w-4 rounded cursor-pointer shrink-0"
+                    />
+                    <span className="min-w-0 space-y-0.5">
+                      <span className="block text-sm font-semibold text-text-primary">
+                        {t('firstRun.telemetryDiagTitle')}
+                      </span>
+                      <span className="block text-xs leading-relaxed text-text-secondary">
+                        {t('firstRun.telemetryDiagDesc')}
+                      </span>
+                    </span>
+                  </label>
+
+                  <label
+                    className={clsx(
+                      'flex items-start gap-3 rounded-lg border px-4 py-3 cursor-pointer transition-colors',
+                      optUsageTelemetry
+                        ? 'border-accent bg-accent/[0.06]'
+                        : 'border-border bg-bg-secondary hover:bg-bg-hover/60',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={optUsageTelemetry}
+                      onChange={(e) => setOptUsageTelemetry(e.target.checked)}
+                      data-testid="telemetry-opt-usage"
+                      className="mt-0.5 h-4 w-4 rounded cursor-pointer shrink-0"
+                    />
+                    <span className="min-w-0 space-y-0.5">
+                      <span className="block text-sm font-semibold text-text-primary">
+                        {t('firstRun.telemetryUsageTitle')}
+                      </span>
+                      <span className="block text-xs leading-relaxed text-text-secondary">
+                        {t('firstRun.telemetryUsageDesc')}
+                      </span>
+                    </span>
+                  </label>
+
+                  <label
+                    className={clsx(
+                      'flex items-start gap-3 rounded-lg border px-4 py-3 cursor-pointer transition-colors',
+                      optCoastalSamples
+                        ? 'border-accent bg-accent/[0.06]'
+                        : 'border-border bg-bg-secondary hover:bg-bg-hover/60',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={optCoastalSamples}
+                      onChange={(e) => setOptCoastalSamples(e.target.checked)}
+                      data-testid="telemetry-opt-samples"
+                      className="mt-0.5 h-4 w-4 rounded cursor-pointer shrink-0"
+                    />
+                    <span className="min-w-0 space-y-0.5">
+                      <span className="block text-sm font-semibold text-text-primary">
+                        {t('firstRun.telemetrySamplesTitle')}
+                      </span>
+                      <span className="block text-xs leading-relaxed text-text-secondary">
+                        {t('firstRun.telemetrySamplesDesc')}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                <div className="rounded-lg border border-warning/25 bg-warning/8 px-3.5 py-2.5 text-xs leading-relaxed text-text-secondary">
+                  {t('firstRun.telemetrySpecialHint')}
                 </div>
               </>
             )}
@@ -780,30 +1207,87 @@ export function FirstRunSetup() {
           {/* Pinned Footer (always visible without scrolling) */}
           <div className="shrink-0 px-5 py-3 sm:px-7 sm:py-3.5 border-t border-border bg-bg-primary">
             {step === 'notice' && (
-              <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
-                <label className="inline-flex items-center gap-2 cursor-pointer text-reading text-text-primary select-none min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={accepted}
-                    onChange={(e) => setAccepted(e.target.checked)}
-                    className="h-4 w-4 rounded cursor-pointer shrink-0"
-                  />
-                  <span>{t('firstRun.acceptNotice')}</span>
-                </label>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleDeclineAndExit}
+                    className="mp-btn mp-btn-ghost text-text-secondary hover:text-error"
+                  >
+                    {t('firstRun.consentDeclineExit')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openContact}
+                    className="mp-btn mp-btn-ghost text-text-secondary"
+                  >
+                    <span>{t('firstRun.consentContactTeam')}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-3 flex-wrap justify-end">
+                  {!canConfirmNotice && (
+                    <span className="text-caption text-text-muted hidden md:inline">
+                      {t('firstRun.consentCompleteHint')}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!canConfirmNotice}
+                    onClick={() => setStep('telemetry')}
+                    data-testid="consent-confirm-btn"
+                    className="mp-btn mp-btn-primary px-[20px] shrink-0 tabular-nums disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {remainingSeconds > 0
+                      ? t('announcement.countdownConfirm', {
+                          label: t('firstRun.consentConfirmContinue'),
+                          seconds: remainingSeconds,
+                        })
+                      : t('firstRun.consentConfirmContinue')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {step === 'telemetry' && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <button
                   type="button"
-                  disabled={!accepted}
-                  onClick={() => {
-                    if (!newUser) {
-                      finish(false);
-                    } else {
-                      setStep(presets.length > 0 ? 'presets' : 'connect');
-                    }
-                  }}
-                  className="mp-btn mp-btn-primary px-[22px] shrink-0"
+                  onClick={() => setStep('notice')}
+                  className="mp-btn mp-btn-ghost"
                 >
-                  {newUser ? t('firstRun.agreeContinue', '同意并继续') : t('firstRun.start')}
+                  {t('firstRun.telemetryBackToNotice')}
                 </button>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCompleteTelemetryStep({
+                        diagnostics: false,
+                        usageTelemetry: false,
+                        coastalSamples: false,
+                      })
+                    }
+                    data-testid="telemetry-decline-all-btn"
+                    className="mp-btn px-4 border border-border-strong bg-bg-secondary hover:bg-bg-hover text-text-primary font-medium"
+                  >
+                    {t('firstRun.telemetryDeclineAll')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCompleteTelemetryStep({
+                        diagnostics: optDiagnostics,
+                        usageTelemetry: optUsageTelemetry,
+                        coastalSamples: optCoastalSamples,
+                      })
+                    }
+                    data-testid="telemetry-save-btn"
+                    className="mp-btn mp-btn-primary px-4 font-medium"
+                  >
+                    {t('firstRun.telemetrySaveSelected')}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -811,7 +1295,7 @@ export function FirstRunSetup() {
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setStep('notice')}
+                  onClick={() => setStep('telemetry')}
                   className="mp-btn mp-btn-ghost"
                 >
                   {t('firstRun.prev')}
@@ -846,7 +1330,7 @@ export function FirstRunSetup() {
                 <button
                   type="button"
                   disabled={connecting}
-                  onClick={() => setStep(presets.length > 0 ? 'presets' : 'notice')}
+                  onClick={() => setStep(presets.length > 0 ? 'presets' : 'telemetry')}
                   className="mp-btn mp-btn-ghost"
                 >
                   {t('firstRun.prev')}

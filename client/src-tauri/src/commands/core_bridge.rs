@@ -1429,6 +1429,13 @@ pub async fn telemetry_set_enabled(enabled: bool, route_telemetry_enabled: Optio
     maapetit_telemetry::telemetry_set_enabled(enabled, route_telemetry_enabled).await;
 }
 
+#[tauri::command]
+pub fn get_telemetry_identifiers(
+    state: State<'_, Arc<AppConfigState>>,
+) -> maapetit_telemetry::TelemetryIdentifiers {
+    maapetit_telemetry::get_telemetry_identifiers(state.data())
+}
+
 /// Copy a desktop file into the managed background store.
 #[tauri::command]
 pub fn import_background(

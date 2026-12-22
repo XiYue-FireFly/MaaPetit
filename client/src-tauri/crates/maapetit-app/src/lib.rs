@@ -34,18 +34,29 @@ pub fn check_entry(project: &AppConfigState, entry: &str, group: bool) -> Result
     Ok(())
 }
 
-/// Resolve `(usage_telemetry, coastal_samples)` with the same default-on rules as the frontend
-/// (`helpImproveCoastalSamples ?? true`, `helpImproveUsageTelemetry ?? helpImproveCoastalSamples ?? true`).
+const CURRENT_CONSENT_POLICY_VERSION: &str = "1.0";
+
+fn has_valid_consent(settings: &serde_json::Value) -> bool {
+    let record = &settings["consentRecord"];
+    record["policyVersion"].as_str() == Some(CURRENT_CONSENT_POLICY_VERSION)
+        && record["confirmedAt"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty())
+}
+
+/// Resolve `(usage_telemetry, coastal_samples)` with opt-in default-off rules matching the frontend.
+/// Without a valid `consentRecord` for the current policy version (including legacy upgrades),
+/// both switches stay disabled and never inherit legacy default-on values.
 fn resolve_telemetry_switches(settings: &serde_json::Value, reports: bool) -> (bool, bool) {
-    if !reports {
+    if !reports || !has_valid_consent(settings) {
         return (false, false);
     }
     let coastal_samples = settings["helpImproveCoastalSamples"]
         .as_bool()
-        .unwrap_or(true);
+        .unwrap_or(false);
     let usage_telemetry = settings["helpImproveUsageTelemetry"]
         .as_bool()
-        .unwrap_or(coastal_samples);
+        .unwrap_or(false);
     (usage_telemetry, coastal_samples)
 }
 
@@ -354,37 +365,62 @@ mod tests {
     }
 
     #[test]
-    fn telemetry_switches_default_enabled_and_respect_explicit_opt_out() {
-        // Missing keys (fresh install or legacy config before saving settings) default to enabled.
+    fn telemetry_switches_default_disabled_and_require_valid_consent() {
+        let valid_consent = serde_json::json!({
+            "policyVersion": "1.0",
+            "confirmedAt": "2026-12-22T03:00:00.000Z"
+        });
+
+        // Missing keys or missing consent (fresh install or legacy config) stay strictly disabled.
         assert_eq!(
             resolve_telemetry_switches(&serde_json::json!({}), true),
-            (true, true)
+            (false, false)
         );
         assert_eq!(
             resolve_telemetry_switches(&serde_json::Value::Null, true),
-            (true, true)
+            (false, false)
         );
-
-        // Legacy upgrade: usage telemetry inherits explicit coastal sample preference when unset.
+        // Legacy upgrade with old true flags but no valid consentRecord must NOT inherit true.
         assert_eq!(
             resolve_telemetry_switches(
-                &serde_json::json!({ "helpImproveCoastalSamples": false }),
+                &serde_json::json!({
+                    "helpImproveUsageTelemetry": true,
+                    "helpImproveCoastalSamples": true,
+                }),
                 true,
             ),
             (false, false)
         );
-        assert_eq!(
-            resolve_telemetry_switches(
-                &serde_json::json!({ "helpImproveCoastalSamples": true }),
-                true,
-            ),
-            (true, true)
-        );
-
-        // Independent toggles are respected when both or either are explicitly configured.
+        // Outdated policy version also blocks telemetry until re-confirmed.
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
+                    "consentRecord": {
+                        "policyVersion": "0.9",
+                        "confirmedAt": "2026-12-22T03:00:00.000Z"
+                    },
+                    "helpImproveUsageTelemetry": true,
+                    "helpImproveCoastalSamples": true,
+                }),
+                true,
+            ),
+            (false, false)
+        );
+
+        // With valid consent, omitted switches still default to false.
+        assert_eq!(
+            resolve_telemetry_switches(
+                &serde_json::json!({ "consentRecord": valid_consent }),
+                true,
+            ),
+            (false, false)
+        );
+
+        // Independent opt-in toggles are respected only after valid consent.
+        assert_eq!(
+            resolve_telemetry_switches(
+                &serde_json::json!({
+                    "consentRecord": valid_consent,
                     "helpImproveUsageTelemetry": false,
                     "helpImproveCoastalSamples": true,
                 }),
@@ -395,6 +431,7 @@ mod tests {
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
+                    "consentRecord": valid_consent,
                     "helpImproveUsageTelemetry": true,
                     "helpImproveCoastalSamples": false,
                 }),
@@ -404,13 +441,17 @@ mod tests {
         );
         assert_eq!(
             resolve_telemetry_switches(
-                &serde_json::json!({ "helpImproveUsageTelemetry": false }),
+                &serde_json::json!({
+                    "consentRecord": valid_consent,
+                    "helpImproveUsageTelemetry": true,
+                    "helpImproveCoastalSamples": true,
+                }),
                 true,
             ),
-            (false, true)
+            (true, true)
         );
 
-        // Non-release builds force both off regardless of settings.
+        // Non-release builds force both off regardless of consent or settings.
         assert_eq!(
             resolve_telemetry_switches(&serde_json::json!({}), false),
             (false, false)
@@ -418,6 +459,7 @@ mod tests {
         assert_eq!(
             resolve_telemetry_switches(
                 &serde_json::json!({
+                    "consentRecord": valid_consent,
                     "helpImproveUsageTelemetry": true,
                     "helpImproveCoastalSamples": true,
                 }),

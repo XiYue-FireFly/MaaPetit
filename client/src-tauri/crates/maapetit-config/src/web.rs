@@ -35,6 +35,8 @@ const DISPLAY: &[&str] = &[
 const SETTINGS: &[&str] = &[
     "screenshotFrameRate",
     "setupVersion",
+    "consentRecord",
+    "acknowledgedAnnouncements",
     "onboardingCompleted",
     "welcomeShownHash",
     "confirmBeforeDelete",
