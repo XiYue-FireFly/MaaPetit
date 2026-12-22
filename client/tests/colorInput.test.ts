@@ -17,4 +17,17 @@ describe('UID cover colour input', () => {
     expect(swatch('red')).toBe('none');
     expect(swatch('#12345')).toBe('none');
   });
+
+  it('renders an interactive color picker trigger button on the swatch', () => {
+    const html = renderToStaticMarkup(
+      createElement(ColorInput, {
+        value: '#808080',
+        ariaLabel: '遮挡颜色',
+        onChange: () => {},
+      }),
+    );
+    expect(html).toContain('<button');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('data-color-swatch="#808080"');
+  });
 });

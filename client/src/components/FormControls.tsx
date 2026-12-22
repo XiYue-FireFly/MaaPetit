@@ -1,4 +1,5 @@
 import { DateTimePicker } from '@/components/ui/DateTimePicker';
+import { ColorPickerPopover } from './ColorPickerPopover';
 /**
  * 通用表单控件组件
  * 可在 ActionItem、OptionEditor 等处复用
@@ -360,20 +361,31 @@ export function HotkeyInput({
  * 颜色代码：`#RRGGBB` 或 `#RGB`（`#` 可省）。色块显示认出的颜色；还没填时按占位里的颜色，
  * 认不出时是空心的虚线框（格式错误由选项自己的校验提示）。
  */
-export function ColorInput({ value, placeholder, className, ...props }: TextInputProps) {
+export function ColorInput({ value, placeholder, className, onChange, disabled, ariaLabel, ...props }: TextInputProps) {
   const color = normalizeHex(value.trim() ? value : placeholder ?? '');
   return (
     <div className={clsx('flex min-w-0 items-center gap-2', className)}>
-      <span
-        aria-hidden
-        data-color-swatch={color ?? 'none'}
-        className={clsx(
-          'h-7 w-7 shrink-0 rounded-md border',
+      <ColorPickerPopover
+        value={color ?? '#808080'}
+        onChange={onChange}
+        label={ariaLabel}
+        disabled={disabled}
+        swatchAttr={color ?? 'none'}
+        emptySwatch={!color}
+        swatchClassName={clsx(
+          'h-7 w-7 rounded-md border',
           color ? 'border-border-strong' : 'border-dashed border-border',
         )}
-        style={color ? { backgroundColor: color } : undefined}
       />
-      <TextInput {...props} value={value} placeholder={placeholder} className="min-w-0 flex-1" />
+      <TextInput
+        {...props}
+        ariaLabel={ariaLabel}
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        disabled={disabled}
+        className="min-w-0 flex-1"
+      />
     </div>
   );
 }

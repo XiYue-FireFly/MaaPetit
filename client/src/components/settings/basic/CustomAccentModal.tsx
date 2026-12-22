@@ -201,11 +201,11 @@ export function CustomAccentModal({
             </label>
             <div className="grid grid-cols-2 gap-4">
               {/* 主色 */}
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <label className="block text-xs font-medium text-text-secondary">
                   {t('settings.accentMainColor')}
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <ColorPickerPopover
                     value={accentMainColor}
                     onChange={(c) => handleMainColorChange(c)}
@@ -214,18 +214,18 @@ export function CustomAccentModal({
                   <HexColorTextInput
                     value={accentMainColor}
                     onCommit={(normalized) => handleMainColorChange(normalized)}
-                    className="flex-1 px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-xs font-mono text-text-primary placeholder:text-text-muted mp-field transition-all"
+                    className="min-w-0 w-full flex-1 px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-xs font-mono text-text-primary placeholder:text-text-muted mp-field transition-all"
                     placeholder="#4F46E5"
                   />
                 </div>
               </div>
 
               {/* 悬停色 */}
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <label className="block text-xs font-medium text-text-secondary">
                   {t('settings.accentHoverColor')}
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <ColorPickerPopover
                     value={accentHoverColor}
                     onChange={(c) => setAccentHoverColor(c)}
@@ -234,18 +234,18 @@ export function CustomAccentModal({
                   <HexColorTextInput
                     value={accentHoverColor}
                     onCommit={(normalized) => setAccentHoverColor(normalized)}
-                    className="flex-1 px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-xs font-mono text-text-primary placeholder:text-text-muted mp-field transition-all"
+                    className="min-w-0 w-full flex-1 px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-xs font-mono text-text-primary placeholder:text-text-muted mp-field transition-all"
                     placeholder="#4F46E5"
                   />
                 </div>
               </div>
 
               {/* 浅色背景 */}
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <label className="block text-xs font-medium text-text-secondary">
                   {t('settings.accentLightColor')}
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <ColorPickerPopover
                     value={accentLightColor}
                     onChange={(c) => setAccentLightColor(c)}
@@ -254,18 +254,18 @@ export function CustomAccentModal({
                   <HexColorTextInput
                     value={accentLightColor}
                     onCommit={(normalized) => setAccentLightColor(normalized)}
-                    className="flex-1 px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-xs font-mono text-text-primary placeholder:text-text-muted mp-field transition-all"
+                    className="min-w-0 w-full flex-1 px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-xs font-mono text-text-primary placeholder:text-text-muted mp-field transition-all"
                     placeholder="#4F46E5"
                   />
                 </div>
               </div>
 
               {/* 深色背景 */}
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <label className="block text-xs font-medium text-text-secondary">
                   {t('settings.accentLightDarkColor')}
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <ColorPickerPopover
                     value={accentLightDarkColor}
                     onChange={(c) => setAccentLightDarkColor(c)}
@@ -274,7 +274,7 @@ export function CustomAccentModal({
                   <HexColorTextInput
                     value={accentLightDarkColor}
                     onCommit={(normalized) => setAccentLightDarkColor(normalized)}
-                    className="flex-1 px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-xs font-mono text-text-primary placeholder:text-text-muted mp-field transition-all"
+                    className="min-w-0 w-full flex-1 px-3 py-2 rounded-lg bg-bg-tertiary border border-border text-xs font-mono text-text-primary placeholder:text-text-muted mp-field transition-all"
                     placeholder="#4F46E5"
                   />
                 </div>
