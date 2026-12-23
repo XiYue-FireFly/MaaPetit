@@ -8,6 +8,8 @@ import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 /** What useDeferredValue still gives, when set. */
 const lag = vi.hoisted(() => ({ shown: undefined as string | undefined }));
+const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
+vi.mock('sonner', () => ({ toast: toastMock }));
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   useDeferredValue: (value: unknown) => lag.shown ?? value,
@@ -63,17 +65,28 @@ describe('the detail of an item', () => {
     expect(text).toContain('handbook.living.craft陨星矿石 ×10');
     expect(text).toContain('完成相关备忘事项');
     expect(text).toContain(`handbook.collectedCount(count=1,total=${furnitureCatalog.sets.get('灿烂星')!.length})`);
-    expect(button('handbook.living.findSeller')).toBeUndefined(); // no shop sells it
+    expect(button('aggregator.tabTitle')).toBeUndefined(); // no shop sells it
     await click(button('灿烂星双人椅'));
     expect(calls.onOpen).toHaveBeenCalledWith(String(byName(furnitureCatalog, '灿烂星双人椅').id));
     await click(button('handbook.labels.owned'));
     expect(calls.onToggle).toHaveBeenCalledWith(String(chair.id));
   });
 
+  it('says what crafting it earns, or that this cannot be worked out', async () => {
+    await detail(furnitureCatalog, '绿意铁桥');
+    expect(dom.document.body.textContent).toContain('handbook.living.profitValue(profit=+120,sell=720,materials=600)');
+    await detail(furnitureCatalog, '红橡木软垫单人椅');
+    expect(dom.document.body.textContent).toContain('(profit=-70,sell=80,materials=150)');
+    await detail(furnitureCatalog, '人和家顺红包塔');
+    expect(dom.document.body.textContent).toContain('handbook.living.profitUnknown');
+    await detail(furnitureCatalog, '布艺小方凳');
+    expect(dom.document.body.textContent).not.toContain('handbook.living.profit');
+  });
+
   it('searches the aggregator for what the shop sells, by its Chinese name', async () => {
     const calls = await detail(furnitureCatalog, '布艺小方凳');
     expect(dom.document.body.textContent).toContain('handbook.coinsAmount(price=220)');
-    await click(button('handbook.living.findSeller'));
+    await click(button('aggregator.tabTitle'));
     expect(calls.onSearchAggregator).toHaveBeenCalledWith('布艺小方凳');
   });
 

@@ -11,7 +11,6 @@ import type {
   WindowSize,
   WindowPosition,
   UpdateChannel,
-  AggregatorSource,
   GameServer,
   MirrorChyanSettings,
   ProxySettings,
@@ -214,9 +213,7 @@ export interface AppState {
   interfaceMotionEnabled: boolean;
   setInterfaceMotionEnabled: (enabled: boolean) => void;
   /** 社区市场（聚合站）数据源 */
-  aggregatorSource: AggregatorSource;
-  setAggregatorSource: (source: AggregatorSource) => void;
-  gameServer: GameServer | undefined;
+  gameServer: GameServer;
   setGameServer: (server: GameServer) => void;
   /** 每个实例最多保留的日志条数（超出自动丢弃最旧的） */
   maxLogsPerInstance: number;
@@ -225,11 +222,11 @@ export interface AppState {
   logRetentionConfigured: boolean;
   lastLogCleanupAt: number;
   lastCacheCleanupAt: number;
-  /** 是否开启错误与崩溃诊断上报（帮助改进软件），默认 false；调试 / 开发版本强制关闭 */
+  /** 是否开启错误与崩溃诊断上报（帮助改进软件），默认 true；调试 / 开发版本强制关闭 */
   helpImproveSoftware: boolean;
-  /** 是否开启匿名功能与性能统计上报（帮助改进软件），默认 false；调试 / 开发版本强制关闭 */
+  /** 是否开启匿名功能与性能统计上报（帮助改进软件），默认 true；调试 / 开发版本强制关闭 */
   helpImproveUsageTelemetry: boolean;
-  /** 是否开启视觉场景采样上报（帮助改进软件），默认 false；调试 / 开发版本强制关闭 */
+  /** 是否开启视觉场景采样上报（帮助改进软件），默认 true；调试 / 开发版本强制关闭 */
   helpImproveCoastalSamples: boolean;
   customAccents: CustomAccent[];
   setTheme: (theme: Theme) => void;
@@ -612,13 +609,6 @@ export interface AppState {
   // 首次设置与运行前检查
   setupVersion: number;
   setSetupVersion: (version: number) => void;
-  consentRecord: import('@/types/config').ConsentRecord | undefined;
-  setConsentRecord: (record: import('@/types/config').ConsentRecord) => void;
-  acknowledgedAnnouncements: Record<string, import('@/types/announcement').AnnouncementAckRecord>;
-  acknowledgeAnnouncement: (
-    id: string,
-    record: import('@/types/announcement').AnnouncementAckRecord,
-  ) => void;
   preflightAcks: string[];
   acknowledgePreflight: (id: string) => void;
 

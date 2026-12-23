@@ -108,8 +108,8 @@ fn service_day_and_unambiguous_legacy_owner() {
     let now = DateTime::parse_from_rfc3339("2026-12-20T05:59:59+08:00")
         .unwrap()
         .to_utc();
-    assert_eq!(game_day(now), "2026-12-19");
-    assert_eq!(game_day(now + Duration::seconds(1)), "2026-12-20");
+    assert_eq!(game_day(now, None), "2026-12-19");
+    assert_eq!(game_day(now + Duration::seconds(1), None), "2026-12-20");
     let mut ledger = json!({"sessions":[{"status":"running"}]});
     assert!(owned(&ledger, "abc").is_some());
     ledger["sessions"]
@@ -153,11 +153,11 @@ fn last_catch_uses_game_clock_and_localized_alias() {
 }
 #[test]
 fn missing_timestamp_never_creates_an_eight_am_bucket() {
-    assert!(hourly(&json!({"duration_secs":300,"catches":1}), false).is_empty());
+    assert!(hourly(&json!({"duration_secs":300,"catches":1}), false, 8).is_empty());
     assert_eq!(
         hourly(
             &json!({"started_at":"2026-12-20T03:00:00Z","catches":1}),
-            false
+            false, 8
         ),
         vec![[11., 0., 0., 1., 0.]]
     );
@@ -252,6 +252,13 @@ fn beachcombing_projection_covers_kpis_prices_trend_and_all_analysis_tabs() {
     assert_eq!(tab0["trend"][0][3], 12.0);
     assert_eq!(tab0["trend"][0][4], 1.0);
     assert_eq!(tab0["catchNotice"]["label"], "椰子螺");
+    assert_eq!(tab0["countUnit"], "只");
+    assert_eq!(tab0["speciesPanel"]["latest_icon_key"], "椰子螺");
+    assert!(tab0["speciesPanel"]["gold_total"].is_u64());
+    assert!(tab0["speciesPanel"]["purple_total"].is_u64());
+    assert!(tab0["speciesPanel"]["items"][0]["icon_key"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
     assert!(!tab0.to_string().contains("brun3"));
 
     let today = project_beachcombing(
@@ -285,8 +292,10 @@ fn beachcombing_projection_covers_kpis_prices_trend_and_all_analysis_tabs() {
     let mut cmp = crate::comparison::Cache::default();
     let metrics = cmp.project_for(&tab1["analysis"]["pair"], true).unwrap();
     assert_eq!(metrics[1].label, "捕获率");
-    assert_eq!(metrics[4].label, "收获数");
-    assert!(metrics[4].values[0].ends_with('只'));
+    assert_eq!(metrics[4].label, "出金率");
+    assert_eq!(metrics[5].label, "出紫率");
+    assert_eq!(metrics[6].label, "收获数");
+    assert!(metrics[6].values[0].ends_with('只'));
 
     let tab2 = project_beachcombing(
         &doc,
@@ -695,4 +704,14 @@ fn session_mode_does_not_leak_prior_last_catch_and_today_capture_rate_aligns_num
         now,
     );
     assert_eq!(fresh_fish["speciesPanel"]["latest_name"], "");
+}
+
+#[test]
+fn server_reset_and_hourly_buckets_agree() {
+    let reset = DateTime::parse_from_rfc3339("2026-12-20T11:00:00Z").unwrap().to_utc();
+    assert_eq!(game_day(reset - Duration::seconds(1), Some("us")), "2026-12-19");
+    assert_eq!(game_day(reset, Some("us")), "2026-12-20");
+    let row = json!({"started_at":reset.to_rfc3339(),"catches":1});
+    assert_eq!(hourly(&row, false, -5)[0][0], 6.);
+    assert_eq!(hourly(&row, false, 1)[0][0], 12.);
 }

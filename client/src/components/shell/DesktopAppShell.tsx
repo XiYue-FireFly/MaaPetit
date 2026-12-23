@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAppStore } from '@/stores/appStore';
 import { BackgroundOverlay } from '@/components/BackgroundOverlay';
@@ -156,7 +156,7 @@ export function DesktopAppShell({
   const mainRef = useRef<HTMLElement>(null);
   const previousPageRef = useRef(currentPage);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (previousPageRef.current === currentPage) return;
     previousPageRef.current = currentPage;
     const animation = playInterfaceEntry(mainRef.current, interfaceMotionEnabled);
@@ -396,6 +396,7 @@ export function DesktopAppShell({
                       { fromPage: 'neighbor', label: t('handbook.neighbors', '友邻手册') },
                     )
                   }
+                  onSearchAggregator={openAggregatorSearch}
                 />
               )}
             </Suspense>
