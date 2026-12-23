@@ -243,23 +243,6 @@ export function GeneralSection() {
           )}
         </div>
       </div>
-      <div hidden={!show('settings.multiAccountStats')} className="mp-card">
-        <div className="mp-set-row">
-          <div className="mp-set-row-left">
-            <div className="mp-set-row-label">
-              <span>{t('settings.multiAccountStats')}</span>
-              <HelpTip alwaysVisible content={t('settings.multiAccountStatsHint')} />
-            </div>
-          </div>
-          <div className="mp-set-row-right">
-            <SwitchButton
-              value={multiAccountStats}
-              onChange={(v) => setMultiAccountStats(v)}
-              ariaLabel={t('settings.multiAccountStats')}
-            />
-          </div>
-        </div>
-      </div>
       <InteractionCard />
     </section>
   );
