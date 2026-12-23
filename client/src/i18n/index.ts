@@ -47,6 +47,14 @@ export const detectSystemLanguage = (): SupportedLanguage => {
     if (navigator.language) candidates.push(navigator.language);
   }
 
+  // Prefer an exact supported tag from the complete candidate list. This
+  // prevents an earlier broad `zh-*` candidate from hiding a later `zh-TW`.
+  for (const candidate of candidates) {
+    const normalized = candidate.trim().toLowerCase();
+    const matched = getSupportedLanguages().find((language) => language.toLowerCase() === normalized);
+    if (matched) return matched;
+  }
+
   for (const candidate of candidates) {
     const matched = matchLanguageTag(candidate);
     if (matched) return matched;

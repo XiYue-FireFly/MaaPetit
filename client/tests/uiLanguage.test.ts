@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import i18n, {
+  detectSystemLanguage,
   getInterfaceLangKey,
   getStoredLanguagePreference,
   getSupportedLanguages,
@@ -38,6 +39,13 @@ describe('uiLanguage', () => {
     expect(uiLanguage('system')).toBe('ja-JP');
     vi.stubGlobal('navigator', { languages: ['pt-BR', 'en-US'], language: 'pt-BR' });
     expect(uiLanguage(undefined)).toBe('en-US');
+  });
+
+  it('prefers an exact later candidate over an earlier prefix match', () => {
+    vi.stubGlobal('navigator', { languages: ['zh-HK', 'zh-TW'], language: 'zh-HK' });
+    expect(detectSystemLanguage()).toBe('zh-TW');
+    vi.stubGlobal('navigator', { languages: ['zh-Hant-TW', 'zh-TW'], language: 'zh-Hant-TW' });
+    expect(detectSystemLanguage()).toBe('zh-TW');
   });
 });
 
