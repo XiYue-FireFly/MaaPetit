@@ -1,18 +1,9 @@
 import { useSettingMatch } from '@/components/settings/settingFilter';
-import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { Copy, FileText } from 'lucide-react';
-import { toast } from 'sonner';
 import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
-import {
-  getTelemetryIdentifiers,
-  isTelemetryBlockedByBuild,
-  type TelemetryIdentifiers,
-} from '@/services/telemetryService';
-import { showLegalPoliciesModal } from '@/stores/announcementStore';
-import { CURRENT_CONSENT_POLICY_VERSION } from '@/types/config';
+import { isTelemetryBlockedByBuild } from '@/services/telemetryService';
 import { isTauri, isWindowsOS } from '@/utils/paths';
 import { SwitchButton } from '@/components/FormControls';
 import { HelpTip } from '@/components/ui/HelpTip';
@@ -53,57 +44,12 @@ export function PrivacySection() {
     })),
   );
 
-  const [telemetryIds, setTelemetryIds] = useState<TelemetryIdentifiers | null>(null);
-  const [loadingTelemetryIds, setLoadingTelemetryIds] = useState(false);
-
   const tauriRuntime = isTauri();
   const windowsHost = isWindowsOS(backendOS);
   const telemetryBlocked = isTelemetryBlockedByBuild(projectInterface);
   const anyTelemetryEnabled =
     !telemetryBlocked &&
     (helpImproveSoftware || helpImproveUsageTelemetry || helpImproveCoastalSamples);
-
-  const loadTelemetryIds = useCallback(async () => {
-    if (!tauriRuntime) return;
-    setLoadingTelemetryIds(true);
-    try {
-      const ids = await getTelemetryIdentifiers();
-      setTelemetryIds(ids);
-    } finally {
-      setLoadingTelemetryIds(false);
-    }
-  }, [tauriRuntime]);
-
-  useEffect(() => {
-    void loadTelemetryIds();
-  }, [loadTelemetryIds]);
-
-  const handleCopyTelemetryIds = useCallback(async () => {
-    const ids = telemetryIds ?? (await getTelemetryIdentifiers());
-    if (ids) setTelemetryIds(ids);
-    if (!ids?.machineId) {
-      toast.error(t('settings.copyTelemetryIdentifiersFailed'));
-      return;
-    }
-    const allClientIds =
-      ids.clientIds && ids.clientIds.length > 0
-        ? ids.clientIds
-        : ids.clientId
-          ? [ids.clientId]
-          : [];
-    const payload = [
-      `machine_id: ${ids.machineId}`,
-      allClientIds.length > 1
-        ? `client_ids: ${allClientIds.join(', ')}`
-        : `client_id: ${allClientIds[0] ?? 'none'}`,
-    ].join('\n');
-    try {
-      await navigator.clipboard.writeText(payload);
-      toast.success(t('settings.copyTelemetryIdentifiersDone'));
-    } catch {
-      toast.error(t('settings.copyTelemetryIdentifiersFailed'));
-    }
-  }, [t, telemetryIds]);
 
   const showScreenPrivacy =
     windowsHost &&
@@ -185,8 +131,6 @@ export function PrivacySection() {
             'settings.helpImproveDiagnostics',
             'settings.helpImproveUsageTelemetry',
             'settings.helpImproveCoastalSamples',
-            'settings.telemetryIdentifiers',
-            'settings.viewLegalPolicies',
           )
         }
         className="mp-card"
@@ -284,66 +228,6 @@ export function PrivacySection() {
               disabled={telemetryBlocked}
               onChange={(v) => setHelpImproveCoastalSamples(v)}
             />
-          </div>
-        </div>
-
-        {tauriRuntime && (
-          <div
-            hidden={!show('settings.helpImproveSoftware', 'settings.telemetryIdentifiers')}
-            className="mp-set-row"
-          >
-            <div className="mp-set-row-left">
-              <div className="mp-set-row-label">
-                <span>{t('settings.telemetryIdentifiers')}</span>
-              </div>
-              <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
-                {t('settings.telemetryIdentifiersHint')}
-              </p>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption font-mono text-text-secondary">
-                <span>machine_id: {telemetryIds?.machineId ?? '—'}</span>
-                <span>
-                  client_id:{' '}
-                  {telemetryIds?.clientIds && telemetryIds.clientIds.length > 0
-                    ? telemetryIds.clientIds.join(', ')
-                    : telemetryIds?.clientId ?? t('settings.telemetryClientIdNotGenerated')}
-                </span>
-              </div>
-            </div>
-            <div className="mp-set-row-right">
-              <button
-                type="button"
-                disabled={loadingTelemetryIds}
-                onClick={() => void handleCopyTelemetryIds()}
-                className="mp-btn mp-btn-sm shrink-0"
-              >
-                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{t('settings.copyTelemetryIdentifiers')}</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div
-          hidden={!show('settings.helpImproveSoftware', 'settings.viewLegalPolicies')}
-          className="mp-set-row"
-        >
-          <div className="mp-set-row-left">
-            <div className="mp-set-row-label">
-              <span>{t('settings.viewLegalPolicies')}</span>
-            </div>
-            <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
-              {t('settings.viewLegalPoliciesHint', { version: CURRENT_CONSENT_POLICY_VERSION })}
-            </p>
-          </div>
-          <div className="mp-set-row-right">
-            <button
-              type="button"
-              onClick={() => void showLegalPoliciesModal(undefined, 'privacy-policy')}
-              className="mp-btn mp-btn-sm shrink-0"
-            >
-              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{t('settings.viewLegalPolicies')}</span>
-            </button>
           </div>
         </div>
       </div>

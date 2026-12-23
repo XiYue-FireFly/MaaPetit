@@ -70,7 +70,7 @@ it.each([
   ['runtime-hotkeys', 'task-runtime'],
   ['hotkeys', 'hotkeys', 'card-hotkeys'],
   ['webserver', 'remote'],
-  ['ai-assistant', 'ai-assistant', 'card-ai-assistant'],
+  ['ai-assistant', 'ai-assistant'],
   ['data-privacy', 'privacy'],
   ['storage', 'logs'],
   ['update', 'update'],
@@ -126,7 +126,7 @@ it('keeps the grouped desktop and web navigation in display order', () => {
     pages.filter((p) => p.id !== 'overlays' && p.id !== 'ai-assistant'),
   );
   // Privacy (including UID cover) stays visible in WebUI on every host.
-  expect(settingsPages(false, true, true).some((p) => p.id === 'privacy')).toBe(true);
+  expect(settingsPages(false, true).some((p) => p.id === 'privacy')).toBe(true);
   expect(settingsPages(true, false)).toEqual(pages.filter((p) => p.id !== 'update'));
 });
 
@@ -240,5 +240,6 @@ it('anchors the support navigation group to the bottom outside active search', (
     new URL('../src/components/SettingsPage.tsx', import.meta.url),
     'utf8',
   );
-  expect(source).toContain("!matches && index > 0 && item.group === 'support' && 'mt-auto'");
+  expect(source).toContain("const pinSupportBottom = !matches && index > 0 && item.group === 'support';");
+  expect(source).toContain("pinSupportBottom ? 'mt-auto' : index > 0 && 'mt-1'");
 });

@@ -85,7 +85,8 @@ export function LogsStorageSection() {
   }, [downloadSavePath]);
 
   const storageVisible = show(
-    'settings.cards.storageAndLogs',
+    'settings.cards.logsManagement',
+    'settings.cards.cacheCleanup',
     'debug.storageLogs',
     'debug.storageCache',
     'debug.exportLogs',
@@ -173,7 +174,7 @@ export function LogsStorageSection() {
   const { exportModal, handleExportLogs, closeExportModal, openExportedFile } = useExportLogs();
 
   const showLogsCard = show(
-    'settings.cards.storageAndLogs',
+    'settings.cards.logsManagement',
     'debug.storageLogs',
     'debug.exportLogs',
     'debug.clearLogFiles',
@@ -181,7 +182,7 @@ export function LogsStorageSection() {
     'settings.autoClearLogsOnLaunch',
   );
   const showCacheCard = show(
-    'settings.cards.storageAndLogs',
+    'settings.cards.cacheCleanup',
     'debug.storageCache',
     'debug.clearCache',
   );
@@ -211,7 +212,7 @@ export function LogsStorageSection() {
         <div
           hidden={
             !show(
-              'settings.cards.storageAndLogs',
+              'settings.cards.logsManagement',
               'debug.storageLogs',
               'debug.exportLogs',
               'debug.clearLogFiles',
@@ -262,7 +263,7 @@ export function LogsStorageSection() {
         </div>
 
         <div
-          hidden={!show('settings.cards.storageAndLogs', 'debug.logRetention')}
+          hidden={!show('settings.cards.logsManagement', 'debug.logRetention')}
           className="mp-set-row"
         >
           <div className="mp-set-row-left">
@@ -295,7 +296,7 @@ export function LogsStorageSection() {
         </div>
 
         <div
-          hidden={!show('settings.cards.storageAndLogs', 'settings.autoClearLogsOnLaunch')}
+          hidden={!show('settings.cards.logsManagement', 'settings.autoClearLogsOnLaunch')}
           className="mp-set-row"
         >
           <div className="mp-set-row-left">
@@ -321,7 +322,7 @@ export function LogsStorageSection() {
         </div>
 
         <div
-          hidden={!show('settings.cards.storageAndLogs', 'debug.storageCache', 'debug.clearCache')}
+          hidden={!show('settings.cards.cacheCleanup', 'debug.storageCache', 'debug.clearCache')}
           className="mp-set-row"
         >
           <div className="mp-set-row-left">
@@ -356,7 +357,7 @@ export function LogsStorageSection() {
         </div>
 
         {tauriRuntime && storageUsage && storageUsage.webviewRuntimeBytes > 0 && (
-          <div hidden={!show('settings.cards.storageAndLogs')} className="mp-set-row">
+          <div hidden={!show('settings.cards.cacheCleanup')} className="mp-set-row">
             <div className="mp-set-row-left">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="mp-set-row-label">

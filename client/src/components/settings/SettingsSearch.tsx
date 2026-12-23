@@ -71,11 +71,9 @@ function settingsKeys(desktop: boolean, windows: boolean, inSeason: boolean): Re
       ...(desktop && windows ? ['settings.overlayAntiCapture', 'settings.debugOverlayAntiCapture'] : []),
       'settings.helpImproveSoftware',
       'settings.helpImproveDiagnostics', 'settings.helpImproveUsageTelemetry', 'settings.helpImproveCoastalSamples',
-      ...(desktop ? ['settings.telemetryIdentifiers'] : []),
-      'settings.viewLegalPolicies',
     ],
     logs: [
-      'settings.cards.storageAndLogs', 'debug.storageLogs', 'debug.storageCache', 'debug.exportLogs',
+      'settings.cards.logsManagement', 'settings.cards.cacheCleanup', 'debug.storageLogs', 'debug.storageCache', 'debug.exportLogs',
       'debug.clearLogFiles', 'debug.clearCache', 'debug.logRetention', 'settings.autoClearLogsOnLaunch',
     ],
     backup: [

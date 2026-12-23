@@ -50,7 +50,7 @@ const pages: TocItem[] = [
  * Desktop-only pages (`overlays`, `ai-assistant`) stay hidden in the LAN WebUI;
  * `privacy` is always shown because the UID cover setting can also be toggled from WebUI.
  */
-export function settingsPages(desktop: boolean, updates: boolean, _hostOverlays = false) {
+export function settingsPages(desktop: boolean, updates: boolean) {
   return pages.filter(
     ({ id }) =>
       (desktop || (id !== 'overlays' && id !== 'ai-assistant')) &&
@@ -67,7 +67,6 @@ const legacy = new Map<string, Target>([
   ['runtime-hotkeys', { section: 'task-runtime' }],
   ['hotkeys', { section: 'hotkeys', anchor: 'card-hotkeys' }],
   ['webserver', { section: 'remote' }],
-  ['ai-assistant', { section: 'ai-assistant', anchor: 'card-ai-assistant' }],
   ['data-privacy', { section: 'privacy' }],
   ['storage', { section: 'logs' }],
 ]);

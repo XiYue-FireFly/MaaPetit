@@ -10,6 +10,7 @@ export function TaskRuntimeSection() {
       <TaskSettingsSection
         sectionNames={['game_keys']}
         includeOption={(key) => !key.startsWith('GameKey_')}
+        titleOverride={t('settings.nav.taskRuntime')}
       />
       <TaskSettingsSection sectionNames={['pickup_assist', 'rhythm_assist']} />
     </section>

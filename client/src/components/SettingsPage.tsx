@@ -35,7 +35,7 @@ import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import type { FailureFeedback } from '@/utils/taskFailureFeedback';
 import type { CustomAccent } from '@/themes';
-import { isTauri, isWindowsOS } from '@/utils/paths';
+import { isTauri } from '@/utils/paths';
 import { playInterfaceEntry } from '@/utils/interfaceMotion';
 import { SelectionIndicator } from '@/components/ui/SelectionIndicator';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -90,7 +90,6 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
   const {
     setCurrentPage,
     projectInterface,
-    backendOS,
     customAccents,
     addCustomAccent,
     updateCustomAccent,
@@ -104,7 +103,6 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
     useShallow((state) => ({
       setCurrentPage: state.setCurrentPage,
       projectInterface: state.projectInterface,
-      backendOS: state.backendOS,
       customAccents: state.customAccents,
       addCustomAccent: state.addCustomAccent,
       updateCustomAccent: state.updateCustomAccent,
@@ -205,8 +203,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
   }, []);
 
   const updates = Boolean(projectInterface?.mirrorchyan_rid || projectInterface?.github);
-  const hostOverlays = isWindowsOS(backendOS);
-  const tocItems = useMemo(() => settingsPages(tauriRuntime, updates, hostOverlays), [tauriRuntime, updates, hostOverlays]);
+  const tocItems = useMemo(() => settingsPages(tauriRuntime, updates), [tauriRuntime, updates]);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState('');
   const matches = useSettingsSearch(tocItems, query);
@@ -401,17 +398,20 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
               const Icon = SETTINGS_NAV_ICONS[item.icon];
               return (
                 <Fragment key={item.id}>
-                  {visiblePages[index - 1]?.group !== item.group && (
-                    <div
-                      className={clsx(
-                        'px-2.5 pb-1 text-caption font-semibold tracking-wide text-text-muted/85 select-none',
-                        index ? 'pt-2.5 mt-1 border-t border-border/50' : 'pt-0.5',
-                        !matches && index > 0 && item.group === 'support' && 'mt-auto',
-                      )}
-                    >
-                      {t('settings.navGroups.' + item.group)}
-                    </div>
-                  )}
+                  {visiblePages[index - 1]?.group !== item.group && (() => {
+                    const pinSupportBottom = !matches && index > 0 && item.group === 'support';
+                    return (
+                      <div
+                        className={clsx(
+                          'px-2.5 pb-1 text-caption font-semibold tracking-wide text-text-muted/85 select-none',
+                          index ? 'pt-2.5 border-t border-border/50' : 'pt-0.5',
+                          pinSupportBottom ? 'mt-auto' : index > 0 && 'mt-1',
+                        )}
+                      >
+                        {t('settings.navGroups.' + item.group)}
+                      </div>
+                    );
+                  })()}
                   <button
                     aria-current={isActive ? 'page' : undefined}
                     data-mp-tooltip={t(item.labelKey)}
