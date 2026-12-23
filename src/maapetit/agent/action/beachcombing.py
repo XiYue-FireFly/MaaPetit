@@ -152,6 +152,7 @@ from maapetit.agent.fishing_vision import (
     score_catch_toast_frame,
     wait_for_catch_dialogue_settle,
 )
+from maapetit.agent.ui_overlays import dismiss_blocking_popup
 from maapetit.agent.stamina.vision import FoodVision
 from maapetit.agent.game_keys import Binding
 from maapetit.agent.game_view import DisplayProfile, horizontal_scale_of, scale_bottom_anchored_roi
@@ -992,7 +993,17 @@ class _BeachRun:
             if not self._pending_clamps and self._showcase is None:
                 self._handle_catch_dialogue(frame, hit)
             return True
-        return detect_incoming_call_popup(frame) is not None or has_fishing_blocking_popup_cue(frame)
+        if detect_incoming_call_popup(frame) is not None:
+            return True
+        if not has_fishing_blocking_popup_cue(frame):
+            return False
+
+        # The visual cue is only a zero-OCR gate.  Character cosmetics can
+        # produce the same gold-star component as the friendship-complete
+        # modal, especially during the first-catch showcase.  Reuse the
+        # guarded OCR/dismissal path before treating the cue as blocking.
+        dismissed, _ = dismiss_blocking_popup(self.rt, frame, max_steps=1)
+        return dismissed
 
     def _idle(self, frame: Frame) -> bool:
         self._guard()

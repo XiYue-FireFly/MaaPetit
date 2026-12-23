@@ -885,6 +885,18 @@ def test_dialogue_after_timeout_does_not_dismiss_quest_or_invent_a_catch(run, bl
     assert run.catches == 0 and run.unconfirmed == 1
 
 
+def test_visual_blocking_cue_requires_ocr_confirmation(run, blank, monkeypatch):
+    monkeypatch.setattr(beach, "has_fishing_blocking_popup_cue", lambda _frame: True)
+    dismiss = Mock(return_value=(False, blank))
+    monkeypatch.setattr(beach, "dismiss_blocking_popup", dismiss)
+
+    assert not beach._BeachRun._blocked(run, blank)
+    dismiss.assert_called_once_with(run.rt, blank, max_steps=1)
+
+    dismiss.return_value = (True, blank)
+    assert beach._BeachRun._blocked(run, blank)
+
+
 def test_only_confirmed_new_catch_dialogue_advances(run, blank):
     run.rt.capture_vertical_scale = 0.9
     run.rt.ocr.side_effect = lambda *, roi, frame: (
