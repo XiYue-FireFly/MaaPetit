@@ -5273,6 +5273,7 @@ export default {
       danceStatusBadge: 'ステージダンス：{{status}}',
       enterDance: '認識モードとビート確認を開く',
       enterAuction: 'オークション台本と制御を開く',
+      windowsDesktopOnly: 'Windows デスクトップ版のみ対応',
     },
     dance: {
       cardTitle: 'アライステージ · 自動ダンス',

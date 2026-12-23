@@ -449,7 +449,7 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
         <div className="mp-sidebar-caption" data-tauri-drag-region />
         <SelectionIndicator
           containerRef={asideRef}
-          activeKey={currentPage}
+          activeKey={currentPage === 'music' ? 'minigames' : currentPage}
           variant="nav"
           traverseOrdered
         />

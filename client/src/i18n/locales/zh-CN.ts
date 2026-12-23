@@ -5241,6 +5241,7 @@ export default {
       danceStatusBadge: '舞台跳舞：{{status}}',
       enterDance: '配置识别模式与节拍预览',
       enterAuction: '进入梗力收购提词与控制',
+      windowsDesktopOnly: '仅 Windows 桌面端可用',
     },
     dance: {
       cardTitle: '阿莱舞台 · 自动跳舞',

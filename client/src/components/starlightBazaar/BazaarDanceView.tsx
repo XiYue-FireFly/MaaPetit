@@ -1,18 +1,13 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { Play, Sparkles, Square, Volume2, Eye } from 'lucide-react';
-import { useAppStore } from '@/stores/appStore';
-import {
-  getExplorationStatusLabel,
-  setExplorationEnabled,
-  useExplorationStore,
-} from '@/services/explorationService';
-import { explorationFeatures } from '@/types/exploration';
+import { CircleAlert, Eye, Play, Sparkles, Square, Volume2 } from 'lucide-react';
+import { getExplorationStatusLabel } from '@/services/explorationService';
 import { SwitchTrack } from '@/components/ui/SwitchTrack';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { Button } from '@/components/ui/Button';
 import { StageSpotlightMotif } from './BazaarMotifs';
+import { useBazaarDance } from './useBazaarDance';
 
 const STAGE_KEYS = [
   { key: 'A', labelKey: 'starlightBazaar.dance.keyLeft' },
@@ -22,56 +17,20 @@ const STAGE_KEYS = [
 
 export function BazaarDanceView() {
   const { t } = useTranslation();
-  const explorationSettings = useAppStore((s) => s.explorationSettings);
-  const rhythmAudioOption = useAppStore((s) => s.globalOptionValues.AssistRhythmAudio);
-  const rawHotkey = useAppStore((s) => s.hotkeys?.toggleDialogue || 'F9');
-  const { enabled: assistEnabled, status: assistStatus, error: assistError } = useExplorationStore();
-
-  const danceEnabled = !!explorationSettings.AssistRhythm;
-  const rhythmAudio = rhythmAudioOption?.type === 'switch' ? rhythmAudioOption.value : true;
+  const {
+    danceEnabled,
+    rhythmAudio,
+    assistEnabled,
+    assistStatus,
+    assistError,
+    hotkeyLabel,
+    toggleDance,
+    toggleRhythmAudio,
+    toggleResidentMaster,
+  } = useBazaarDance();
 
   const [previewKey, setPreviewKey] = useState<'A' | 'W' | 'D'>('W');
   const [previewBeat, setPreviewBeat] = useState(1);
-
-  const hotkeyLabel =
-    rawHotkey === 'MouseX1'
-      ? t('mouseKey.x1')
-      : rawHotkey === 'MouseX2'
-        ? t('mouseKey.x2')
-        : rawHotkey === 'MouseMiddle'
-          ? t('mouseKey.middle')
-          : rawHotkey;
-
-  const handleToggleDance = (next: boolean) => {
-    const store = useAppStore.getState();
-    store.setExplorationFeature('AssistRhythm', next);
-    if (!next && useExplorationStore.getState().enabled) {
-      const stillAny = explorationFeatures.some(
-        ({ key }) => key !== 'AssistRhythm' && !!store.explorationSettings[key],
-      );
-      if (!stillAny) {
-        setExplorationEnabled(false);
-      }
-    }
-  };
-
-  const handleToggleRhythmAudio = (next: boolean) => {
-    useAppStore.getState().setGlobalOptionValue('AssistRhythmAudio', {
-      type: 'switch',
-      value: next,
-    });
-  };
-
-  const handleToggleResidentMaster = () => {
-    if (assistEnabled) {
-      setExplorationEnabled(false);
-      return;
-    }
-    if (!danceEnabled) {
-      useAppStore.getState().setExplorationFeature('AssistRhythm', true);
-    }
-    setExplorationEnabled(true);
-  };
 
   const handleSimulateBeat = () => {
     const order: readonly ('A' | 'W' | 'D')[] = ['A', 'W', 'D'];
@@ -116,9 +75,11 @@ export function BazaarDanceView() {
             <span className="mt-0.5 shrink-0">
               <input
                 type="checkbox"
+                role="switch"
+                aria-checked={danceEnabled}
                 className="peer sr-only"
                 checked={danceEnabled}
-                onChange={(e) => handleToggleDance(e.target.checked)}
+                onChange={(e) => toggleDance(e.target.checked)}
               />
               <SwitchTrack checked={danceEnabled} />
             </span>
@@ -146,37 +107,51 @@ export function BazaarDanceView() {
             <span className="mt-0.5 shrink-0">
               <input
                 type="checkbox"
+                role="switch"
+                aria-checked={rhythmAudio}
                 className="peer sr-only"
                 checked={rhythmAudio}
-                onChange={(e) => handleToggleRhythmAudio(e.target.checked)}
+                onChange={(e) => toggleRhythmAudio(e.target.checked)}
               />
               <SwitchTrack checked={rhythmAudio} />
             </span>
           </label>
 
           {/* Direct Resident Assist master trigger */}
-          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex items-center gap-2 text-caption font-medium text-text-primary">
-                <span>{t('starlightBazaar.dance.assistRuntimeLabel')}</span>
-                <StatusBadge tone={statusTone} dot={assistStatus === 'running'}>
-                  {getExplorationStatusLabel(assistStatus)}
-                </StatusBadge>
+          <div className="space-y-2.5 px-4 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-2 text-caption font-medium text-text-primary">
+                  <span>{t('starlightBazaar.dance.assistRuntimeLabel')}</span>
+                  <StatusBadge tone={statusTone} dot={assistStatus === 'running'}>
+                    {getExplorationStatusLabel(assistStatus)}
+                  </StatusBadge>
+                </div>
+                <p className="text-caption text-text-secondary">
+                  {t('starlightBazaar.dance.assistRuntimeHint', { hotkey: hotkeyLabel })}
+                </p>
               </div>
-              <p className="text-caption text-text-secondary">
-                {t('starlightBazaar.dance.assistRuntimeHint', { hotkey: hotkeyLabel })}
-              </p>
+              <Button
+                variant={assistEnabled ? 'secondary' : 'primary'}
+                size="sm"
+                icon={assistEnabled ? <Square size={13} /> : <Play size={13} />}
+                onClick={toggleResidentMaster}
+              >
+                {assistEnabled
+                  ? t('starlightBazaar.dance.stopAssist')
+                  : t('starlightBazaar.dance.startAssist')}
+              </Button>
             </div>
-            <Button
-              variant={assistEnabled ? 'secondary' : 'primary'}
-              size="sm"
-              icon={assistEnabled ? <Square size={13} /> : <Play size={13} />}
-              onClick={handleToggleResidentMaster}
-            >
-              {assistEnabled
-                ? t('starlightBazaar.dance.stopAssist')
-                : t('starlightBazaar.dance.startAssist')}
-            </Button>
+            {assistError && (
+              <div
+                role="alert"
+                data-testid="bazaar-dance-error"
+                className="flex items-start gap-2 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2 text-caption leading-relaxed text-text-primary"
+              >
+                <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+                <span className="min-w-0 break-words">{assistError}</span>
+              </div>
+            )}
           </div>
         </div>
       </section>

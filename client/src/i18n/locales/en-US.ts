@@ -5306,6 +5306,7 @@ export default {
       danceStatusBadge: 'Stage Dance: {{status}}',
       enterDance: 'Configure recognition & beat preview',
       enterAuction: 'Open Story Auction prompter',
+      windowsDesktopOnly: 'Windows desktop only',
     },
     dance: {
       cardTitle: 'Alai Stage · Auto Dance',

@@ -5261,6 +5261,7 @@ export default {
       danceStatusBadge: '무대 댄스: {{status}}',
       enterDance: '인식 모드 및 박자 미리보기 설정',
       enterAuction: '스토리 경매 프롬프터 열기',
+      windowsDesktopOnly: 'Windows 데스크톱 전용',
     },
     dance: {
       cardTitle: '아라이 무대 · 자동 댄스',

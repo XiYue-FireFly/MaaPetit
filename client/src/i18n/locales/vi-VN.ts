@@ -4750,6 +4750,7 @@ export default {
       danceStatusBadge: 'Nhảy sân khấu: {{status}}',
       enterDance: 'Cấu hình nhận diện & xem thử nhịp',
       enterAuction: 'Mở bảng nhắc lời & điều khiển',
+      windowsDesktopOnly: 'Chỉ hỗ trợ Windows desktop',
     },
     dance: {
       cardTitle: 'Sân khấu Alai · Nhảy tự động',

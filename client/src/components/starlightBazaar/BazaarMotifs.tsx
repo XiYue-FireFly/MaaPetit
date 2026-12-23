@@ -118,19 +118,10 @@ export function AuctionGavelMotif({ className }: { className?: string }) {
   );
 }
 
-/** 5-bar CSS audio equalizer; animates only when `active` is true and motion is enabled. */
-export function MusicEqualizer({
-  active = false,
-  className,
-}: {
-  active?: boolean;
-  className?: string;
-}) {
+/** 5-bar static decorative audio equalizer accent. */
+export function MusicEqualizer({ className }: { className?: string }) {
   return (
-    <span
-      className={clsx('mp-eq-bars', active && 'is-playing', className)}
-      aria-hidden="true"
-    >
+    <span className={clsx('mp-eq-bars', className)} aria-hidden="true">
       <span />
       <span />
       <span />

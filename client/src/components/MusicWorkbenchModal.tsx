@@ -2347,7 +2347,7 @@ export function MusicWorkbenchModal({
   );
 
   if (embedded) {
-    return open ? workbenchBody : null;
+    return workbenchBody;
   }
 
   return (

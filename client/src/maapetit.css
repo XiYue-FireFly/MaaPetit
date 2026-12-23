@@ -3049,12 +3049,7 @@ html[data-system-backdrop="blur"] {
   .mp-wallpaper-help > div { justify-content: center; }
 }
 
-/* Starlight Bazaar thematic motifs: lightweight CSS equalizer & stage spotlight */
-@keyframes mpEqBounce {
-  0%, 100% { transform: scaleY(0.32); }
-  50% { transform: scaleY(1); }
-}
-
+/* Starlight Bazaar thematic motifs: decorative equalizer bars & stage spotlight */
 .mp-eq-bars {
   display: inline-flex;
   align-items: flex-end;
@@ -3075,14 +3070,6 @@ html[data-system-backdrop="blur"] {
 .mp-eq-bars > span:nth-child(4) { transform: scaleY(0.92); }
 .mp-eq-bars > span:nth-child(5) { transform: scaleY(0.48); }
 
-.mp-eq-bars.is-playing > span {
-  animation: mpEqBounce 0.9s ease-in-out infinite;
-}
-.mp-eq-bars.is-playing > span:nth-child(2) { animation-delay: 0.14s; }
-.mp-eq-bars.is-playing > span:nth-child(3) { animation-delay: 0.30s; }
-.mp-eq-bars.is-playing > span:nth-child(4) { animation-delay: 0.44s; }
-.mp-eq-bars.is-playing > span:nth-child(5) { animation-delay: 0.22s; }
-
 .mp-stage-spotlight {
   background:
     radial-gradient(circle at 50% 0%, rgba(244, 63, 94, 0.14), transparent 70%),
@@ -3102,11 +3089,4 @@ html.dark .mp-stage-spotlight {
   box-shadow:
     0 2px 0 rgba(244, 63, 94, 0.35),
     0 0 14px rgba(244, 63, 94, 0.22);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mp-eq-bars.is-playing > span { animation: none; }
-}
-html[data-mp-motion="off"] .mp-eq-bars.is-playing > span {
-  animation: none;
 }

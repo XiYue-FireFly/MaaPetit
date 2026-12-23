@@ -2,9 +2,6 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
 import { ArrowRight, BookOpenText, Music2, Sparkles } from 'lucide-react';
-import { useAppStore } from '@/stores/appStore';
-import { setExplorationEnabled, useExplorationStore } from '@/services/explorationService';
-import { explorationFeatures } from '@/types/exploration';
 import { useStory } from '@/modules/storyAuction/store';
 import { storyWords } from '@/modules/storyAuction/locales';
 import { autoWords } from '@/modules/storyAuction/locales/auto';
@@ -18,6 +15,7 @@ import {
   MusicStaffMotif,
   StageSpotlightMotif,
 } from './BazaarMotifs';
+import { useBazaarDance } from './useBazaarDance';
 
 export type BazaarTab = 'hub' | 'music' | 'dance' | 'auction';
 
@@ -28,12 +26,12 @@ export interface BazaarHubViewProps {
 
 export function BazaarHubView({ onSelectTab, desktopAvailable }: BazaarHubViewProps) {
   const { t } = useTranslation();
-  const explorationSettings = useAppStore((s) => s.explorationSettings);
-  const rhythmAudioOption = useAppStore((s) => s.globalOptionValues.AssistRhythmAudio);
-  const assistRunning = useExplorationStore((s) => s.enabled);
-
-  const danceEnabled = !!explorationSettings.AssistRhythm;
-  const rhythmAudio = rhythmAudioOption?.type === 'switch' ? rhythmAudioOption.value : true;
+  const {
+    danceEnabled,
+    rhythmAudio,
+    assistEnabled: assistRunning,
+    toggleDance,
+  } = useBazaarDance();
 
   const storyPhase = useStory((s) => s.phase);
   const storyAutomatic = useStory((s) => s.automatic);
@@ -46,19 +44,6 @@ export function BazaarHubView({ onSelectTab, desktopAvailable }: BazaarHubViewPr
   const words = storyWords();
   const autoW = autoWords();
 
-  const handleToggleDance = (next: boolean) => {
-    const store = useAppStore.getState();
-    store.setExplorationFeature('AssistRhythm', next);
-    if (!next && useExplorationStore.getState().enabled) {
-      const stillAny = explorationFeatures.some(
-        ({ key }) => key !== 'AssistRhythm' && !!store.explorationSettings[key],
-      );
-      if (!stillAny) {
-        setExplorationEnabled(false);
-      }
-    }
-  };
-
   const handleToggleAuctionAuto = (next: boolean) => {
     if (storyPhase !== 'idle') return;
     configureAuto(next, storyTiming);
@@ -69,7 +54,7 @@ export function BazaarHubView({ onSelectTab, desktopAvailable }: BazaarHubViewPr
       {/* Live Bazaar overview strip */}
       <section className="mp-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <MusicEqualizer active={false} />
+          <MusicEqualizer />
           <StatusBadge tone="accent">
             ♪ {t('starlightBazaar.hub.musicTemplatesBadge', { count: templatesCount })}
           </StatusBadge>
@@ -145,13 +130,17 @@ export function BazaarHubView({ onSelectTab, desktopAvailable }: BazaarHubViewPr
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/12 text-rose-500 dark:text-rose-400">
               <Sparkles size={20} aria-hidden="true" />
             </span>
-            <StatusBadge tone={danceEnabled ? 'success' : 'neutral'} dot={danceEnabled && assistRunning}>
-              {danceEnabled
-                ? assistRunning
-                  ? t('starlightBazaar.dance.badgeRunning')
-                  : t('starlightBazaar.dance.badgeArmed')
-                : t('redesign.status.off')}
-            </StatusBadge>
+            {desktopAvailable ? (
+              <StatusBadge tone={danceEnabled ? 'success' : 'neutral'} dot={danceEnabled && assistRunning}>
+                {danceEnabled
+                  ? assistRunning
+                    ? t('starlightBazaar.dance.badgeRunning')
+                    : t('starlightBazaar.dance.badgeArmed')
+                  : t('redesign.status.off')}
+              </StatusBadge>
+            ) : (
+              <StatusBadge tone="neutral">{t('starlightBazaar.hub.windowsDesktopOnly')}</StatusBadge>
+            )}
           </div>
           <div className="relative z-10 space-y-1">
             <h2 className="text-base font-semibold text-text-primary">{t('starlightBazaar.dance.cardTitle')}</h2>
@@ -167,11 +156,13 @@ export function BazaarHubView({ onSelectTab, desktopAvailable }: BazaarHubViewPr
             <label className="inline-flex cursor-pointer items-center">
               <input
                 type="checkbox"
+                role="switch"
+                aria-checked={danceEnabled}
                 className="peer sr-only"
                 checked={danceEnabled}
                 disabled={!desktopAvailable}
                 aria-label={t('residentAssist.features.AssistRhythm.label')}
-                onChange={(e) => handleToggleDance(e.target.checked)}
+                onChange={(e) => toggleDance(e.target.checked)}
               />
               <SwitchTrack checked={danceEnabled} />
             </label>
@@ -182,7 +173,7 @@ export function BazaarHubView({ onSelectTab, desktopAvailable }: BazaarHubViewPr
             onClick={() => onSelectTab('dance')}
             className="relative z-10 mt-auto flex items-center justify-between border-t border-border pt-3 text-caption font-semibold text-rose-500 transition-colors hover:text-rose-400 disabled:cursor-not-allowed disabled:opacity-50 dark:text-rose-400 focus-visible:outline-2 focus-visible:outline-accent"
           >
-            <span>{t('starlightBazaar.hub.enterDance')}</span>
+            <span>{desktopAvailable ? t('starlightBazaar.hub.enterDance') : t('starlightBazaar.hub.windowsDesktopOnly')}</span>
             <ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </button>
         </article>
@@ -199,9 +190,13 @@ export function BazaarHubView({ onSelectTab, desktopAvailable }: BazaarHubViewPr
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-violet-500/30 bg-violet-500/12 text-violet-500 dark:text-violet-400">
               <BookOpenText size={20} aria-hidden="true" />
             </span>
-            <StatusBadge tone={storyPhase === 'running' ? 'accent' : 'neutral'} dot={storyPhase === 'running'}>
-              {storyTotal > 0 ? `${storyCursor} / ${storyTotal}` : words.idle}
-            </StatusBadge>
+            {desktopAvailable ? (
+              <StatusBadge tone={storyPhase === 'running' ? 'accent' : 'neutral'} dot={storyPhase === 'running'}>
+                {storyTotal > 0 ? `${storyCursor} / ${storyTotal}` : words.idle}
+              </StatusBadge>
+            ) : (
+              <StatusBadge tone="neutral">{t('starlightBazaar.hub.windowsDesktopOnly')}</StatusBadge>
+            )}
           </div>
           <div className="relative z-10 space-y-1">
             <h2 className="text-base font-semibold text-text-primary">{words.title}</h2>
@@ -212,6 +207,8 @@ export function BazaarHubView({ onSelectTab, desktopAvailable }: BazaarHubViewPr
             <label className="inline-flex cursor-pointer items-center">
               <input
                 type="checkbox"
+                role="switch"
+                aria-checked={storyAutomatic}
                 className="peer sr-only"
                 checked={storyAutomatic}
                 disabled={!desktopAvailable || storyPhase !== 'idle'}
@@ -227,7 +224,7 @@ export function BazaarHubView({ onSelectTab, desktopAvailable }: BazaarHubViewPr
             onClick={() => onSelectTab('auction')}
             className="relative z-10 mt-auto flex items-center justify-between border-t border-border pt-3 text-caption font-semibold text-violet-500 transition-colors hover:text-violet-400 disabled:cursor-not-allowed disabled:opacity-50 dark:text-violet-400 focus-visible:outline-2 focus-visible:outline-accent"
           >
-            <span>{t('starlightBazaar.hub.enterAuction')}</span>
+            <span>{desktopAvailable ? t('starlightBazaar.hub.enterAuction') : t('starlightBazaar.hub.windowsDesktopOnly')}</span>
             <ArrowRight size={15} className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </button>
         </article>

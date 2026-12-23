@@ -23,21 +23,24 @@ const MusicWorkbenchModal = lazy(() =>
 );
 
 export interface MiniGamesPageProps {
+  open?: boolean;
   initialTab?: BazaarTab;
 }
 
-export function MiniGamesPage({ initialTab = 'hub' }: MiniGamesPageProps) {
+export function MiniGamesPage({ open = true, initialTab }: MiniGamesPageProps) {
   const { t, i18n } = useTranslation();
   const title = t('redesign.nav.minigames');
   const desktopAvailable = isTauri() && detectPlatform() === 'windows';
-  const [activeTab, setActiveTab] = useState<BazaarTab>(initialTab);
+  const [activeTab, setActiveTab] = useState<BazaarTab>(initialTab ?? 'hub');
   const [musicMounted, setMusicMounted] = useState(initialTab === 'music');
 
   const danceEnabled = useAppStore((s) => !!s.explorationSettings.AssistRhythm);
   const storyRunning = useStory((s) => s.phase === 'running');
 
   useEffect(() => {
-    setActiveTab(initialTab);
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
   }, [initialTab]);
 
   useEffect(() => {
@@ -108,7 +111,7 @@ export function MiniGamesPage({ initialTab = 'hub' }: MiniGamesPageProps) {
   );
 
   return (
-    <PageFrame scrollKey={activeTab}>
+    <PageFrame scrollKey={activeTab} className={clsx(!open && 'hidden')}>
       <PageHeader
         title={title}
         navigation={
@@ -143,7 +146,7 @@ export function MiniGamesPage({ initialTab = 'hub' }: MiniGamesPageProps) {
           <div className={clsx(activeTab !== 'music' && 'hidden')}>
             <Suspense fallback={activeTab === 'music' ? musicLoadingFallback : null}>
               <MusicWorkbenchModal
-                open={activeTab === 'music'}
+                open={open && activeTab === 'music'}
                 embedded
                 variant="page"
                 onClose={() => setActiveTab('hub')}
