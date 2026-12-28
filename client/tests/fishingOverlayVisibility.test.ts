@@ -8,6 +8,7 @@ import {
   isBeachcombingOverlayActive,
   isFishingOverlayActive,
   isIslandOverlayActive,
+  residentAssistStatus,
   resolveOverlaySyncState,
   shouldShowFishingOverlay,
 } from '@/hooks/useFishingOverlaySync';
@@ -55,6 +56,14 @@ function makeInstance(
 }
 
 describe('fishing overlay visibility & active detection', () => {
+  it('follows the assist switch through task pauses, resumption and shutdown', () => {
+    expect(residentAssistStatus({ enabled: false, status: 'off' })).toBe('disabled');
+    expect(residentAssistStatus({ enabled: true, status: 'waiting' })).toBe('enabled');
+    expect(residentAssistStatus({ enabled: true, status: 'paused' })).toBe('paused');
+    expect(residentAssistStatus({ enabled: true, status: 'running' })).toBe('enabled');
+    expect(residentAssistStatus({ enabled: false, status: 'paused' })).toBe('disabled');
+  });
+
   it('stays inactive when no fishing task is running', () => {
     const active = isFishingOverlayActive({
       instances: [

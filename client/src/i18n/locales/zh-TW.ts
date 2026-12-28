@@ -4917,6 +4917,11 @@ export default {
     statusLive: "掛機中",
     statusPreview: "預覽中",
     statusConnected: "已連線",
+    residentAssistStatus: {
+      enabled: '常駐輔助已開啟',
+      disabled: '常駐輔助未開啟',
+      paused: '常駐輔助已開啟（任務中暫停）',
+    },
     lockTooltipLocked: "已鎖定全視窗穿透（按住 Alt 懸停標題列可解鎖）",
     lockTooltipSmart: "智慧穿透中（主體穿透，點擊鎖定全視窗穿透）",
     expandTooltip: "展開詳情",

@@ -4961,6 +4961,11 @@ export default {
     statusLive: "自動実行中",
     statusPreview: "プレビュー中",
     statusConnected: "接続済み",
+    residentAssistStatus: {
+      enabled: '常駐アシストが有効',
+      disabled: '常駐アシストが無効',
+      paused: '常駐アシストが有効（タスク中は一時停止）',
+    },
     lockTooltipLocked: "全画面クリック透過をロック中（Alt を押しながらヘッダーにカーソルを合わせて解除）",
     lockTooltipSmart: "スマート透過中（本体透過・クリックで全画面透過をロック）",
     expandTooltip: "詳細を展開",

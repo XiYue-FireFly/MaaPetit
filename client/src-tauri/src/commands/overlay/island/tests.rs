@@ -29,6 +29,32 @@ fn fixture(scene: &str, theme: &str) -> FishingOverlayOptions {
 }
 
 #[test]
+fn resident_harvest_keeps_assist_on_waiting_and_catch_panels() {
+    for scene in ["insect", "shore"] {
+        let mut options = fixture(scene, "light");
+        options.native_summary.as_mut().unwrap()["residentAssist"] =
+            json!({"status":"enabled", "text":"常驻辅助已开启"});
+        for (caught, height) in [(true, 102), (false, 62)] {
+            if !caught {
+                options.harvest = Some(json!({"scene":scene, "caught":false}));
+                options.native_summary.as_mut().unwrap()["attempt"] = json!("等待中");
+            }
+            let base = business::frame(&options).unwrap();
+            let frame = business::compose_for_test(
+                &mut Host::default(),
+                &options,
+                base,
+                options.native_summary.as_ref().unwrap(),
+            )
+            .unwrap();
+            assert_eq!(frame.height, height);
+            assert_eq!(frame.resident_assist.as_ref().unwrap().text, "常驻辅助已开启");
+            assert!(native::render(&frame).is_ok());
+        }
+    }
+}
+
+#[test]
 fn wrong_scene_never_reuses_previous_counters() {
     let mut o = fixture("insect", "dark");
     assert!(business::frame(&o).is_some());

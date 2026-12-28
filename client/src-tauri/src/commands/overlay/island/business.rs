@@ -39,6 +39,11 @@ fn from_source(
     input: &serde_json::Value,
 ) -> Option<(Capsule, Vec<String>)> {
     let mut f: Capsule = serde::Deserialize::deserialize(input).ok()?;
+    f.resident_assist = o
+        .native_summary
+        .as_ref()
+        .and_then(|summary| summary.get("residentAssist"))
+        .and_then(|assist| serde::Deserialize::deserialize(assist).ok());
     f.height = 115;
     f.opacity = (o.opacity as f32).clamp(0.45, 0.95);
     f.locked = o.click_through_locked;
@@ -157,7 +162,7 @@ pub(in crate::commands::overlay) fn tick(
         f.accent = accent;
         f.progress = 0.;
         f.drawer = None;
-        f.height = 115;
+        f.height = 115 + f.assist_height();
     } else {
         if rich && o.fishing_active {
             if let Some(packet) = feed.telemetry() {
@@ -402,7 +407,52 @@ fn compose(
             host.versions = Default::default();
         }
     }
+    let assist_height = f.assist_height();
+    f.height += assist_height;
+    if let Some(drawer) = &mut f.drawer {
+        drawer.top += assist_height;
+    }
     Some(f)
+}
+
+#[test]
+fn current_assist_survives_cached_projections_and_live_updates() {
+    use maapetit_island::data;
+    use serde_json::json;
+
+    let now = chrono::Utc::now();
+    let config = json!({"theme":"dark", "more":"更多", "words":{}});
+    for scene in ["fish", "beachcombing"] {
+        let project = if scene == "fish" {
+            data::project
+        } else {
+            data::project_beachcombing
+        };
+        let source = project(&json!({}), &config, Default::default(), None, true, now);
+        let mut host = Host::default();
+        host.switch_scene(scene);
+        host.input.expanded = true;
+        for (status, text) in [
+            ("disabled", "未开启"),
+            ("enabled", "已开启"),
+            ("paused", "任务中暂停"),
+        ] {
+            let options = FishingOverlayOptions {
+                fishing_active: true,
+                native_summary: Some(json!({"residentAssist":{"status":status, "text":text}})),
+                ..Default::default()
+            };
+            let (base, rows) = from_source(&options, &source).unwrap();
+            assert_eq!(base.detail, source["detail"]);
+            let mut frame = compose(&mut host, None, &options, base, &source, rows).unwrap();
+            let category = if scene == "fish" { "fishing" } else { scene };
+            data::live::apply(&mut frame, &json!({"category":category}), &config["words"]);
+            assert_eq!(frame.resident_assist.as_ref().unwrap().text, text);
+            assert_eq!(frame.drawer.as_ref().unwrap().top, 135);
+            assert_eq!(frame.height, 562);
+            assert!(frame.valid());
+        }
+    }
 }
 
 #[test]

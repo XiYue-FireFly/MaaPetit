@@ -14,6 +14,20 @@ pub use renderer::*;
 #[cfg(windows)]
 pub mod window;
 
+#[derive(Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AssistStatus {
+    Enabled,
+    Disabled,
+    Paused,
+}
+
+#[derive(Clone, PartialEq, Deserialize)]
+pub struct ResidentAssist {
+    pub status: AssistStatus,
+    pub text: String,
+}
+
 #[derive(Clone, PartialEq, Deserialize, Default)]
 pub struct Capsule {
     #[serde(skip)]
@@ -37,6 +51,8 @@ pub struct Capsule {
     pub values: [String; 4],
     pub status: String,
     pub detail: String,
+    #[serde(skip)]
+    pub resident_assist: Option<ResidentAssist>,
     pub progress: f32,
     #[serde(default)]
     pub shimmer: f32,
@@ -199,6 +215,14 @@ pub struct Drawer {
 }
 
 impl Capsule {
+    pub fn assist_height(&self) -> u32 {
+        if self.resident_assist.is_some() {
+            20
+        } else {
+            0
+        }
+    }
+
     pub fn compact(&self) -> bool {
         self.show_dot && self.width == self.height
     }
@@ -222,6 +246,7 @@ impl Capsule {
                     &self.status,
                     &self.detail,
                 ])
+                .chain(self.resident_assist.iter().map(|assist| &assist.text))
                 .all(|s| s.len() <= 1024)
     }
 }
@@ -294,6 +319,7 @@ mod tests {
             values: ["0条", "—/时", "—/时", "—"].map(String::from),
             status: "待机中".into(),
             detail: "开始自动钓鱼后将实时展示抛竿、瞄准、收线与巡逻状态".into(),
+            resident_assist: None,
             progress: 0.0,
             shimmer: 0.0,
             accent: 0x94a3b8,

@@ -245,6 +245,13 @@ export function resolveOverlaySyncState(input: OverlaySyncInput) {
   };
 }
 
+export function residentAssistStatus(
+  state: Pick<ReturnType<typeof useExplorationStore.getState>, 'enabled' | 'status'>,
+) {
+  if (!state.enabled) return 'disabled';
+  return state.status === 'paused' ? 'paused' : 'enabled';
+}
+
 export function shouldShowFishingOverlay(
   enabled: boolean,
   showMode: FishingOverlayShowMode,
@@ -355,6 +362,8 @@ export function useFishingOverlaySync(ready: boolean) {
   }, []);
 
   const lastAutoSceneRef = useRef<IslandActivityScene>('fish');
+  const assistStatus = useExplorationStore(state =>
+    trackActive && fishingOverlay.uiMode === 'dynamic-island' ? residentAssistStatus(state) : 'disabled');
   const residentRun = useExplorationStore(state =>
     state.enabled && state.status === 'running' ? state.runId ?? null : null);
   const syncState = useMemo(
@@ -408,6 +417,7 @@ export function useFishingOverlaySync(ready: boolean) {
     fishingOverlay.islandTheme,
     theme,
     resourceScene,
+    assistStatus,
   );
 
   // 监听悬浮窗内的交互回写（仅在 Windows 桌面端且悬浮窗开启时挂载，关闭时零订阅开销）

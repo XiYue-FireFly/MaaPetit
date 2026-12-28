@@ -4994,6 +4994,11 @@ export default {
     statusLive: "Fishing",
     statusPreview: "Preview",
     statusConnected: "Connected",
+    residentAssistStatus: {
+      enabled: 'Resident Assist is on',
+      disabled: 'Resident Assist is off',
+      paused: 'Resident Assist is on (paused during tasks)',
+    },
     lockTooltipLocked: "Click-through locked (hold Alt over header to unlock)",
     lockTooltipSmart: "Smart click-through (body passes through; click to lock full window)",
     expandTooltip: "Expand details",

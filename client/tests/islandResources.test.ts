@@ -1,9 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { islandResources } from '@/hooks/useIslandResources';
+import i18n from '@/i18n';
 
 describe('native island configuration', () => {
   it.each(['zh-CN', 'zh-TW', 'en-US', 'ko-KR', 'ja-JP', 'vi-VN'] as const)('sends language and prices for %s', lang => {
     const { prices, shorePrices, words } = islandResources(lang);
+    const assist = i18n.getResourceBundle(lang, 'translation').fishingOverlay.residentAssistStatus;
+    expect(new Set([assist.enabled, assist.disabled, assist.paused]).size).toBe(3);
+    for (const label of [assist.enabled, assist.disabled, assist.paused]) {
+      expect(label).toBeTruthy();
+    }
     expect(words['mode.coastal']).toBeTruthy();
     expect(words.liveHooked).toBeTruthy();
     expect(words.seriesCatches).toBeTruthy();
