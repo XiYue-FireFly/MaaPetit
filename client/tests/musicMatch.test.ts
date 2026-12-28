@@ -3,7 +3,7 @@ import { buildTilePlan, midiFrequency } from '../src/utils/music/tileMapping';
 import { detectMelodyNotes } from '../src/utils/music/dsp';
 import { buildInstrumentPlayback, closestRecorderKey } from '../src/utils/music/instrumentPlayback';
 import { PREVIEW_RATE, recorderBank, renderInstrument, REFERENCE_PITCHES } from '../src/utils/music/instrumentSound';
-import { parseMidiFile } from '../src/utils/music/midiImport';
+import { MAX_MIDI_NOTES, MidiImportError, parseMidiFile } from '../src/utils/music/midiImport';
 
 function note(midi: number, start: number, end: number, confidence = 1) {
   return { midi, start, end, confidence, frequency: midiFrequency(midi) };
@@ -36,6 +36,32 @@ describe('MIDI parts and note duration', () => {
   it('rejects truncated tracks and events', () => {
     expect(() => parseMidiFile(midi([melody], 2))).toThrow();
     expect(() => parseMidiFile(midi([[0,144,60],melody]))).toThrow();
+  });
+  it('rejects malformed MIDI files exceeding the note count limit', () => {
+    // 1 note-on + 1 note-off with running status = 6 bytes per note.
+    const count = MAX_MIDI_NOTES + 1;
+    const track = new Uint8Array(1 + count * 6 + 4);
+    let offset = 0;
+    track[offset++] = 0; // delta 0
+    track[offset++] = 0x90; // note-on ch 0
+    for (let i = 0; i < count; i++) {
+      if (i > 0) track[offset++] = 0; // delta 0 (running status 0x90)
+      track[offset++] = 60;
+      track[offset++] = 100;
+      track[offset++] = 1; // delta 1
+      track[offset++] = 60;
+      track[offset++] = 0; // velocity 0 = note-off
+    }
+    track[offset++] = 0;
+    track[offset++] = 0xff;
+    track[offset++] = 0x2f;
+    track[offset++] = 0;
+    const bytes = new Uint8Array(14 + 8 + offset);
+    bytes.set([77, 84, 104, 100, 0, 0, 0, 6, 0, 1, 0, 1, 0, 100, 77, 84, 114, 107], 0);
+    const dv = new DataView(bytes.buffer);
+    dv.setUint32(18, offset);
+    bytes.set(track.subarray(0, offset), 22);
+    expect(() => parseMidiFile(bytes.buffer)).toThrow(MidiImportError);
   });
   it('retains short distinct successive notes inside 90 ms', () => {
     const plan = buildTilePlan([note(72,0,.06),note(74,.06,.12),note(76,.12,.18)])!;

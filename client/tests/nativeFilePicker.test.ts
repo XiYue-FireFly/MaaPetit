@@ -77,4 +77,24 @@ describe('nativeFilePicker', () => {
     ).rejects.toBeInstanceOf(NativeFileTooLargeError);
     expect(mocks.readFile).not.toHaveBeenCalled();
   });
+
+  it('refuses to read the file when maxBytes is set and stat fails', async () => {
+    mocks.open.mockResolvedValue('C:\\Users\\demo\\music\\unknown.wav');
+    mocks.stat.mockRejectedValue(new Error('stat denied'));
+
+    await expect(
+      pickNativeFiles({ maxBytes: 10 * 1024 * 1024 }),
+    ).rejects.toThrow('stat denied');
+    expect(mocks.readFile).not.toHaveBeenCalled();
+  });
+
+  it('refuses to read the file when maxBytes is set and stat reports an invalid size', async () => {
+    mocks.open.mockResolvedValue('C:\\Users\\demo\\music\\nosize.wav');
+    mocks.stat.mockResolvedValue({ isFile: true, size: Number.NaN, mtime: new Date() });
+
+    await expect(
+      pickNativeFiles({ maxBytes: 10 * 1024 * 1024 }),
+    ).rejects.toThrow();
+    expect(mocks.readFile).not.toHaveBeenCalled();
+  });
 });

@@ -28,6 +28,7 @@ export function useMusicRecorder({
 
   const openRef = useRef(open);
   openRef.current = open;
+  const sessionIdRef = useRef(0);
   const startingRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -35,6 +36,7 @@ export function useMusicRecorder({
   const recordingModeRef = useRef<CaptureMode | null>(null);
 
   const abortRecording = () => {
+    sessionIdRef.current += 1;
     const recorder = recorderRef.current;
     if (recorder) {
       recorder.onstop = null;
@@ -68,6 +70,7 @@ export function useMusicRecorder({
 
   const startRecording = async (mode: CaptureMode) => {
     if (startingRef.current || recordingModeRef.current || busy || !openRef.current) return;
+    const session = ++sessionIdRef.current;
     startingRef.current = true;
     setRecordingLimitReached(false);
     let stream: MediaStream | null = null;
@@ -102,13 +105,15 @@ export function useMusicRecorder({
         if (stream.getAudioTracks().length === 0) {
           stream.getTracks().forEach((track) => track.stop());
           stream = null;
-          onError(i18n.t('music.systemNoAudio'));
+          if (sessionIdRef.current === session) {
+            onError(i18n.t('music.systemNoAudio'));
+          }
           return;
         }
       }
-      // If the user closed or navigated away while the permission picker was open,
-      // immediately release every acquired track so nothing records in the background.
-      if (!openRef.current) {
+      // If the user closed, aborted, or started a newer capture while the permission
+      // picker was open, immediately release every acquired track so nothing leaks.
+      if (sessionIdRef.current !== session || !openRef.current) {
         stream.getTracks().forEach((track) => track.stop());
         return;
       }
@@ -147,6 +152,7 @@ export function useMusicRecorder({
       setRecordingMode(mode);
       setRecordingSeconds(0);
       recorder.ondataavailable = (event: BlobEvent) => {
+        if (sessionIdRef.current !== session) return;
         if (event.data.size > 0) chunksRef.current.push(event.data);
       };
       const requestStop = () => {
@@ -159,16 +165,17 @@ export function useMusicRecorder({
         }
       };
       recorder.onstop = () => {
+        for (const track of capturedStream.getTracks()) {
+          track.removeEventListener('ended', requestStop);
+          track.stop();
+        }
+        if (sessionIdRef.current !== session) return;
         const blob = new Blob(chunksRef.current, {
           type: recorder.mimeType || mimeType || 'audio/webm',
         });
         chunksRef.current = [];
         recorderRef.current = null;
         if (streamRef.current === capturedStream) streamRef.current = null;
-        for (const track of capturedStream.getTracks()) {
-          track.removeEventListener('ended', requestStop);
-          track.stop();
-        }
         recordingModeRef.current = null;
         setRecordingMode(null);
         void onRecorded(blob, mode);
@@ -177,6 +184,7 @@ export function useMusicRecorder({
       recorder.start(250);
     } catch (error) {
       stream?.getTracks().forEach((track) => track.stop());
+      if (sessionIdRef.current !== session) return;
       if (streamRef.current === stream) streamRef.current = null;
       if (recorderRef.current) {
         const recorder = recorderRef.current;
@@ -199,7 +207,9 @@ export function useMusicRecorder({
         onError(i18n.t('music.captureFailed', { message: readableError(error) }));
       }
     } finally {
-      startingRef.current = false;
+      if (sessionIdRef.current === session) {
+        startingRef.current = false;
+      }
     }
   };
 

@@ -35,6 +35,7 @@ interface MusicClipSectionProps {
   midiImport: MidiImportInfo | null;
   buguImport: BuguImportInfo | null;
   notesCount: number;
+  notesDuration: number;
   onChangeTrim: (which: 'start' | 'end', rawValue: number) => void;
   onResetTrim: () => void;
   onSeekPlayhead: (next: number) => void;
@@ -57,6 +58,7 @@ export function MusicClipSection({
   midiImport,
   buguImport,
   notesCount,
+  notesDuration,
   onChangeTrim,
   onResetTrim,
   onSeekPlayhead,
@@ -282,7 +284,7 @@ export function MusicClipSection({
             data-testid="music-reset-trim"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('music.resetTrim')}
+            {t('music.trimReset')}
           </button>
           <button
             type="button"
@@ -291,10 +293,10 @@ export function MusicClipSection({
             data-testid="music-export-wav"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('music.exportWav')}
+            {t('music.exportTrim')}
           </button>
           <div className="ml-auto flex flex-wrap items-center gap-1">
-            <span className="mr-1 text-caption text-text-secondary">{t('music.speedLabel')}</span>
+            <span className="mr-1 text-caption text-text-secondary">{t('music.playbackRate')}</span>
             {SPEED_OPTIONS.map((rate) => (
               <button
                 key={rate}
@@ -322,12 +324,18 @@ export function MusicClipSection({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <FileMusic className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
-            <h2 className="text-reading font-semibold text-text-primary">{t('music.midi.importedTitle')}</h2>
+            <h2 className="text-reading font-semibold text-text-primary">{t('music.midi.title')}</h2>
           </div>
           <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-bg-primary px-2.5 py-1 text-caption text-text-secondary">
             <span className="max-w-[260px] truncate font-medium text-text-primary">{midiImport.name}</span>
             <span className="text-text-muted" aria-hidden="true">·</span>
-            <span>{t('music.midi.meta', { tracks: midiImport.parts.length, notes: notesCount })}</span>
+            <span className="whitespace-nowrap">
+              {t('music.midi.meta', {
+                notes: notesCount,
+                duration: formatSeconds(notesDuration),
+                tracks: midiImport.trackCount,
+              })}
+            </span>
           </span>
           <span className="inline-flex items-center rounded-lg bg-accent/10 px-2.5 py-1 text-caption font-medium tabular-nums text-text-primary">
             ♩ = {midiImport.tempoBpm}

@@ -46,6 +46,8 @@ interface TempoEvent {
 }
 
 const DEFAULT_TEMPO_US = 500_000;
+/** Hard cap on parsed MIDI notes to prevent malformed/crafted files from freezing the UI thread. */
+export const MAX_MIDI_NOTES = 50_000;
 const NO_NOTE_TEXT = 'MIDI 文件里没有可用的音符。';
 const UNSUPPORTED_TEXT = '暂不支持这个 MIDI 文件（仅支持格式 0/1 的 PPQ 节拍文件）。';
 const INVALID_TEXT = '无法读取 MIDI 文件，可能文件已损坏或不是标准 MIDI。';
@@ -174,6 +176,12 @@ export function parseMidiFile(input: ArrayBuffer): MidiImport {
     if (trackCount === 0 || (format === 0 && trackCount !== 1)) throw new MidiImportError('invalid', INVALID_TEXT);
 
     const notes: RawMidiNote[] = [];
+    const pushNote = (note: RawMidiNote) => {
+      if (notes.length >= MAX_MIDI_NOTES) {
+        throw new MidiImportError('unsupported', UNSUPPORTED_TEXT);
+      }
+      notes.push(note);
+    };
     const tempoEvents: TempoEvent[] = [];
     let parsedTracks = 0;
     while (parsedTracks < trackCount && reader.remaining >= 8) {
@@ -266,7 +274,7 @@ export function parseMidiFile(input: ArrayBuffer): MidiImport {
           // note-off. The first note-off closes the earlier note.
           const stack = active.get(key);
           const started = stack?.shift();
-          if (started) notes.push({ part: partFor(channel), startTick: started.tick, endTick: tick, midi: data1, velocity: started.velocity });
+          if (started) pushNote({ part: partFor(channel), startTick: started.tick, endTick: tick, midi: data1, velocity: started.velocity });
           if (stack && stack.length === 0) active.delete(key);
         }
       }
@@ -276,7 +284,7 @@ export function parseMidiFile(input: ArrayBuffer): MidiImport {
         const midi = key % 128;
         for (const started of stack) {
           if (trackEndTick > started.tick) {
-            notes.push({ part: partFor(Math.floor(key / 128)), startTick: started.tick, endTick: trackEndTick, midi, velocity: started.velocity });
+            pushNote({ part: partFor(Math.floor(key / 128)), startTick: started.tick, endTick: trackEndTick, midi, velocity: started.velocity });
           }
         }
       }

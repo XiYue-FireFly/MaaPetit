@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInstrumentSound } from './useInstrumentSound';
-import { REFERENCE_PITCHES } from '@/utils/music/instrumentSound';
+import { MAX_SCALE_FILE_BYTES, REFERENCE_PITCHES } from '@/utils/music/instrumentSound';
 import { midiNoteName } from '@/utils/music/tileMapping';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Loader2, Music2, Play, Square } from 'lucide-react';
 import { toast } from 'sonner';
 import { runWorkbenchTask } from '@/services/workbenchTask';
 import { isTauri, isWindowsOS } from '@/utils/paths';
-import { pickNativeFiles } from '@/utils/nativeFilePicker';
+import { NativeFileTooLargeError, pickNativeFiles } from '@/utils/nativeFilePicker';
 import {
   INSTRUMENT_IDS,
   INSTRUMENT_KEYS,
@@ -65,14 +65,18 @@ export function MusicAutoPlayPanel({
     try {
       const [file] = await pickNativeFiles({
         filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'ogg', 'flac', 'aac', 'opus', 'webm'] }],
-        maxBytes: 25 * 1024 * 1024,
+        maxBytes: MAX_SCALE_FILE_BYTES,
       });
       if (file && phaseRef.current === 'idle') {
         beforeSound?.();
         void sound.start(file);
       }
     } catch (error) {
-      toast.error(String(error));
+      if (error instanceof NativeFileTooLargeError) {
+        toast.error(t('music.match.scaleError'));
+      } else {
+        toast.error(String(error));
+      }
     }
   };
   useEffect(() => { stopSound(); }, [playback, stopSound]);

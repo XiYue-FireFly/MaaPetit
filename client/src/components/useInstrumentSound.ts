@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InstrumentPlayback } from '@/utils/music/instrumentPlayback';
-import { PREVIEW_RATE, type RecorderBank } from '@/utils/music/instrumentSound';
+import { MAX_SCALE_FILE_BYTES, PREVIEW_RATE, type RecorderBank } from '@/utils/music/instrumentSound';
 
 export function useInstrumentSound() {
   const [bank, setBank] = useState<RecorderBank>();
@@ -55,7 +55,7 @@ export function useInstrumentSound() {
         } catch { fail(); }
       };
       if (input instanceof File) {
-        if (input.size > 12 * 1024 * 1024) throw new Error('File too large');
+        if (input.size > MAX_SCALE_FILE_BYTES) throw new Error('File too large');
         const decoded = await ctx.decodeAudioData(await input.arrayBuffer());
         if (active.current?.worker !== worker) return;
         if (decoded.duration > 30) throw new Error('Clip too long');

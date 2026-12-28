@@ -208,3 +208,150 @@ def test_music_play_action_run_executes_timeline_and_handles_errors(monkeypatch)
         assert action.run(object(), argv) is False
     except TaskStopped:
         pass
+
+
+class _FakeTimelineAdapter:
+    """Minimal ForegroundInput test double enforcing the real 8-second wait limit."""
+
+    def __init__(self, clock: list[float], *, fail_down_codes: set[int] | None = None, fail_release_codes: set[int] | None = None, stop_on_wait_call: int | None = None):
+        self.clock = clock
+        self.held: set[int] = set()
+        self.events: list[tuple[str, object]] = []
+        self.fail_down_codes = fail_down_codes or set()
+        self.fail_release_codes = fail_release_codes or set()
+        self.stop_on_wait_call = stop_on_wait_call
+        self.wait_calls = 0
+
+    def wait(self, seconds: float, *, restore: bool = True) -> None:
+        from maapetit.agent.navigation.models import NavigationError
+        from maapetit.agent.task_control import TaskStopped
+
+        self.wait_calls += 1
+        if not 0 <= seconds <= 8:
+            raise NavigationError("动作等待时间超出限制。")
+        self.events.append(("wait", round(seconds, 6)))
+        if self.stop_on_wait_call is not None and self.wait_calls == self.stop_on_wait_call:
+            raise TaskStopped("stopped during wait")
+        self.clock[0] += seconds
+
+    def press_key(self, code: int) -> None:
+        from maapetit.agent.navigation.models import NavigationError
+
+        self.held.add(code)
+        self.events.append(("down", code))
+        if code in self.fail_down_codes:
+            raise NavigationError("post_key_down failed")
+
+    def release_key(self, code: int, *, strict: bool = False) -> None:
+        self.events.append(("up", code))
+        self.held.discard(code)
+        if code in self.fail_release_codes:
+            raise RuntimeError(f"release failed for {code}")
+
+
+def _make_timeline_runtime(monkeypatch, adapter: _FakeTimelineAdapter):
+    from maapetit.agent.daily import runtime as runtime_mod
+
+    monkeypatch.setattr(runtime_mod._wall_time, "monotonic", lambda: adapter.clock[0])
+    rt = runtime_mod.Runtime.__new__(runtime_mod.Runtime)
+    rt.allow_background = False
+    rt._input = adapter  # type: ignore[assignment]
+    return rt
+
+
+def test_runtime_play_key_timeline_executes_normal_sequence(monkeypatch):
+    from maapetit.agent.game_keys import parse_key
+
+    clock = [100.0]
+    adapter = _FakeTimelineAdapter(clock)
+    rt = _make_timeline_runtime(monkeypatch, adapter)
+
+    rt.play_key_timeline([
+        (200, "down", "A"),
+        (700, "up", "A"),
+        (700, "down", "D"),
+        (1100, "up", "D"),
+    ])
+
+    code_a = parse_key("A").code
+    code_d = parse_key("D").code
+    assert adapter.events == [
+        ("wait", 0.2),
+        ("down", code_a),
+        ("wait", 0.5),
+        ("up", code_a),
+        ("down", code_d),
+        ("wait", 0.4),
+        ("up", code_d),
+    ]
+    assert adapter.held == set()
+
+
+def test_runtime_play_key_timeline_chunks_waits_over_eight_seconds(monkeypatch):
+    from maapetit.agent.game_keys import parse_key
+
+    clock = [0.0]
+    adapter = _FakeTimelineAdapter(clock)
+    rt = _make_timeline_runtime(monkeypatch, adapter)
+
+    # 12.5 s lead-in/rest and 9.5 s long note hold both exceed ForegroundInput._MAX_WAIT_SECONDS (8 s).
+    rt.play_key_timeline([
+        (12_500, "down", "A"),
+        (22_000, "up", "A"),
+    ])
+
+    code_a = parse_key("A").code
+    assert adapter.events == [
+        ("wait", 8.0),
+        ("wait", 4.5),
+        ("down", code_a),
+        ("wait", 8.0),
+        ("wait", 1.5),
+        ("up", code_a),
+    ]
+    assert adapter.held == set()
+
+
+def test_runtime_play_key_timeline_releases_key_when_down_fails(monkeypatch):
+    from maapetit.agent.game_keys import parse_key
+    from maapetit.agent.navigation.models import NavigationError
+
+    code_a = parse_key("A").code
+    clock = [0.0]
+    adapter = _FakeTimelineAdapter(clock, fail_down_codes={code_a})
+    rt = _make_timeline_runtime(monkeypatch, adapter)
+
+    with pytest.raises(NavigationError, match="post_key_down failed"):
+        rt.play_key_timeline([(0, "down", "A"), (200, "up", "A")])
+
+    assert ("up", code_a) in adapter.events
+    assert adapter.held == set()
+
+
+def test_runtime_play_key_timeline_isolates_release_errors_on_task_stopped(monkeypatch):
+    from maapetit.agent.game_keys import parse_key
+    from maapetit.agent.task_control import TaskStopped
+
+    code_a = parse_key("A").code
+    code_d = parse_key("D").code
+    clock = [0.0]
+    # Hold A and D, raise TaskStopped on the wait after both downs, and fail release on both keys
+    # to guarantee each key's release failure never blocks releasing the remaining held keys.
+    adapter = _FakeTimelineAdapter(
+        clock,
+        fail_release_codes={code_a, code_d},
+        stop_on_wait_call=1,
+    )
+    rt = _make_timeline_runtime(monkeypatch, adapter)
+
+    with pytest.raises(TaskStopped, match="stopped during wait"):
+        rt.play_key_timeline([
+            (0, "down", "A"),
+            (0, "down", "D"),
+            (500, "up", "A"),
+            (500, "up", "D"),
+        ])
+
+    released = {code for kind, code in adapter.events if kind == "up"}
+    assert released == {code_a, code_d}
+    assert adapter.held == set()

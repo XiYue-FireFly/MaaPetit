@@ -53,34 +53,36 @@ export async function pickNativeFiles(options: NativeFilePickerOptions = {}): Pr
   });
   if (!selected) return [];
   const paths = Array.isArray(selected) ? selected : [selected];
+  const hasMaxBytes =
+    typeof options.maxBytes === 'number' &&
+    Number.isFinite(options.maxBytes) &&
+    options.maxBytes > 0;
   return Promise.all(
     paths.map(async (path) => {
       const name = basename(path);
       let lastModified = Date.now();
-      try {
+      if (hasMaxBytes) {
+        // When a size limit is requested, never fall through to an unbounded
+        // readFile() if stat() fails or omits a valid byte size.
         const info = await fs.stat(path);
-        if (info.mtime) lastModified = info.mtime.getTime();
-        if (
-          typeof options.maxBytes === 'number' &&
-          Number.isFinite(options.maxBytes) &&
-          options.maxBytes > 0 &&
-          typeof info.size === 'number' &&
-          info.size > options.maxBytes
-        ) {
-          throw new NativeFileTooLargeError(name, info.size, options.maxBytes);
+        if (typeof info.size !== 'number' || !Number.isFinite(info.size) || info.size < 0) {
+          throw new Error(`Unable to determine file size for "${name}"`);
         }
-      } catch (error) {
-        if (error instanceof NativeFileTooLargeError) throw error;
-        // 修改时间只影响列表排序/展示；stat 不可用时继续读取并在读取后兜底校验。
+        if (info.size > options.maxBytes!) {
+          throw new NativeFileTooLargeError(name, info.size, options.maxBytes!);
+        }
+        if (info.mtime) lastModified = info.mtime.getTime();
+      } else {
+        try {
+          const info = await fs.stat(path);
+          if (info.mtime) lastModified = info.mtime.getTime();
+        } catch {
+          // 修改时间只影响列表排序/展示；未要求大小上限时 stat 不可用可继续读取。
+        }
       }
       const bytes = await fs.readFile(path);
-      if (
-        typeof options.maxBytes === 'number' &&
-        Number.isFinite(options.maxBytes) &&
-        options.maxBytes > 0 &&
-        bytes.byteLength > options.maxBytes
-      ) {
-        throw new NativeFileTooLargeError(name, bytes.byteLength, options.maxBytes);
+      if (hasMaxBytes && bytes.byteLength > options.maxBytes!) {
+        throw new NativeFileTooLargeError(name, bytes.byteLength, options.maxBytes!);
       }
       return new File([bytes], name, { lastModified });
     }),

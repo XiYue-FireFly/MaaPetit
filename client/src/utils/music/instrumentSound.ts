@@ -5,6 +5,7 @@ import type { NoteEvent } from './types';
 // Nominal scale from the reference MIDI. Actual key frequencies are user-measurable.
 export const REFERENCE_PITCHES = [72, 74, 76, 77, 79, 81, 83] as const;
 export const PREVIEW_RATE = 22050;
+export const MAX_SCALE_FILE_BYTES = 12 * 1024 * 1024;
 export interface RecorderBank {
   pitches: number[];
   samples: Float32Array[];

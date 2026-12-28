@@ -24,7 +24,7 @@ from maapetit.agent.game_view import (
 )
 from maapetit.agent.message_log import write_message
 from maapetit.agent.model_metrics import run_with_metrics
-from maapetit.agent.navigation.controller import ForegroundInput, Win32ForegroundInput, adapt_controller, create_foreground_input, scroll_controller, swipe_controller
+from maapetit.agent.navigation.controller import ForegroundInput, MAX_WAIT_SECONDS, Win32ForegroundInput, adapt_controller, create_foreground_input, scroll_controller, swipe_controller
 from maapetit.agent.navigation.models import NavigationError
 from maapetit.agent.task_control import TaskStopped, active_session, task_time
 from maapetit.agent.telemetry import record_perf_sample
@@ -808,23 +808,36 @@ class Runtime:
         self._sync_session_background()
         adapter = self._foreground_input()
         bindings = {key: parse_key(key) for _, _, key in actions}
+        for key, binding in bindings.items():
+            if binding.kind != "key":
+                raise ValueError(f"Unsupported non-key binding for music timeline: {key}")
         held: set[int] = set()
         origin = _wall_time.monotonic()
         try:
             for at_ms, kind, key in actions:
-                remaining = (at_ms / 1000.0) - (_wall_time.monotonic() - origin)
+                target_s = at_ms / 1000.0
+                remaining = target_s - (_wall_time.monotonic() - origin)
+                while remaining > MAX_WAIT_SECONDS:
+                    adapter.wait(MAX_WAIT_SECONDS)
+                    remaining = target_s - (_wall_time.monotonic() - origin)
                 if remaining > 0:
                     adapter.wait(remaining)
-                binding = bindings[key]
+                code = bindings[key].code
                 if kind == "down":
-                    adapter._down(binding)
-                    held.add(binding.code)
+                    # Track before pressing so a failed or interrupted down is still released.
+                    held.add(code)
+                    adapter.press_key(code)
                 elif kind == "up":
-                    adapter.release_key(binding.code)
-                    held.discard(binding.code)
+                    adapter.release_key(code)
+                    held.discard(code)
         finally:
             for code in list(held):
-                adapter.release_key(code)
+                try:
+                    adapter.release_key(code)
+                except Exception:
+                    pass
+                finally:
+                    held.discard(code)
 
     def ocr(
         self,
