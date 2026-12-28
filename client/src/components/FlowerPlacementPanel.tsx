@@ -1,3 +1,4 @@
+import { GameLanguageNotice } from '@/components/ui/GameLanguageNotice';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { uiLanguage } from '@/i18n';
@@ -37,8 +38,11 @@ export function useFlowerScan(
 ) {
   const { t, i18n } = useTranslation();
   const scan = usePlacement(state => state.scan);
+  // 重开时库存、预留和收集状态在同一轮 effect 中重载。等它们提交后再合并待处理的扫描。
+  const [wasOpen, setWasOpen] = useState(open);
+  useEffect(() => { setWasOpen(open); }, [open]);
   useEffect(() => {
-    if (!open || !scan) return;
+    if (!open || !wasOpen || !scan || usePlacement.getState().scan !== scan) return;
     const { next, seen, capped } = mergeFlowerScan(inventory, scan);
     usePlacement.setState({ scan: null });
     if (!seen.length) {
@@ -53,7 +57,7 @@ export function useFlowerScan(
       const names = new Intl.ListFormat(uiLanguage(i18n.language), { type: 'unit' }).format(capped);
       toast.warning(t('flowerWorkbench.placement.capped', { names }));
     }
-  }, [open, inventory, apply, scan, t, i18n.language]);
+  }, [open, wasOpen, inventory, apply, scan, t, i18n.language]);
 }
 
 async function startTask(label: string, params: Record<string, unknown>, onSuccess?: () => Promise<void>) {
@@ -156,10 +160,12 @@ function PlacementHelp({ instructions }: { instructions: string }) {
 }
 
 export function FlowerPlacementPanel({ rows, cols, cells, obstacles, computing, reserve, disabled = false }: Layout) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { active, message } = usePlacement();
   const available = isTauri() && isWindowsOS();
   const label = t('flowerWorkbench.placement.title');
+  const gameLanguageId = useId();
+  const languageDescription = i18n.language === 'zh-CN' ? undefined : gameLanguageId;
   const warningId = useId();
   const oversized = exceedsPlacementLimit(rows, cols);
   const instructions = oversized
@@ -179,10 +185,11 @@ export function FlowerPlacementPanel({ rows, cols, cells, obstacles, computing, 
   return (
     <div className="space-y-2 border-t border-border pt-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 font-semibold text-text-primary">
+        <div className="flex flex-wrap items-center gap-1 font-semibold text-text-primary">
           <Crosshair className="mr-0.5 size-4 text-accent" />
           {label}
           <PlacementHelp instructions={instructions} />
+          <GameLanguageNotice evidence="required" id={gameLanguageId} />
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <FlowerScanButton />
@@ -194,7 +201,7 @@ export function FlowerPlacementPanel({ rows, cols, cells, obstacles, computing, 
           </select>}
           {!active && (
             <button type="button" disabled={disabled || !available || computing || oversized || !cells.some((c, i) => c && !obstacles[i])}
-              aria-describedby={oversized ? warningId : undefined}
+              aria-describedby={[languageDescription, oversized ? warningId : undefined].filter(Boolean).join(' ') || undefined}
               onClick={place} className="mp-btn mp-btn-primary mp-btn-sm">
               <Play className="size-3.5" />{t('flowerWorkbench.placement.start')}
             </button>

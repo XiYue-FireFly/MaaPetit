@@ -10,6 +10,7 @@ import {
   mergeVegetablePlayers,
   nextVegetableResetMs,
   normalizeStarCode,
+  pickItemStarCode,
   vegetablePrices,
   splitShopItemNames,
   type CropPrice,
@@ -311,8 +312,7 @@ export function sortClientItems(items: AggregatorItem[], order: LocalItemOrder):
 }
 
 export function getItemStarCode(item: AggregatorItem): string {
-  const raw = item.star_code ?? item.starCode;
-  return typeof raw === 'string' ? raw.trim() : '';
+  return pickItemStarCode(item);
 }
 
 export function getItemAuthorUid(item: AggregatorItem): string {
@@ -323,6 +323,12 @@ export function getItemAuthorUid(item: AggregatorItem): string {
 export function getItemAuthorName(item: AggregatorItem): string {
   const raw = item.author_name ?? item.authorName;
   return typeof raw === 'string' ? raw.trim() : '';
+}
+
+export function getWantedMatchChannel(item: AggregatorItem): 'shop' | 'consignment' | null {
+  const raw = String(item.sourceType ?? item.source_type ?? '').trim().toLowerCase();
+  if (!raw) return null;
+  return raw === 'shop' || raw === 'gelian_shop' ? 'shop' : 'consignment';
 }
 
 export function isLocalSearchChannel(channel: AggregatorChannel): boolean {

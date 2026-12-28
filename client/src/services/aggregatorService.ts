@@ -1,10 +1,10 @@
 import {
   aggregatorWindowKey, aggregatorWindowStartMs, CROP_PRICE_RANGES, isValidCropPrice, isValidStarCode,
-  normalizeStarCode, parseCropsData, type CropPrice,
+  normalizeStarCode, parseCropsData, pickItemStarCode, type CropPrice,
 } from '@/market/listingRules';
 export {
   aggregatorWindowKey, aggregatorWindowStartMs, CROP_PRICE_RANGES, isValidCropPrice,
-  isValidStarCode, normalizeStarCode, parseCropsData, type CropPrice,
+  isValidStarCode, normalizeStarCode, parseCropsData, pickItemStarCode, type CropPrice,
 } from '@/market/listingRules';
 import { getAggregatorClientToken } from './publicationStore';
 import { invoke } from '@tauri-apps/api/core';
@@ -701,8 +701,9 @@ export interface MergedVegetablePlayer { key: string; authorName: string; author
 export function mergeVegetablePlayers(items: AggregatorItem[]): MergedVegetablePlayer[] {
   const groups = new Map<string, MergedVegetablePlayer>();
   for (const item of items) {
-    const key = item.author_uid ? `uid:${item.author_uid}` : item.star_code ? `star:${item.star_code}` : `item:${item.id}`;
-    const group = groups.get(key) ?? { key, authorName: item.author_name ?? '', authorUid: item.author_uid ?? '', starCode: item.star_code ?? '', crops: [], items: [] };
+    const starCode = pickItemStarCode(item);
+    const key = item.author_uid ? `uid:${item.author_uid}` : starCode ? `star:${starCode}` : `item:${item.id}`;
+    const group = groups.get(key) ?? { key, authorName: item.author_name ?? '', authorUid: item.author_uid ?? '', starCode, crops: [], items: [] };
     group.crops.push(...vegetablePrices(item));
     group.items.push(item); groups.set(key, group);
   }

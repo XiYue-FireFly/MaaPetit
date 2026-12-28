@@ -6,7 +6,8 @@
 //! disabled and HTTP 5xx or ambiguous replies remain `unknown`.
 
 use super::submission::{
-    before_deadline, delivery_client, request_deadline, send_request, Deadline, Failure, Progress,
+    delivery_client, read_bounded, request_deadline, send_request, BoundedReadError, Deadline,
+    Failure, Progress,
 };
 use super::{
     report_reqwest_error, DeliveryCode, DeliveryPhase, NotificationOperation, RequestStage,
@@ -166,7 +167,7 @@ impl Bark {
                 "bark_rate_limited http_status=429 retry_after={}",
                 retry_after.map_or_else(|| "-".to_string(), |s| s.to_string())
             );
-            let failure = rate_limited(retry_after);
+            let failure = rate_limited(retry_after, "HTTP 429");
             progress
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -252,7 +253,7 @@ fn verify_receipt(bytes: &[u8], retry_after: Option<u64>) -> Result<(), Failure>
         return Ok(());
     }
     if receipt.code == 429 {
-        return Err(rate_limited(retry_after));
+        return Err(rate_limited(retry_after, "错误码 429"));
     }
     if (400..500).contains(&receipt.code) {
         return Err(rejected_code(receipt.code as u16));
@@ -261,28 +262,20 @@ fn verify_receipt(bytes: &[u8], retry_after: Option<u64>) -> Result<(), Failure>
 }
 
 async fn read_receipt(mut response: reqwest::Response, end: Deadline) -> Result<Vec<u8>, Failure> {
-    let mut bytes = Vec::new();
-    while let Some(chunk) = before_deadline(end, response.chunk())
-        .await?
-        .map_err(|error| {
-            report_reqwest_error(
-                OPERATION,
-                RequestStage::ResponseRead,
-                &error,
-                Some(response.status().as_u16()),
-            );
-            (
-                DeliveryCode::ResponseReadFailed,
-                "无法读取 Bark 响应".to_string(),
-            )
-        })?
-    {
-        if chunk.len() > RECEIPT_MAX_BYTES - bytes.len() {
-            return Err(unconfirmed());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+    let status = response.status().as_u16();
+    read_bounded(&mut response, end, RECEIPT_MAX_BYTES)
+        .await
+        .map_err(|err| match err {
+            BoundedReadError::Timeout(failure) => failure,
+            BoundedReadError::Read(error) => {
+                report_reqwest_error(OPERATION, RequestStage::ResponseRead, &error, Some(status));
+                (
+                    DeliveryCode::ResponseReadFailed,
+                    "无法读取 Bark 响应".to_string(),
+                )
+            }
+            BoundedReadError::Oversized => unconfirmed(),
+        })
 }
 
 fn retry_after_seconds(headers: &reqwest::header::HeaderMap) -> Option<u64> {
@@ -292,12 +285,12 @@ fn retry_after_seconds(headers: &reqwest::header::HeaderMap) -> Option<u64> {
         .and_then(|value| value.trim().parse::<u64>().ok())
 }
 
-fn rate_limited(retry_after: Option<u64>) -> Failure {
+fn rate_limited(retry_after: Option<u64>, label: &str) -> Failure {
     let message = match retry_after {
         Some(seconds) if seconds > 0 => {
-            format!("Bark 请求过于频繁，请在 {seconds} 秒后重试（HTTP 429）。")
+            format!("Bark 请求过于频繁，请在 {seconds} 秒后重试（{label}）。")
         }
-        _ => "Bark 请求过于频繁，请稍后重试（HTTP 429）。".to_string(),
+        _ => format!("Bark 请求过于频繁，请稍后重试（{label}）。"),
     };
     (DeliveryCode::BarkRateLimited, message)
 }
