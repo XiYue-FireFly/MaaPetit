@@ -781,10 +781,10 @@ export default {
     tomorrow: 'Ngày mai',
   },
   common: {
-    gameLanguageRequired: "Game cần 简体中文",
+    gameLanguageRequired: "Game cần tiếng Trung giản thể",
     gameLanguageChineseText: "Nhận diện chữ Trung",
     gameLanguageChineseTextHint: "Tính năng đọc chữ Trung trong game. Chưa kiểm thử với các ngôn ngữ khác.",
-    albumGameLanguageInstructions: "Đổi ngôn ngữ game sang tiếng Trung giản thể (简体中文), mở trang chính Bộ Sưu Tập và giữ nhóm mặc định.",
+    albumGameLanguageInstructions: "Đổi ngôn ngữ game sang tiếng Trung giản thể, mở trang chính Bộ Sưu Tập và giữ nhóm mặc định.",
     retry: "Thử lại",
     more: "Thêm",
     backToTasks: "Quay lại danh sách tác vụ",
