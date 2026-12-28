@@ -301,7 +301,7 @@ export function DesktopAppShell({
           data-nav-collapsed={sidebarCollapsed ? 'true' : 'false'}
         >
           <DesktopSidebar dialogueHotkey={dialogueHotkey} />
-          <main ref={mainRef} className="flex-1 min-w-0 flex flex-col bg-bg-canvas overflow-hidden relative">
+          <main ref={mainRef} className="flex-1 min-w-0 flex flex-col bg-bg-canvas md:bg-transparent overflow-hidden relative">
             {renderMainRoute()}
             <Suspense fallback={currentPage === 'crop' ? loadingFallback : null}>
               {visitedWorkbenches.crop && (

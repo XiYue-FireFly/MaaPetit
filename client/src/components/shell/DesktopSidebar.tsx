@@ -321,19 +321,15 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
         </span>
       </FloatingScroll>
 
-      {/* Keep the footer out of its own stacking context so the selection highlight can sweep
-          over the connection surface; its contents lift themselves above the indicator. */}
-      <div className="shrink-0 px-3 pt-1 pb-3 flex flex-col gap-1">
+      {/* Direction B readable game connection status card + utility actions */}
+      <div className="shrink-0 px-3 pt-1 pb-3 flex flex-col gap-1.5">
         <div className="relative z-[1] flex flex-wrap items-center gap-1 empty:hidden">
           {tauriRuntime && <TopBarUpdateIndicator placement="sidebar" />}
           <IntegrityBadge />
         </div>
-        <div className={clsx(
-          'relative z-[1] grid justify-items-center',
-          collapsed ? 'grid-cols-1 gap-1' : 'grid-cols-[repeat(4,minmax(0,2rem))] justify-between',
-        )}>
+        <div className="mp-conn-card relative z-[1]">
           <Tooltip
-            content={connectionPill.label}
+            content={collapsed ? connectionPill.label : undefined}
             className={connectPopoverOpen ? 'hidden' : undefined}
           >
             <button
@@ -345,24 +341,36 @@ export function DesktopSidebar({ dialogueHotkey }: { dialogueHotkey: string }) {
               aria-expanded={connectPopoverOpen}
               aria-label={connectionPill.label}
               className={clsx(
-                'relative size-8 max-w-full rounded-md inline-flex items-center justify-center',
+                'relative w-full rounded-md flex items-center text-left',
+                collapsed ? 'size-8 justify-center' : 'h-8 px-2 gap-2',
                 'mp-nav-conn',
                 connectionPill.className,
               )}
             >
-              <Gamepad2 className="size-[18px]" aria-hidden="true" />
-              <span
-                aria-hidden="true"
-                className={clsx('absolute top-1 right-1 size-[7px] rounded-full ring-2 ring-bg-chrome', connectionPill.dotClassName)}
-              />
+              <span className="relative inline-flex shrink-0 items-center justify-center">
+                <Gamepad2 className="size-[17px]" aria-hidden="true" />
+                <span
+                  aria-hidden="true"
+                  className={clsx(
+                    'absolute -top-0.5 -right-0.5 size-[7px] rounded-full ring-2 ring-bg-panel',
+                    connectionPill.dotClassName,
+                  )}
+                />
+              </span>
+              <span className="mp-nav-fade flex-1 min-w-0 truncate text-caption font-semibold text-text-primary">
+                {connectionPill.label}
+              </span>
             </button>
           </Tooltip>
           {tauriRuntime && (
-            <>
+            <div className={clsx(
+              'grid justify-items-center',
+              collapsed ? 'grid-cols-1 gap-1' : 'grid-cols-3 gap-1 pt-0.5 border-t border-border/70',
+            )}>
               <IslandToolbarButton />
               <MinimapToolbarButtons placement="sidebar" collapsed={collapsed} />
               <WindowPinControl collapsed={collapsed} />
-            </>
+            </div>
           )}
         </div>
         <div className={clsx('flex gap-1', collapsed && 'flex-col')}>
