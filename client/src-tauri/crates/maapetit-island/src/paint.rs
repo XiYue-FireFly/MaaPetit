@@ -2386,7 +2386,7 @@ fn draw_species_panel(
         color(muted, 0.14),
         color(muted, 0.10),
     );
-    let total_count: u64 = sp.counts.iter().sum();
+    let total_count = sp.total_catches.max(sp.counts.iter().sum());
     if total_count > 0 {
         let seg_grads = [
             (fuchsia, fuchsia_hi),
@@ -2671,7 +2671,7 @@ fn draw_species_rarity_rates(
     } else {
         sp.counts[2]
     };
-    let radiant_n = sp.counts[0];
+    let radiant_n = sp.radiant_total.max(sp.counts[0]);
     let pct_str = |n: u64| -> String {
         if total_count > 0 {
             format!("{:.1}%", ((n as f64 / total_count as f64) * 100.).min(100.))

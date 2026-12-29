@@ -620,6 +620,7 @@ class _BeachRun:
         *,
         pier_segmenter: CoastalSegmenterAI | None = None,
         harvest_tracker: HarvestSessionTracker | None = None,
+        maa_task_id: int | None = None,
         summary_path: Path | None = None,
         screenshot_dir: Path | None = None,
     ) -> None:
@@ -723,6 +724,7 @@ class _BeachRun:
                     "shore",
                     mode="beachcombing",
                     meta={
+                        "maa_task_id": maa_task_id,
                         "target_mode": options.target_mode,
                         "patrol_direction": options.patrol_direction,
                         "max_catches": options.max_catches,
@@ -764,10 +766,10 @@ class _BeachRun:
     def _sync_harvest_meta(self) -> None:
         tracker = self._harvest_stats
         meta = getattr(tracker, "meta", None)
-        if not isinstance(meta, dict):
+        if tracker is None or not isinstance(meta, dict):
             return
-        meta["attempts"] = self.attempts
-        meta["unconfirmed"] = self.unconfirmed
+        tracker.sync_beachcombing_counts(self.attempts, self.unconfirmed)
+        meta = tracker.meta
         meta["max_catches"] = self.options.max_catches
         if self.patrol_dir in ("ccw", "cw"):
             meta["patrol_direction"] = self.patrol_dir
@@ -1559,6 +1561,7 @@ class _BeachRun:
             if expired.number == self.attempts:
                 self._late_clamp = expired
             self.unconfirmed += 1
+            self._sync_harvest_meta()
             if save:
                 self._save_summary("running")
             self.rt.log(f"赶海第 {expired.number} 次出钳未确认收获（已过 {now - expired.issued:.2f} 秒）。")
@@ -1715,6 +1718,7 @@ class _BeachRun:
         # still lets _observe_clamps() / _expire_clamps() settle it.
         self._register_clamp(frame, target)
         # Persist the input before confirmation, even if focus is lost immediately.
+        self._sync_harvest_meta()
         self._save_summary("running")
         self._emit_hud(
             "clamping",
@@ -2606,6 +2610,8 @@ class _BeachRun:
                 "y": round(target.center[1]),
                 "claw_warning": lobster_warning(target) is not None,
                 "cautious": entry_strategy.cautious,
+                "dist_px": None,
+                "move_mode": None,
             },
             clear_timer=True,
             force=True,
@@ -4551,6 +4557,7 @@ class BeachcombingAction(CustomAction):
             options,
             network,
             pier_segmenter=pier_segmenter,
+            maa_task_id=getattr(getattr(argv, "task_detail", None), "task_id", None),
             summary_path=data_directory(app_root()) / "cache" / "beachcombing-last-run.json",
             screenshot_dir=data_directory(app_root()) / "debug" / "beachcombing",
         ).run()

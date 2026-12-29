@@ -13,6 +13,8 @@ describe('native island configuration', () => {
     expect(words.beachClampOrdinal).toContain('{{n}}');
     expect(Object.keys(prices).length).toBeGreaterThan(100);
     expect(prices['蓝带荷包鱼'].prices).toHaveLength(3);
+    expect(prices['黄金突额隆头鱼'].book).toBe(192);
+    expect(prices['黄金突额隆头鱼']).toEqual(prices['金黄突额隆头鱼']);
     expect(Object.keys(shorePrices).length).toBeGreaterThan(50);
     expect(Object.values(shorePrices)[0].prices).toHaveLength(3);
   });

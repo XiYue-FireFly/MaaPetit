@@ -886,6 +886,12 @@ fn tiny_anchor_and_hidpi_200_percent_drawer_do_not_suspend_host() {
         .is_ok());
     assert!(host.retry_at.is_none() && !host.rebuild_attempted);
 
+    let short = ScreenRect { right: 800, bottom: 70, ..tiny };
+    let mut drawer = business::frame(&fixture("fish", "light")).unwrap();
+    drawer.height = 542;
+    assert!(host.show(drawer, short, None, false, false, |_, _, _| (0, 0)).is_ok());
+    assert!(host.popup.is_none() && host.retry_at.is_none());
+
     // 200% HiDPI expanded drawer (484*2 = 968, 520*2 = 1040) must remain valid.
     let mut hidpi = business::frame(&fixture("fish", "aurora")).unwrap();
     hidpi.width = 968;

@@ -721,6 +721,43 @@ class ResidentHarvestWatcherTests(unittest.TestCase):
 
 
 class HarvestLedgerTests(unittest.TestCase):
+    def test_beachcombing_splits_at_reset_and_retries_the_previous_day(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "maapetit.agent.harvest_stats.run_plan_id", return_value="queue"
+        ):
+            root = Path(tmp)
+            start = datetime(2026, 12, 13, 5, 59, 59, tzinfo=timezone(timedelta(hours=8)))
+            elapsed = 0.0
+            tracker = HarvestSessionTracker(
+                "shore", mode="beachcombing", root=root, meta={"maa_task_id": 42},
+                clock=lambda: elapsed, now_dt=lambda: start + timedelta(seconds=elapsed),
+            )
+            tracker.sync_beachcombing_counts(2, 1)
+            first = tracker.record_catch("椰子螺")
+            elapsed = 2.0
+            tracker.sync_beachcombing_counts(3, 1)
+            with patch("maapetit.agent.harvest_stats.try_upsert_harvest_session", return_value=False):
+                second = tracker.record_catch("海胆")
+            self.assertNotEqual(first[1], second[1])
+            self.assertTrue(tracker.finish())
+            doc = json.loads(harvest_stats_path(root, "default").read_text(encoding="utf-8"))
+            days = doc["kinds"]["shore"]["days"]
+            old = days["2026-12-12"]["sessions"][0]
+            new = days["2026-12-13"]["sessions"][0]
+            self.assertEqual(old["species"], {"椰子螺": 1})
+            self.assertEqual(new["species"], {"海胆": 1})
+            self.assertEqual(old["ended_at"], new["started_at"])
+            self.assertEqual((old["meta"]["attempts"], new["meta"]["attempts"]), (2, 1))
+            self.assertEqual((old["meta"]["unconfirmed"], new["meta"]["unconfirmed"]), (1, 0))
+            for row, hour in [(old, "05"), (new, "06")]:
+                self.assertEqual(row["duration_secs"], 1)
+                self.assertEqual(row["status"], "completed")
+                self.assertEqual(row["hourly"][hour]["catches"], 1)
+                self.assertEqual(row["meta"]["maa_run_id"], "queue")
+                self.assertEqual(row["meta"]["maa_task_id"], 42)
+
     def test_assist_fishing_catch_flushes_after_reel_is_counted_in_memory(self) -> None:
         from unittest.mock import patch
 

@@ -46,8 +46,8 @@ export function islandResources(lang: ReturnType<typeof uiLanguage>) {
   const prices = Object.fromEntries([...MATERIAL_PRICES.filter(e => e.category === 'aquatic').map(e => e.name),
     '黄金突额隆头鱼', '云果的草鱼'].flatMap(name => {
     const info = lookupFishPriceInfo(name);
-    return info ? [[name, { name: localizedCreatureName(name, lang) || name,
-      prices: info.sellPrices, rarity: info.rarity, soup: info.soupEligible, book: lookupFishHandbookPrice(name) }]] : [];
+    return info ? [[name, { name: localizedCreatureName(info.canonicalName, lang) || info.canonicalName,
+      prices: info.sellPrices, rarity: info.rarity, soup: info.soupEligible, book: lookupFishHandbookPrice(info.canonicalName) }]] : [];
   }));
   const shorePrices = Object.fromEntries(
     MATERIAL_PRICES.filter(e => e.category === 'coastal').flatMap(e => {

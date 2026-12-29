@@ -114,12 +114,14 @@ pub(in crate::commands::overlay) fn tick(
         host.release_surface();
         return Some(o.watch_harvest);
     };
-    if !o.preview || host.input.preview_nonce != o.preview_reset_nonce {
-        host.input.preview_pos = None;
+    if host.placement.sync(o) {
+        // Don't finish an old press using a new coordinate system or preview policy.
+        if let Some(popup) = &host.popup {
+            host.input.cancel(popup.hwnd());
+        }
+        host.last = None;
     }
-    host.input.preview_nonce = o.preview_reset_nonce;
-    host.input.preview = o.preview;
-    let preview = host.input.preview_pos;
+    let anchors = host.placement.anchors();
     let anchor = if o.is_desktop_mode() {
         let point = o
             .desktop_custom_x
@@ -184,13 +186,14 @@ pub(in crate::commands::overlay) fn tick(
             avoid,
             o.anti_capture,
             allow_hover_expand,
-            |w, h, s| {
-                model::compute_fishing_anchor_position(rect, w, h, s, o, preview, None, None)
-            },
+            |w, h, s| anchors.position(o, rect, w, h, s),
         )
         .is_err()
     {
         host.presentation_failed();
+    }
+    if let Some((frame, _)) = &host.last {
+        host.placement.measured(frame.width, host.scale);
     }
     host.send(app, false, o.is_desktop_mode(), rect);
     Some(o.watch_harvest || (host.last.is_some() && o.harvest.is_none()))
@@ -227,7 +230,7 @@ fn compose(
         host.input.sync_collapse_mode(&o.island_collapse_mode);
         host.input.sync_fishing(
             o.fishing_active,
-            o.island_auto_expand_on_fishing,
+            scene == "fish" && o.island_auto_expand_on_fishing,
             f.locked,
             &o.island_collapse_mode,
         );

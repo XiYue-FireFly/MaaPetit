@@ -102,6 +102,7 @@ pub struct VersionCard {
 #[serde(default)]
 pub struct StrategyPanel {
     pub scopes: Vec<String>,
+    pub scope_ids: Vec<u32>,
     pub scope: usize,
     pub views: Vec<String>,
     pub view: usize,
@@ -158,6 +159,8 @@ pub struct SpeciesPanel {
     pub summary: String,
     pub filters: [String; 4],
     pub counts: [u64; 4],
+    pub total_catches: u64,
+    pub radiant_total: u64,
     pub gold_total: u64,
     pub purple_total: u64,
     pub filter: u8,
@@ -415,6 +418,8 @@ mod tests {
                 summary: "合计 33条 · ≈6,420".into(),
                 filters: ["全部".into(), "金".into(), "紫".into(), "焕彩".into()],
                 counts: [1, 3, 9, 20],
+                total_catches: 33,
+                radiant_total: 1,
                 gold_total: 4,
                 purple_total: 9,
                 filter: 0,

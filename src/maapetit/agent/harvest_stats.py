@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping
+from copy import copy
 from datetime import datetime, timedelta
 import json
 from pathlib import Path
@@ -29,7 +30,7 @@ from maapetit.agent.creature_catalog import (
     resolve_creature_rarity,
 )
 from maapetit.agent.client_events import CatchTiming, emit_harvest_session_committed
-from maapetit.agent.daily.clock import server_day_key, server_now
+from maapetit.agent.daily.clock import next_daily_reset, server_day_key, server_day_start, server_now
 from maapetit.agent.file_io import write_json
 from maapetit.agent.fish_rarity import RARE_TIERS
 from maapetit.agent.stats_accounts import (
@@ -792,11 +793,15 @@ class HarvestSessionTracker(SessionProgress):
         self._clock = clock if clock is not None else time.monotonic
         self._now_dt_fn = now_dt if now_dt is not None else server_now
 
-        cur_dt = server_now(self._now_dt_fn())
+        self._previous_day: HarvestSessionTracker | None = None
+        self._attempt_offset = self._unconfirmed_offset = 0
+        self._begin_day(self._now_dt(), self._clock())
+
+    def _begin_day(self, cur_dt: datetime, start_clock: float) -> None:
         self.day_key = server_day_key(cur_dt)
         self.started_at = cur_dt.isoformat(timespec="seconds")
-        super().__init__(self.kind)
-        self._start_clock = self._clock()
+        self._start_session(self.kind)
+        self._start_clock = start_clock
         self._last_hourly_clock = self._start_clock
         self._last_hourly_dt = cur_dt
 
@@ -814,9 +819,34 @@ class HarvestSessionTracker(SessionProgress):
     def _now_dt(self) -> datetime:
         return server_now(self._now_dt_fn())
 
-    def _advance_hourly_time(self, now_dt: datetime | None = None) -> datetime:
+    def _rollover_beachcombing(self, now: datetime) -> None:
+        if self.mode != "beachcombing" or server_day_key(now) <= self.day_key:
+            return
+        end = next_daily_reset(self._last_hourly_dt)
+        start = server_day_start(now)
+        clock = self._clock()
+        elapsed = max(0.0, clock - self._last_hourly_clock)
+        wall = (now - self._last_hourly_dt).total_seconds()
+        before = elapsed * (end - self._last_hourly_dt).total_seconds() / wall
+        after = elapsed * (now - start).total_seconds() / wall
+        self._advance_hourly_time(end, self._last_hourly_clock + before)
+        # Keep the closed counters intact until their write succeeds. _begin_day
+        # allocates fresh collections, while the run, task and account stay bound.
+        self._previous_day = copy(self)
+        self.meta = self.meta.copy()
+        self._attempt_offset += self.meta.get("attempts", 0)
+        self._unconfirmed_offset += self.meta.get("unconfirmed", 0)
+        self.meta.update(attempts=0, unconfirmed=0)
+        self._begin_day(start, clock - after)
+
+    def sync_beachcombing_counts(self, attempts: int, unconfirmed: int) -> None:
+        self._rollover_beachcombing(self._now_dt())
+        self.meta["attempts"] = max(0, attempts - self._attempt_offset)
+        self.meta["unconfirmed"] = max(0, unconfirmed - self._unconfirmed_offset)
+
+    def _advance_hourly_time(self, now_dt: datetime | None = None, clock: float | None = None) -> datetime:
         cur_dt = server_now(now_dt if now_dt is not None else self._now_dt())
-        cur_clock = self._clock()
+        cur_clock = self._clock() if clock is None else clock
         delta_active = max(0.0, cur_clock - self._last_hourly_clock)
         prev_dt = self._last_hourly_dt
         self._last_hourly_clock = cur_clock
@@ -866,9 +896,6 @@ class HarvestSessionTracker(SessionProgress):
             if c > 0 or s > 0:
                 snapshot[key] = {"catches": c, "active_secs": s}
         return snapshot
-
-    def _elapsed_secs(self) -> int:
-        return max(1, int(round(self._clock() - self._start_clock)))
 
     def matches_activity(self, session_id: str, revision: int) -> bool:
         if self.committed is None or self.session_id != session_id:
@@ -929,8 +956,10 @@ class HarvestSessionTracker(SessionProgress):
         meta: Mapping[str, Any] | None = None,
         timing: CatchTiming | None = None,
     ) -> tuple[str, str]:
+        now = self._now_dt()
+        self._rollover_beachcombing(now)
         self._note_catch(timing)
-        cur_dt = self._advance_hourly_time()
+        cur_dt = self._advance_hourly_time(now)
         clean_name = str(species_name or "").strip()[:24]
         self.catches += 1
         self._hourly_catches[f"{cur_dt.hour:02d}"] += 1
@@ -960,7 +989,7 @@ class HarvestSessionTracker(SessionProgress):
             "radiant": bool(is_radiant),
             "is_new": bool(is_new),
         }
-        self.flush(force=True)
+        self._write_session(time.monotonic(), "running", "", None)
         return self.day_key, self.session_id
 
     def upgrade_recent_catch(
@@ -1010,7 +1039,18 @@ class HarvestSessionTracker(SessionProgress):
         now_m = time.monotonic()
         if not force and (now_m - self._last_flush_mono) < self.min_flush_interval_s:
             return False
-        self._advance_hourly_time()
+        now = self._now_dt()
+        self._rollover_beachcombing(now)
+        self._advance_hourly_time(now)
+        return self._write_session(now_m, status, stop_reason, ended_at)
+
+    def _write_session(self, now_m: float, status: str, stop_reason: str, ended_at: str | None) -> bool:
+        if self._previous_day is not None:
+            previous = self._previous_day
+            end = previous._last_hourly_dt.isoformat(timespec="seconds")
+            if not previous._write_session(now_m, "completed", "跨日切换", end):
+                return False
+            self._previous_day = None
         committed: dict[str, Any] = {}
         details = _sanitize_meta(self.meta)
         details.pop("maa_run_id", None)
@@ -1027,7 +1067,7 @@ class HarvestSessionTracker(SessionProgress):
             gold_rarity_catches=self.gold_rarity_catches,
             radiant_catches=self.radiant_catches,
             new_catches=self.new_catches,
-            duration_secs=self._elapsed_secs(),
+            duration_secs=max(1, int(round(self._last_hourly_clock - self._start_clock))),
             status=status,
             stop_reason=stop_reason,
             species=self.species,
@@ -1056,6 +1096,6 @@ class HarvestSessionTracker(SessionProgress):
             return False
         if meta:
             self.meta.update(meta)
-        ended_iso = datetime.now().astimezone().isoformat(timespec="seconds")
+        ended_iso = self._now_dt().isoformat(timespec="seconds")
         self._finished = self.flush(force=True, status=status, stop_reason=stop_reason, ended_at=ended_iso)
         return self._finished
