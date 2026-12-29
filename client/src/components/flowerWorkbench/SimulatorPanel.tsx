@@ -18,7 +18,7 @@ import { SelectDropdown } from '../ui/SelectDropdown';
 import { GardenCanvas, GardenDiagnostics } from './GardenCanvas';
 import { SimulatorControls, type StockControls } from './SimulatorControls';
 import { YieldPanel } from './YieldPanel';
-import type { FlowerPlanModel } from './useFlowerPlan';
+import type { FlowerPlanModel } from '@/features/flower/useFlowerPlan';
 import type { GardenView } from './useGardenView';
 
 const CUSTOM_GARDEN_SIZE_OPTIONS = Array.from(

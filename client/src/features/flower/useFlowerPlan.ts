@@ -1,3 +1,4 @@
+import { resizeGarden } from './resizeGarden';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
 import { getInventoryLayoutInputs, MAX_FLOWER_STOCK, type FlowerInventory } from '@/utils/flowerBoard';
@@ -150,16 +151,8 @@ export function useFlowerPlan(
     updatePlan, reSolve, chooseRecipe, applyStoredMaxFlowerCount,
   ]);
 
-  const handleResizeCustomGarden = (nextRows: number, nextCols: number) => {
-    const rows = Math.max(CUSTOM_GARDEN_MIN_SIZE, Math.min(CUSTOM_GARDEN_MAX_SIZE, nextRows));
-    const cols = Math.max(CUSTOM_GARDEN_MIN_SIZE, Math.min(CUSTOM_GARDEN_MAX_SIZE, nextCols));
-    const next = new Array<boolean>(rows * cols).fill(false);
-    for (let y = 0; y < Math.min(rows, customRows); y++) {
-      for (let x = 0; x < Math.min(cols, customCols); x++) {
-        next[y * cols + x] = customObstacles[y * customCols + x];
-      }
-    }
-    reSolve({ customRows: rows, customCols: cols, customObstacles: next });
+  const handleResizeCustomGarden = (rows: number, cols: number) => {
+    setPlan(prev => resizeGarden(prev, rows, cols));
   };
   const handleEnterCustomFromSolved = (rows: number, cols: number, cells: readonly (FlowerPlantCell | null)[]) => {
     const custom = customFlowerPlan(rows, cols, cells);

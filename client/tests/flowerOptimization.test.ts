@@ -1,3 +1,4 @@
+import { useFlowerPlan, loadInitialFlowerPlan } from '@/features/flower/useFlowerPlan';
 import { act, createElement } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -530,4 +531,31 @@ it('hides inactive floor warnings with their controls when the worker fails', ()
   expect(dom.document.body.textContent).toContain(i18n.t('flowerWorkbench.optimizationUnavailable'));
   expect(inputs('minimum')).toHaveLength(0);
   expect(dom.document.body.textContent).not.toContain(i18n.t('flowerWorkbench.deep.reference'));
+});
+
+it('keeps hand-placed flowers on a repeated size choice and maps cells by row on resize', () => {
+  const initial = loadInitialFlowerPlan();
+  const stock = {};
+  let model!: ReturnType<typeof useFlowerPlan>;
+  function Plan() {
+    model = useFlowerPlan(initial, true, true, stock);
+    return null;
+  }
+  act(() => root.render(createElement(Plan)));
+  const flower = { family: model.plan.simFamily, color: 'orange' } as const;
+  const cells = Array(20).fill(null);
+  cells[6] = flower;
+  const obstacles = Array(20).fill(false);
+  obstacles[9] = true;
+  act(() => model.updatePlan({ manualCells: cells, customObstacles: obstacles }));
+  act(() => model.handleResizeCustomGarden(4, 5));
+  expect(model.plan.manualCells).toBe(cells);
+  act(() => model.handleResizeCustomGarden(5, 6));
+  expect(model.plan.manualCells).toHaveLength(30);
+  expect(model.plan.manualCells?.[7]).toEqual(flower);
+  expect(model.plan.customObstacles[10]).toBe(true);
+  expect(model.plan.manualCells?.[6]).toBeNull();
+  act(() => model.handleResizeCustomGarden(4, 4));
+  expect(model.plan.manualCells?.[5]).toEqual(flower);
+  expect(model.plan.customObstacles).not.toContain(true);
 });
