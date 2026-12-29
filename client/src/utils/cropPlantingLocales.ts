@@ -273,11 +273,13 @@ export const EXTRA_FERTILIZER_MATERIALS: Record<ExtraCropLocale, Record<string, 
 
 export function formatExtraMarketAdvice(
   locale: ExtraCropLocale,
-  kind: 'limit' | 'off_period' | 'high_friend' | 'high_own' | 'mid' | 'low',
+  kind: 'empty' | 'limit' | 'off_period' | 'high_friend' | 'high_own' | 'mid' | 'low',
   params: { friendPricePct: number; ownPricePct: number; sellFriendCount: number; sellOwnCount: number; friendExtraGain: number },
 ): string {
   if (locale === 'zh-TW') {
     switch (kind) {
+      case 'empty':
+        return '請輸入可出售的作物數量，再查看出貨建議。';
       case 'limit':
         return '今日菜市出貨額度已用完，剩餘作物可留待額度重新整理後再出售。';
       case 'off_period':
@@ -294,6 +296,8 @@ export function formatExtraMarketAdvice(
   }
   if (locale === 'ja') {
     switch (kind) {
+      case 'empty':
+        return '売却できる作物の数を入力すると、出荷の提案が表示されます。';
       case 'limit':
         return '本日の青果市売却上限に達しました。残りの作物は上限リセット後に売却しましょう。';
       case 'off_period':
@@ -309,6 +313,8 @@ export function formatExtraMarketAdvice(
     }
   }
   switch (kind) {
+    case 'empty':
+      return '판매할 수 있는 작물 수를 입력하면 판매 제안을 확인할 수 있어요.';
     case 'limit':
       return '오늘 채소 시장 판매 한도를 모두 사용했습니다. 남은 작물은 한도 초기화 후 판매하세요.';
     case 'off_period':
