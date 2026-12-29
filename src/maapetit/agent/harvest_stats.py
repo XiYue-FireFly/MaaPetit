@@ -556,6 +556,7 @@ def upsert_harvest_session(
     account_key: str = "default",
     _committed: dict[str, Any] | None = None,
     _revision_floor: int = 0,
+    _active_session_key: tuple[str, str] | None = None,
 ) -> bool:
     if kind not in VALID_KINDS:
         return False
@@ -638,7 +639,11 @@ def upsert_harvest_session(
             sessions.append(entry)
         day_doc["sessions"] = sessions
         days[day_key] = day_doc
-        active_key = (day_key, str(session_id)) if entry["status"] == "running" else None
+        active_key = (
+            (day_key, str(session_id))
+            if entry["status"] == "running"
+            else _active_session_key
+        )
         touched_days = reconcile_running_sessions(
             days, active_session_key=active_key, interrupted_reason="异常中断",
         )
@@ -794,7 +799,8 @@ class HarvestSessionTracker(SessionProgress):
         self._now_dt_fn = now_dt if now_dt is not None else server_now
 
         self._previous_day: HarvestSessionTracker | None = None
-        self._attempt_offset = self._unconfirmed_offset = 0
+        self._previous_day_dirty = False
+        self._last_catch_session_id: str | None = None
         self._begin_day(self._now_dt(), self._clock())
 
     def _begin_day(self, cur_dt: datetime, start_clock: float) -> None:
@@ -822,27 +828,77 @@ class HarvestSessionTracker(SessionProgress):
     def _rollover_beachcombing(self, now: datetime) -> None:
         if self.mode != "beachcombing" or server_day_key(now) <= self.day_key:
             return
+        if self._previous_day is not None and self._previous_day_dirty:
+            self._flush_previous_day(time.monotonic())
         end = next_daily_reset(self._last_hourly_dt)
         start = server_day_start(now)
         clock = self._clock()
         elapsed = max(0.0, clock - self._last_hourly_clock)
         wall = (now - self._last_hourly_dt).total_seconds()
-        before = elapsed * (end - self._last_hourly_dt).total_seconds() / wall
-        after = elapsed * (now - start).total_seconds() / wall
+        if wall > 0.0:
+            before = elapsed * max(0.0, (end - self._last_hourly_dt).total_seconds()) / wall
+            after = elapsed * max(0.0, (now - start).total_seconds()) / wall
+        else:
+            before = 0.0
+            after = elapsed
         self._advance_hourly_time(end, self._last_hourly_clock + before)
-        # Keep the closed counters intact until their write succeeds. _begin_day
-        # allocates fresh collections, while the run, task and account stay bound.
-        self._previous_day = copy(self)
+        # Keep the closed day intact so in-flight or late clamps issued before the
+        # reset still settle on their origin day, and retry if disk writes fail.
+        previous = copy(self)
+        previous._previous_day = None
+        previous._previous_day_dirty = False
+        self._previous_day = previous
+        self._previous_day_dirty = True
         self.meta = self.meta.copy()
-        self._attempt_offset += self.meta.get("attempts", 0)
-        self._unconfirmed_offset += self.meta.get("unconfirmed", 0)
         self.meta.update(attempts=0, unconfirmed=0)
         self._begin_day(start, clock - after)
 
-    def sync_beachcombing_counts(self, attempts: int, unconfirmed: int) -> None:
-        self._rollover_beachcombing(self._now_dt())
-        self.meta["attempts"] = max(0, attempts - self._attempt_offset)
-        self.meta["unconfirmed"] = max(0, unconfirmed - self._unconfirmed_offset)
+    def _resolve_session(self, session_id: str | None) -> HarvestSessionTracker:
+        if (
+            session_id is not None
+            and self._previous_day is not None
+            and self._previous_day.session_id == session_id
+        ):
+            return self._previous_day
+        return self
+
+    def _flush_previous_day(self, now_m: float) -> bool:
+        previous = self._previous_day
+        if previous is None or not self._previous_day_dirty:
+            return True
+        end = previous._last_hourly_dt.isoformat(timespec="seconds")
+        active_key = None if self._finished else (self.day_key, self.session_id)
+        if not previous._write_session(
+            now_m, "completed", "跨日切换", end, active_session_key=active_key
+        ):
+            return False
+        self._previous_day_dirty = False
+        return True
+
+    def record_clamp_attempt(self) -> tuple[str, str]:
+        now = self._now_dt()
+        self._rollover_beachcombing(now)
+        self.meta["attempts"] = int(self.meta.get("attempts", 0)) + 1
+        return self.day_key, self.session_id
+
+    def record_clamp_unconfirmed(self, *, session_id: str | None = None) -> tuple[str, str]:
+        now = self._now_dt()
+        self._rollover_beachcombing(now)
+        target = self._resolve_session(session_id)
+        target.meta["unconfirmed"] = int(target.meta.get("unconfirmed", 0)) + 1
+        if target is not self:
+            self._previous_day_dirty = True
+            self._flush_previous_day(time.monotonic())
+        return target.day_key, target.session_id
+
+    def reopen_clamp_unconfirmed(self, *, session_id: str | None = None) -> tuple[str, str]:
+        now = self._now_dt()
+        self._rollover_beachcombing(now)
+        target = self._resolve_session(session_id)
+        target.meta["unconfirmed"] = max(0, int(target.meta.get("unconfirmed", 0)) - 1)
+        if target is not self:
+            self._previous_day_dirty = True
+        return target.day_key, target.session_id
 
     def _advance_hourly_time(self, now_dt: datetime | None = None, clock: float | None = None) -> datetime:
         cur_dt = server_now(now_dt if now_dt is not None else self._now_dt())
@@ -955,42 +1011,54 @@ class HarvestSessionTracker(SessionProgress):
         is_new: bool = False,
         meta: Mapping[str, Any] | None = None,
         timing: CatchTiming | None = None,
+        session_id: str | None = None,
     ) -> tuple[str, str]:
         now = self._now_dt()
         self._rollover_beachcombing(now)
-        self._note_catch(timing)
-        cur_dt = self._advance_hourly_time(now)
+        target = self._resolve_session(session_id)
+        target._note_catch(timing)
+        if target is self:
+            cur_dt = self._advance_hourly_time(now)
+        else:
+            # Attribute late confirmation to the origin day's closing second/hour.
+            cur_dt = target._last_hourly_dt - timedelta(seconds=1)
         clean_name = str(species_name or "").strip()[:24]
-        self.catches += 1
-        self._hourly_catches[f"{cur_dt.hour:02d}"] += 1
+        target.catches += 1
+        target._hourly_catches[f"{cur_dt.hour:02d}"] += 1
         if is_new:
-            self.new_catches += 1
+            target.new_catches += 1
         if is_radiant:
-            self.radiant_catches += 1
+            target.radiant_catches += 1
             if clean_name:
-                self.radiant_species[clean_name] += 1
+                target.radiant_species[clean_name] += 1
         if clean_name:
-            self.species[clean_name] += 1
+            target.species[clean_name] += 1
         resolved = resolve_creature_rarity(clean_name or None, rarity) or "normal"
         if resolved == "gold":
-            self.gold_rarity_catches += 1
+            target.gold_rarity_catches += 1
             if clean_name:
-                self.species_rarity[clean_name] = "gold"
+                target.species_rarity[clean_name] = "gold"
         elif resolved == "purple":
-            self.purple_catches += 1
-            if clean_name and self.species_rarity.get(clean_name) != "gold":
-                self.species_rarity[clean_name] = "purple"
+            target.purple_catches += 1
+            if clean_name and target.species_rarity.get(clean_name) != "gold":
+                target.species_rarity[clean_name] = "purple"
         if meta:
-            self.meta.update(meta)
-        self.last_catch = {
+            target.meta.update(meta)
+        target.last_catch = {
             "time": cur_dt.isoformat(timespec="seconds"),
             "name": clean_name,
             "rarity": resolved,
             "radiant": bool(is_radiant),
             "is_new": bool(is_new),
         }
-        self._write_session(time.monotonic(), "running", "", None)
-        return self.day_key, self.session_id
+        self._last_catch_session_id = target.session_id
+        now_m = time.monotonic()
+        if target is self:
+            self._write_session(now_m, "running", "", None)
+        else:
+            self._previous_day_dirty = True
+            self._flush_previous_day(now_m)
+        return target.day_key, target.session_id
 
     def upgrade_recent_catch(
         self,
@@ -1002,24 +1070,29 @@ class HarvestSessionTracker(SessionProgress):
         """Annotate a just-recorded toast catch when its radiant/new dialogue arrives."""
         if not is_radiant and not is_new:
             return False
+        target = self._resolve_session(self._last_catch_session_id)
         clean_name = str(species_name or "").strip()[:24]
-        if not self.accepts_upgrade(None) or clean_name not in self.species:
+        if not self.accepts_upgrade(None) or clean_name not in target.species:
             return False
         changed = False
         if is_radiant:
-            self.radiant_catches += 1
+            target.radiant_catches += 1
             if clean_name:
-                self.radiant_species[clean_name] += 1
-            if self.last_catch is not None and (not clean_name or self.last_catch.get("name") == clean_name):
-                self.last_catch["radiant"] = True
+                target.radiant_species[clean_name] += 1
+            if target.last_catch is not None and (not clean_name or target.last_catch.get("name") == clean_name):
+                target.last_catch["radiant"] = True
             changed = True
         if is_new:
-            self.new_catches += 1
-            if self.last_catch is not None and (not clean_name or self.last_catch.get("name") == clean_name):
-                self.last_catch["is_new"] = True
+            target.new_catches += 1
+            if target.last_catch is not None and (not clean_name or target.last_catch.get("name") == clean_name):
+                target.last_catch["is_new"] = True
             changed = True
         if changed:
-            self.flush(force=True)
+            if target is self:
+                self.flush(force=True)
+            else:
+                self._previous_day_dirty = True
+                self._flush_previous_day(time.monotonic())
         return changed
 
     @property
@@ -1044,19 +1117,25 @@ class HarvestSessionTracker(SessionProgress):
         self._advance_hourly_time(now)
         return self._write_session(now_m, status, stop_reason, ended_at)
 
-    def _write_session(self, now_m: float, status: str, stop_reason: str, ended_at: str | None) -> bool:
-        if self._previous_day is not None:
-            previous = self._previous_day
-            end = previous._last_hourly_dt.isoformat(timespec="seconds")
-            if not previous._write_session(now_m, "completed", "跨日切换", end):
+    def _write_session(
+        self,
+        now_m: float,
+        status: str,
+        stop_reason: str,
+        ended_at: str | None,
+        *,
+        active_session_key: tuple[str, str] | None = None,
+    ) -> bool:
+        if self._previous_day is not None and self._previous_day_dirty:
+            if not self._flush_previous_day(now_m):
                 return False
-            self._previous_day = None
         committed: dict[str, Any] = {}
         details = _sanitize_meta(self.meta)
         details.pop("maa_run_id", None)
         ok = try_upsert_harvest_session(
             _committed=committed,
             _revision_floor=self.committed["revision"] if self.committed else 0,
+            _active_session_key=active_session_key,
             kind=self.kind,
             session_id=self.session_id,
             started_at=self.started_at,

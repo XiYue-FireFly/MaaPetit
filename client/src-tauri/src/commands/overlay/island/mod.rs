@@ -45,6 +45,20 @@ impl Drop for Host {
 }
 
 impl Host {
+    pub(super) fn sync_placement(&mut self, o: &super::fishing::FishingOverlayOptions) -> bool {
+        if !self.placement.sync(o) {
+            return false;
+        }
+        // Clear pointer capture, open menus, search editors and hover state before recomposing.
+        if let Some(popup) = &self.popup {
+            self.input.cancel(popup.hwnd());
+        }
+        self.input.clear_transient();
+        self.input.pending = None;
+        self.last = None;
+        true
+    }
+
     // Release on device failure or temporary loss of the game anchor.
     // Preserve analysis, paging and frozen history, never stale pointer actions.
     fn release_surface(&mut self) {

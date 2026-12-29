@@ -242,12 +242,12 @@ fn service_day_and_unambiguous_legacy_owner() {
     assert_eq!(game_day(now, None), "2026-12-19");
     assert_eq!(game_day(now + Duration::seconds(1), None), "2026-12-20");
     let mut ledger = json!({"sessions":[{"status":"running"}]});
-    assert!(owned(&ledger, "abc").is_some());
+    assert!(owned_task(&ledger, "abc", None).is_some());
     ledger["sessions"]
         .as_array_mut()
         .unwrap()
         .push(json!({"status":"running"}));
-    assert!(owned(&ledger, "abc").is_none());
+    assert!(owned_task(&ledger, "abc", None).is_none());
 }
 
 #[test]

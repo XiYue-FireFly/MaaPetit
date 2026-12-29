@@ -67,10 +67,6 @@ fn version(row: &Value) -> String {
         format!("v{raw}")
     }
 }
-pub fn owned<'a>(doc: &'a Value, run: &str) -> Option<&'a Value> {
-    owned_task(doc, run, None)
-}
-
 pub fn owned_task<'a>(doc: &'a Value, run: &str, task: Option<u64>) -> Option<&'a Value> {
     let rows = doc["sessions"].as_array()?;
     rows.iter()

@@ -107,6 +107,7 @@ pub(in crate::commands::overlay) fn tick(
         feed.clear();
         config
     };
+    host.sync_placement(o);
     let Some(mut f) =
         from_source(o, data).and_then(|(f, rows)| compose(host, Some(app), o, f, data, rows))
     else {
@@ -114,13 +115,6 @@ pub(in crate::commands::overlay) fn tick(
         host.release_surface();
         return Some(o.watch_harvest);
     };
-    if host.placement.sync(o) {
-        // Don't finish an old press using a new coordinate system or preview policy.
-        if let Some(popup) = &host.popup {
-            host.input.cancel(popup.hwnd());
-        }
-        host.last = None;
-    }
     let anchors = host.placement.anchors();
     let anchor = if o.is_desktop_mode() {
         let point = o
