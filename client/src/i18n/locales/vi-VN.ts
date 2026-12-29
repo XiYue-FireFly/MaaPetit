@@ -4873,7 +4873,8 @@ export default {
     residentAssistStatus: {
       enabled: 'Hỗ trợ thường trú đang bật',
       disabled: 'Hỗ trợ thường trú đang tắt',
-      paused: 'Hỗ trợ thường trú đang bật (tạm dừng khi chạy tác vụ)',
+      paused: 'Hỗ trợ thường trú đang bật (đang tạm dừng)',
+      pausedByTask: 'Hỗ trợ thường trú đang bật (tạm dừng khi chạy tác vụ)',
     },
     lockTooltipLocked: "Đã khóa xuyên nhấp chuột (giữ Alt trên tiêu đề để mở khóa)",
     lockTooltipSmart: "Xuyên chuột thông minh (thân xuyên chuột; nhấp để khóa toàn cửa sổ)",

@@ -4997,7 +4997,8 @@ export default {
     residentAssistStatus: {
       enabled: 'Resident Assist is on',
       disabled: 'Resident Assist is off',
-      paused: 'Resident Assist is on (paused during tasks)',
+      paused: 'Resident Assist is on (paused)',
+      pausedByTask: 'Resident Assist is on (paused during tasks)',
     },
     lockTooltipLocked: "Click-through locked (hold Alt over header to unlock)",
     lockTooltipSmart: "Smart click-through (body passes through; click to lock full window)",

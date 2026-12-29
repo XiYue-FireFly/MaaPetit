@@ -4964,7 +4964,8 @@ export default {
     residentAssistStatus: {
       enabled: '常駐アシストが有効',
       disabled: '常駐アシストが無効',
-      paused: '常駐アシストが有効（タスク中は一時停止）',
+      paused: '常駐アシストが有効（一時停止中）',
+      pausedByTask: '常駐アシストが有効（タスク中は一時停止）',
     },
     lockTooltipLocked: "全画面クリック透過をロック中（Alt を押しながらヘッダーにカーソルを合わせて解除）",
     lockTooltipSmart: "スマート透過中（本体透過・クリックで全画面透過をロック）",

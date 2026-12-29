@@ -245,11 +245,16 @@ export function resolveOverlaySyncState(input: OverlaySyncInput) {
   };
 }
 
+export type ResidentAssistDisplayStatus = 'enabled' | 'disabled' | 'paused' | 'pausedByTask';
+
 export function residentAssistStatus(
-  state: Pick<ReturnType<typeof useExplorationStore.getState>, 'enabled' | 'status'>,
-) {
+  state: Pick<ReturnType<typeof useExplorationStore.getState>, 'enabled' | 'status'> & {
+    pauseReason?: ReturnType<typeof useExplorationStore.getState>['pauseReason'];
+  },
+): ResidentAssistDisplayStatus {
   if (!state.enabled) return 'disabled';
-  return state.status === 'paused' ? 'paused' : 'enabled';
+  if (state.status !== 'paused') return 'enabled';
+  return state.pauseReason === 'task' ? 'pausedByTask' : 'paused';
 }
 
 export function shouldShowFishingOverlay(

@@ -4933,7 +4933,8 @@ export default {
     residentAssistStatus: {
       enabled: '常驻辅助已开启',
       disabled: '常驻辅助未开启',
-      paused: '常驻辅助已开启（任务中暂停）',
+      paused: '常驻辅助已开启（已暂停）',
+      pausedByTask: '常驻辅助已开启（任务中暂停）',
     },
     lockTooltipLocked: "已锁定全窗穿透（按住 Alt 悬停抬头可解锁）",
     lockTooltipSmart: "智能穿透中（主体穿透，点击锁定全窗穿透）",

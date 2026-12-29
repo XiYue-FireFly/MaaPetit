@@ -56,12 +56,16 @@ function makeInstance(
 }
 
 describe('fishing overlay visibility & active detection', () => {
-  it('follows the assist switch through task pauses, resumption and shutdown', () => {
-    expect(residentAssistStatus({ enabled: false, status: 'off' })).toBe('disabled');
-    expect(residentAssistStatus({ enabled: true, status: 'waiting' })).toBe('enabled');
+  it('follows the assist switch through task pauses, non-task pauses, resumption and shutdown', () => {
+    expect(residentAssistStatus({ enabled: false, status: 'off', pauseReason: null })).toBe('disabled');
+    expect(residentAssistStatus({ enabled: true, status: 'waiting', pauseReason: null })).toBe('enabled');
+    expect(residentAssistStatus({ enabled: true, status: 'paused', pauseReason: 'task' })).toBe('pausedByTask');
+    expect(residentAssistStatus({ enabled: true, status: 'paused', pauseReason: 'update' })).toBe('paused');
+    expect(residentAssistStatus({ enabled: true, status: 'paused', pauseReason: 'reconnect' })).toBe('paused');
+    expect(residentAssistStatus({ enabled: true, status: 'paused', pauseReason: null })).toBe('paused');
     expect(residentAssistStatus({ enabled: true, status: 'paused' })).toBe('paused');
-    expect(residentAssistStatus({ enabled: true, status: 'running' })).toBe('enabled');
-    expect(residentAssistStatus({ enabled: false, status: 'paused' })).toBe('disabled');
+    expect(residentAssistStatus({ enabled: true, status: 'running', pauseReason: null })).toBe('enabled');
+    expect(residentAssistStatus({ enabled: false, status: 'paused', pauseReason: 'task' })).toBe('disabled');
   });
 
   it('stays inactive when no fishing task is running', () => {

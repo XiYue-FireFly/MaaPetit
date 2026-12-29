@@ -72,7 +72,7 @@ export function useIslandResources(
   theme: string,
   appTheme: string,
   scene: 'fish' | 'beachcombing' = 'fish',
-  residentAssistStatus: 'enabled' | 'disabled' | 'paused' = 'disabled',
+  residentAssistStatus: 'enabled' | 'disabled' | 'paused' | 'pausedByTask' = 'disabled',
 ) {
   const { t, i18n } = useTranslation();
   const [revision, refresh] = useState(0);
@@ -97,7 +97,7 @@ export function useIslandResources(
     const resolved = ['light', 'dark', 'aurora'].includes(theme) ? theme :
       appTheme === 'light' || (appTheme !== 'dark' && window.matchMedia?.('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
     const residentAssist = {
-      status: residentAssistStatus,
+      status: residentAssistStatus === 'pausedByTask' ? 'paused' : residentAssistStatus,
       text: t(`fishingOverlay.residentAssistStatus.${residentAssistStatus}`),
     };
     const base = { more: t('common.more'), width: 484, height: 115, theme: resolved, opacity: 0.94, today: false,

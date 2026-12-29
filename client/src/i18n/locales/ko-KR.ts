@@ -4952,7 +4952,8 @@ export default {
     residentAssistStatus: {
       enabled: '상시 어시스트 켜짐',
       disabled: '상시 어시스트 꺼짐',
-      paused: '상시 어시스트 켜짐 (작업 중 일시 정지)',
+      paused: '상시 어시스트 켜짐 (일시 정지됨)',
+      pausedByTask: '상시 어시스트 켜짐 (작업 중 일시 정지)',
     },
     lockTooltipLocked: "전체 클릭 통과 잠김(Alt를 누른 채 헤더에 마우스를 올려 잠금 해제)",
     lockTooltipSmart: "스마트 통과 중(본문 통과, 클릭하여 전체 통과 잠금)",
