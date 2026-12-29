@@ -7,7 +7,6 @@ import { uiLanguage } from '@/i18n';
 import { PageHeaderTabs } from '@/components/ui/PageFrame';
 import clsx from 'clsx';
 import { SelectDropdown } from './ui/SelectDropdown';
-import { SwitchTrack } from './ui/SwitchTrack';
 import { BookOpen, Pin, RotateCcw, Target } from 'lucide-react';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
 import { creatureCardInfo, creatureThumbClass, creatureRankTagClass } from './handbook/creatureCardInfo';
@@ -35,7 +34,6 @@ import {
   type CreatureAreaFilter,
   type CreatureFilters,
   type CreatureMatchMode,
-  type CreatureSeason,
   type CreatureSortMode,
 } from '@/utils/handbookCreatures';
 import { creatureGiftReactions, usesWikiCreatures } from '@/utils/handbookNeighborGifts';
@@ -44,7 +42,6 @@ import { countGifts, EMPTY_NEIGHBOR_GIFT_FILTER, matchesGiftFilter } from '@/uti
 import { getIsletCreatureIds, isletById, islets, isletsForCreature } from '@/utils/handbookStarsea';
 import {
   buildPlanFromFilters,
-  CONCRETE_SEASONS,
   summarizeCreaturePool,
   type FarmingPlan,
 } from '@/utils/creaturePlanner';
@@ -128,7 +125,6 @@ const SOURCE_LABEL_KEYS: Record<string, string> = {
 
 const FILTER_OPTIONS = {
   progress: ['all', 'missing', 'owned'],
-  season: ['any', ...CONCRETE_SEASONS],
   time: ['any', 'day', 'night'],
   weather: ['any', 'clear', 'rain', 'snow'],
   rank: ['any', '1', '2', '3'],
@@ -177,9 +173,20 @@ export function CreatureWorkbenchModal({
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!open) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
+    // Align updates with local midnight even when the handbook opened mid-minute.
+    let timer: number;
+    function refresh() {
+      window.clearTimeout(timer);
+      const ms = Date.now();
+      setNow(ms);
+      timer = window.setTimeout(refresh, 60_000 - ms % 60_000);
+    }
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [open]);
   const [mode, setMode] = useState<WorkbenchMode>('browse');
   const [id, setId] = useState(initialCreatureId);
@@ -187,13 +194,8 @@ export function CreatureWorkbenchModal({
   const [albumMode, setAlbumMode] = useState<'detailed' | 'compact'>('detailed');
   const inAlbum = layout === 'album';
   const [page, setPage] = useState(0);
-  const [inSeasonOnly, setInSeasonOnly] = useState(true);
-  const [seasonChoice, setSeasonChoice] = useState<'auto' | CreatureSeason>('auto');
-  const localSeason = creatureSeasonAt(now);
-  const currentSeason = seasonChoice === 'auto' ? localSeason : seasonChoice;
-  const browseSeason = inSeasonOnly ? currentSeason : undefined;
-  // Also reset when an open handbook crosses a season boundary in automatic mode.
-  useEffect(() => setPage(0), [seasonChoice, browseSeason]);
+  const currentSeason = creatureSeasonAt(now);
+  useEffect(() => setPage(0), [currentSeason]);
   const [selectedIsletId, setSelectedIsletId] = useState<string>('any');
   const [neighborGift, setNeighborGift] = useState(EMPTY_NEIGHBOR_GIFT_FILTER);
   const [plannerArea, setPlannerArea] = useState<CreatureAreaFilter>('all');
@@ -269,22 +271,21 @@ export function CreatureWorkbenchModal({
     [],
   );
   // 当季可遇和友邻喜好只筛图鉴。刷取规划仍按原有情景条件计算。
-  const browseIds = useMemo(() => {
-    if (!browseSeason && !neighborGift.neighbor) return undefined;
-    return new Set(
+  const browseIds = useMemo(
+    () => new Set(
       creatures
         .filter((item) =>
-          (!browseSeason || isCreatureAvailableInSeason(item, browseSeason)) &&
+          isCreatureAvailableInSeason(item, currentSeason) &&
           matchesGiftFilter(neighborGift, (neighborId) => creatureGiftReactions(item, neighborId)),
         )
         .map((item) => item.id),
-    );
-  }, [browseSeason, neighborGift]);
+    ),
+    [currentSeason, neighborGift],
+  );
   const allowedIds = useMemo(
-    () =>
-      isletAllowedIds && browseIds
-        ? new Set([...isletAllowedIds].filter((entry) => browseIds.has(entry)))
-        : isletAllowedIds ?? browseIds,
+    () => isletAllowedIds
+      ? new Set([...isletAllowedIds].filter((entry) => browseIds.has(entry)))
+      : browseIds,
     [isletAllowedIds, browseIds],
   );
 
@@ -333,13 +334,10 @@ export function CreatureWorkbenchModal({
   );
 
   const hasNonDefaultFilters =
-    !inSeasonOnly ||
-    seasonChoice !== 'auto' ||
     filters.area !== 'all' ||
     filters.kind !== 'all' ||
     filters.query.trim().length > 0 ||
     filters.progress !== 'all' ||
-    filters.season !== 'any' ||
     filters.time !== 'any' ||
     filters.weather !== 'any' ||
     filters.rank !== 'any' ||
@@ -356,6 +354,9 @@ export function CreatureWorkbenchModal({
   const members = set ? creatures.filter((item) => item.set === set.id) : [];
   if (inAlbum) members.sort(compareAlbumSlots);
   const collected = members.filter((item) => owned.has(item.id)).length;
+  const linkedMembers = mode === 'planner'
+    ? members
+    : members.filter((item) => isCreatureAvailableInSeason(item, currentSeason));
   const encounterIslets = creature ? isletsForCreature(creature.id) : [];
   const isCreatureTargeted = creature ? targetIds.includes(creature.id) : false;
 
@@ -382,8 +383,6 @@ export function CreatureWorkbenchModal({
 
   function resetAllFilters() {
     setFilters(createDefaultCreatureFilters('all'));
-    setInSeasonOnly(true);
-    setSeasonChoice('auto');
     setSelectedIsletId('any');
     setNeighborGift(EMPTY_NEIGHBOR_GIFT_FILTER);
     setPage(0);
@@ -544,7 +543,7 @@ export function CreatureWorkbenchModal({
             max={members.length}
           />
           <div className="flex flex-wrap gap-2">
-            {members.map((item) => (
+            {linkedMembers.map((item) => (
               <HandbookLink
                 key={item.id}
                 icon={item.names['zh-CN']}
@@ -877,33 +876,6 @@ export function CreatureWorkbenchModal({
                     />
                   )}
 
-                  <div className="inline-flex max-w-full flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={inSeasonOnly}
-                      className="inline-flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-1 text-left text-xs font-medium text-text-primary focus-visible:outline-2 focus-visible:outline-accent"
-                      onClick={() => setInSeasonOnly((enabled) => !enabled)}
-                    >
-                      <SwitchTrack checked={inSeasonOnly} />
-                      {t('handbook.inSeasonOnly')}
-                    </button>
-                    <SelectDropdown
-                      ariaLabel={t('handbook.currentSeason')}
-                      className="max-w-full"
-                      disabled={!inSeasonOnly}
-                      value={seasonChoice}
-                      onChange={(value) => setSeasonChoice(value as typeof seasonChoice)}
-                      align="start"
-                      minMenuWidth={140}
-                      triggerClassName={SELECT_CLASS}
-                      options={[
-                        { value: 'auto', label: t('handbook.autoSeason', { season: label(localSeason) }) },
-                        ...CONCRETE_SEASONS.map((season) => ({ value: season, label: label(season) })),
-                      ]}
-                    />
-                  </div>
-
                   <button
                     type="button"
                     className={clsx('mp-btn mp-btn-sm', followTime && 'mp-btn-selected')}
@@ -927,7 +899,10 @@ export function CreatureWorkbenchModal({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <p className="text-text-secondary tabular-nums">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-text-secondary tabular-nums">
+                    <span aria-live="polite" className="font-medium text-text-primary">
+                      {t('handbook.currentSeason', { season: label(currentSeason) })}
+                    </span>
                     {t('handbook.poolSummary', {
                       total: poolSummary.totalCount,
                       missing: poolSummary.missingCount,
