@@ -89,9 +89,14 @@ const withAttribute = (name: string): WorkbenchElement[] =>
   dom.document.body.elements().filter((entry) => entry.getAttribute(name) !== null);
 const summary = (count: number) => i18n.t('handbook.poolSummary', { total: count, missing: count, rare: 0, avgPrice: 0 }).split('·')[0].trim();
 
-describe('the creature handbook filtered by neighbor', () => {
+describe('the creature handbook filtered by neighbor and season', () => {
+  const toggleSeason = () => React.act(async () => dom.document.body.elements('button')
+    .find((entry) => entry.textContent === i18n.t('handbook.inSeasonOnly'))!.click());
+
   it('lists only neighbors that react to creatures, splits by reaction, and resets', { timeout: 20_000 }, async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
     await React.act(async () => root.render(React.createElement(CreatureWorkbenchModal, { open: true, onClose: () => {} })));
+    await toggleSeason();
     expect(options('handbook.neighborFilter')).toEqual(['any', 'medowlyn', 'isaki', 'dorjelang']);
     expect(select('handbook.neighborReaction')).toBeUndefined();
 
@@ -111,7 +116,68 @@ describe('the creature handbook filtered by neighbor', () => {
     const reset = dom.document.body.elements('button').find((entry) => entry.textContent.includes(i18n.t('handbook.resetFilters')))!;
     await React.act(async () => reset.click());
     expect(select('handbook.neighborFilter')!.getAttribute('data-value')).toBe('any');
+    expect(dom.document.body.textContent).toContain(summary(255));
+    await toggleSeason();
     expect(dom.document.body.textContent).toContain(summary(creatures.length));
+  });
+
+  it('intersects the selected season, reaction and islet without narrowing other areas to the islet', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 6, 15).getTime());
+    await React.act(async () => root.render(React.createElement(CreatureWorkbenchModal, {
+      open: true, onClose: () => {}, variant: 'page',
+    })));
+    const counts = () => select('handbook.labels.area')!.elements('button').map((entry) => entry.textContent);
+    expect(options('handbook.currentSeason')).toEqual(['auto', 'spring', 'summer', 'autumn', 'winter']);
+    expect(dom.document.body.textContent).toContain(summary(257));
+    await choose('handbook.currentSeason', 'winter');
+    expect(counts()).toEqual(['全部地区 (255)', '禾夏星球 (128)', '塔法星球 (127)', '星海探索 (133)']);
+    await choose('handbook.labels.area', 'starsea');
+    await choose('handbook.starseaIsletFilter', 'night-bamboo');
+    expect(counts()).toEqual(['全部地区 (255)', '禾夏星球 (128)', '塔法星球 (127)', '星海探索 (21)']);
+    expect(withAttribute('data-creature-card')).toHaveLength(21);
+    await choose('handbook.neighborFilter', 'isaki');
+    await choose('handbook.neighborReaction', 'dislike');
+    expect(counts()).toEqual(['全部地区 (117)', '禾夏星球 (53)', '塔法星球 (52)', '星海探索 (10)']);
+    expect(withAttribute('data-creature-card')).toHaveLength(10);
+    await toggleSeason();
+    expect(dom.document.body.textContent).toContain(summary(10));
+    expect(counts()[0]).toBe('全部地区 (139)');
+    await choose('handbook.neighborFilter', 'any');
+    expect(withAttribute('data-creature-card')).toHaveLength(22);
+  });
+
+  it('keeps search and exclusive scenario filters when switching seasons or showing the full year', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
+    const timer = vi.spyOn(window, 'setInterval');
+    await React.act(async () => root.render(React.createElement(CreatureWorkbenchModal, {
+      open: true, onClose: () => {}, variant: 'page',
+    })));
+    const body = dom.document.body;
+    const search = body.elements('input').find((entry) =>
+      entry.getAttribute('placeholder') === i18n.t('handbook.creatureSearchPlaceholder'))!;
+    await choose('handbook.labels.season', 'spring');
+    await choose('handbook.matchMode', 'exclusive');
+    expect(body.textContent).toContain(summary(22)); // both winter and spring
+    await toggleSeason();
+    expect(body.textContent).toContain(summary(72));
+    await React.act(async () => search.input('红纹刺鳅'));
+    expect(body.textContent).toContain(summary(1));
+    await toggleSeason();
+    expect(body.textContent).toContain(summary(0));
+    expect(body.textContent).toContain(i18n.t('handbook.noResults'));
+    expect(body.elements('nav')).toHaveLength(0);
+    await choose('handbook.currentSeason', 'summer');
+    expect(body.textContent).toContain(summary(1));
+    clock.mockReturnValue(new Date(2026, 8, 1).getTime());
+    const tick = timer.mock.calls.find(([, delay]) => delay === 60_000)![0] as () => void;
+    await React.act(async () => tick());
+    expect(body.textContent).toContain(summary(1));
+    await choose('handbook.currentSeason', 'auto');
+    expect(body.textContent).toContain(summary(0));
+    await choose('handbook.currentSeason', 'spring');
+    await React.act(async () => body.elements('button').find((entry) => entry.textContent === i18n.t('handbook.resetFilters'))!.click());
+    expect(select('handbook.currentSeason')!.getAttribute('data-value')).toBe('auto');
+    expect(body.textContent).toContain(summary(210));
   });
 });
 

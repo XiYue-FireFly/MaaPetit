@@ -84,6 +84,19 @@ it.each(Object.entries({ 'vi-VN': viVN }))(
   },
 );
 
+it.each(Object.entries({ zhCN, zhTW, enUS, jaJP, koKR, viVN }))(
+  '%s supplies the seasonal browsing controls without fallback',
+  (_language, { handbook }) => {
+    expect(handbook.inSeasonOnly.trim()).toBeTruthy();
+    expect(handbook.currentSeason.trim()).toBeTruthy();
+    expect(handbook.currentSeason).not.toBe(handbook.labels.season);
+    expect(handbook.autoSeason).toContain('{{season}}');
+    for (const season of ['spring', 'summer', 'autumn', 'winter'] as const) {
+      expect(handbook.labels[season].trim()).toBeTruthy();
+    }
+  },
+);
+
 it('distinguishes cooking and exploration in Vietnamese', () => {
   expect(viVN.cookingWorkbench.autoCookRunning).toBe('Đang nấu theo kế hoạch…');
   expect(viVN.cookingWorkbench.exploreRunning).toBe('Đang khám phá món…');

@@ -153,12 +153,34 @@ function lastToastUndo(): () => void {
 }
 
 describe('handbook batch mark/clear guard (#996)', () => {
+  it('only marks and clears the seasonal results, preserving hidden progress through undo', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 0, 15).getTime());
+    const key = 'maapetit-creature-owned-v1';
+    storage.set(key, JSON.stringify(['41009', '41298']));
+    await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose, variant: 'page' }));
+    await click(batchButton());
+    const marked = readStoredList(key);
+    expect(marked).toHaveLength(256);
+    expect(marked).toContain('41009');
+    expect(marked).not.toContain('41058');
+    await React.act(async () => lastToastUndo()());
+    expect(new Set(readStoredList(key))).toEqual(new Set(['41009', '41298']));
+
+    await click(batchButton());
+    await click(batchButton());
+    await click(button(i18n.t('handbook.batchClearConfirmAction', { count: 255 })));
+    expect(readStoredList(key)).toEqual(['41009']);
+    await React.act(async () => lastToastUndo()());
+    expect(new Set(readStoredList(key))).toEqual(new Set(marked));
+  });
+
   it('protects scanned creature progress from accidental batch clear, supports undo on mark and clear, and ignores Enter on confirm dialog', async () => {
     const storageKey = 'maapetit-creature-owned-v1';
     const scannedIds = creatures.slice(0, 5).map((item) => item.id);
     storage.set(storageKey, JSON.stringify(scannedIds));
 
     await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose, variant: 'page' }));
+    await click(button(i18n.t('handbook.inSeasonOnly')));
 
     // 1. Button starts in batch-mark mode with clear non-filter wording.
     expect(text(batchButton())).toBe(i18n.t('handbook.markAll'));
