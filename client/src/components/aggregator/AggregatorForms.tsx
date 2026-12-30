@@ -13,7 +13,7 @@ import { AggregatorItemVisual } from './AggregatorItemVisual';
 import { resolveAggregatorItemIcons } from './aggregatorIcons';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
 import { CHANNEL_OWNER_ENDPOINT, FEATURED_FLOWER_TYPES, DEFAULT_VEGETABLE_CROPS, validateIdentityInput, extractOwnerEntriesFromMutationResponse, extractWantedMatches, getCropPriceRange, type VegetableRowInput } from './aggregatorUtils';
-import { buildPublishRequests, validatePublishPayload } from '@/aggregator/publishRequests';
+import { buildPublishRequests, validatePublishPayload } from './publishRequests';
 import { marketItemName } from './aggregatorLocale';
 import { buildPublishDraftIfDirty, clearPublishDraft, hasUnsavedPublishDraft, loadPublishDraft, resolvePublishDraftIdentity, retainUnsentVegetableRows, savePublishDraft, type PublishDraft } from './aggregatorDraft';
 import { getAggregatorErrorKey } from './aggregatorUtils';

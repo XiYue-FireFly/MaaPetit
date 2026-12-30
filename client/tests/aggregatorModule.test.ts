@@ -53,8 +53,8 @@ vi.mock('@/services/aggregatorService', async (importOriginal) => {
 import i18n from '@/i18n';
 import AggregatorPage from '@/components/AggregatorPage';
 import { marketItemName } from '@/components/aggregator/aggregatorLocale';
-import { fallbackChannelForSource, resolveInitialExactShopTarget } from '@/aggregator/channelState';
-import { buildPublishRequests, validatePublishPayload } from '@/aggregator/publishRequests';
+import { fallbackChannelForSource, resolveInitialExactShopTarget } from '@/features/aggregator/channelState';
+import { buildPublishRequests, validatePublishPayload } from '@/components/aggregator/publishRequests';
 import { useAppStore } from '@/stores/appStore';
 import { aggregatorWindowKey } from '@/services/aggregatorService';
 
@@ -155,6 +155,25 @@ describe('aggregator channel and source transitions', () => {
     expect(searchInput().value).toBe(marketItemName('布艺小方凳', i18n.language));
     const searched = network.fetch.mock.calls.map(([req]) => req as AggregatorFetchRequest);
     expect(searched.some((req) => req.endpoint === 'shop_items' && req.search === '布艺小方凳')).toBe(true);
+  });
+
+  it('does not pull the user back to shop when switching channels while initialSearch remains non-empty', async () => {
+    shellState.aggregatorInitialSearch = '布艺小方凳';
+    shellState.clearAggregatorInitialSearch.mockImplementation(() => {
+      // Simulate a host/shell that does not clear initialSearch immediately.
+    });
+    await renderPage();
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    network.fetch.mockClear();
+
+    const vegTab = elements().find((element) => element.getAttribute('id') === 'aggregator-tab-vegetable_price')!;
+    expect(vegTab).toBeDefined();
+    await React.act(async () => vegTab.click());
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    const calls = network.fetch.mock.calls.map(([req]) => req as AggregatorFetchRequest);
+    expect(calls.some((req) => req.endpoint === 'vegetable_prices')).toBe(true);
+    expect(calls.some((req) => req.endpoint === 'shop_items')).toBe(false);
   });
 });
 

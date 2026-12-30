@@ -10,7 +10,7 @@ import {
   validateWantedInput,
   type ValidationIssue,
   type VegetableRowInput,
-} from '@/components/aggregator/aggregatorUtils';
+} from './aggregatorUtils';
 
 export interface PublishFormPayload {
   identity: AggregatorIdentity;

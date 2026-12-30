@@ -11,7 +11,7 @@ import type {
   AggregatorMutateRequest,
 } from '@/market/contract';
 import type { AggregatorSource } from '@/types/config';
-import type { ShoppingItem } from './shoppingList';
+import type { ShoppingItem } from '@/aggregator/shoppingList';
 
 export type AggregatorPanel = 'channel' | 'shoppingList' | 'priceSubscriptions';
 

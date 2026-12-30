@@ -9,13 +9,13 @@ import {
   loadAggregatorItemSubscriptions,
   saveAggregatorItemSubscriptions,
   type AggregatorItemSubscription,
-} from './aggregatorItemSubscriptions';
+} from '@/aggregator/aggregatorItemSubscriptions';
 import {
   AGGREGATOR_VEGETABLE_PRICE_SUBSCRIPTIONS_UPDATED,
   loadAggregatorVegetablePriceSubscriptions,
   saveAggregatorVegetablePriceSubscriptions,
   type AggregatorVegetablePriceSubscription,
-} from './aggregatorVegetablePriceSubscriptions';
+} from '@/aggregator/aggregatorVegetablePriceSubscriptions';
 import {
   loadShoppingList,
   MAX_SHOPPING_ITEMS,
@@ -24,7 +24,7 @@ import {
   saveShoppingList,
   setShoppingQuantity,
   type ShoppingItem,
-} from './shoppingList';
+} from '@/aggregator/shoppingList';
 import type { AggregatorOverlay, AggregatorPanel } from './channelState';
 
 export function useAggregatorSubscriptions({
