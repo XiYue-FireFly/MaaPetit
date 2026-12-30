@@ -12,7 +12,7 @@ export function resizeGarden(plan: FlowerPlan, height: number, width: number): F
     const result = new Array<T>(rows * cols).fill(empty);
     for (let y = 0; y < Math.min(rows, customRows); y++) {
       for (let x = 0; x < Math.min(cols, customCols); x++) {
-        result[y * cols + x] = source[y * customCols + x];
+        result[y * cols + x] = source[y * customCols + x] ?? empty;
       }
     }
     return result;
