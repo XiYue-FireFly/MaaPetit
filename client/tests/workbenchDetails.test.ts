@@ -858,6 +858,22 @@ describe('cooking handbook filter by neighbor', () => {
 });
 
 describe('starsea creature references', () => {
+  it('clears the previous creature highlight when a new islet jump omits it', async () => {
+    const page = (jumpSeq: number, initialIsletId: string, initialHighlightCreatureId?: string) =>
+      render(React.createElement(StarseaWorkbenchModal, {
+        open: true, onClose, variant: 'page', jumpSeq, initialIsletId, initialHighlightCreatureId,
+      }));
+    const clear = () => buttons().find(entry => text(entry) === i18n.t('handbook.clear'));
+    await page(1, 'lakebend-luca', '41001');
+    expect(clear()).toBeDefined();
+    await page(2, 'goldenfields');
+    expect(Boolean(clear())).toBe(false);
+    await page(3, 'lakebend-luca', '41001');
+    await click(clear()!);
+    await page(3, 'lakebend-luca', '41001');
+    expect(Boolean(clear())).toBe(false);
+  });
+
   const creatureSection = () => dom.document.body.elements('section').find((section) =>
     section.elements('h3').some((heading) => text(heading) === i18n.t('handbook.isletCreatures')))!;
 
