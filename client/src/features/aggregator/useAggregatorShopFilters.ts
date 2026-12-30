@@ -16,7 +16,22 @@ import { useShopCollection } from '@/components/aggregator/shopCollection';
 import { responseBelongsToWindow } from '@/components/aggregator/useAggregatorFeed';
 import type { AggregatorChannel, AggregatorFetchResponse, AggregatorItem, AggregatorListData } from '@/market/contract';
 import type { AggregatorSource } from '@/types/config';
-import { EMPTY_SHOP_SNAPSHOT, type ShopSnapshot } from './channelState';
+
+interface ShopSnapshot {
+  scopeKey: string;
+  response: AggregatorFetchResponse<AggregatorListData> | null;
+  items: AggregatorItem[];
+  aggregated: boolean;
+}
+
+const EMPTY_SHOP_SNAPSHOT: ShopSnapshot = {
+  scopeKey: '',
+  response: null,
+  items: [],
+  aggregated: false,
+};
+
+const SHOP_INTERNAL = Symbol('shopFiltersInternal');
 
 export function useAggregatorShopFilters({
   channel,
@@ -25,26 +40,36 @@ export function useAggregatorShopFilters({
   channel: AggregatorChannel;
   source: AggregatorSource;
 }) {
+  const [trackedSource, setTrackedSource] = useState(source);
   const [filters, setFilters] = useState<AggregatorShopFilters>(EMPTY_SHOP_FILTERS);
   const [uncollectedOnly, setUncollectedOnly] = useState(false);
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ShopSnapshot>(EMPTY_SHOP_SNAPSHOT);
 
-  const isShop = channel === 'shop';
-  const canFilterCollection = isShop && source === 'cn';
-  const filterCollection = canFilterCollection && uncollectedOnly;
-  const collection = useShopCollection(filterCollection);
-  const hasFilters = isShop && (filterCollection || hasActiveShopFilters(filters));
-
-  const clearFilters = useCallback(() => {
-    setFilters(EMPTY_SHOP_FILTERS);
-    setUncollectedOnly(false);
-  }, []);
-
-  const resetAll = useCallback(() => {
+  const sourceChanged = trackedSource !== source;
+  if (sourceChanged) {
+    setTrackedSource(source);
     setFilters(EMPTY_SHOP_FILTERS);
     setUncollectedOnly(false);
     setOpen(false);
+    setSnapshot(EMPTY_SHOP_SNAPSHOT);
+  }
+
+  const activeFilters = sourceChanged ? EMPTY_SHOP_FILTERS : filters;
+  const activeUncollectedOnly = sourceChanged ? false : uncollectedOnly;
+  const activeOpen = sourceChanged ? false : open;
+  const activeSnapshot = sourceChanged ? EMPTY_SHOP_SNAPSHOT : snapshot;
+
+  const isShop = channel === 'shop';
+  const canFilterCollection = isShop && source === 'cn';
+  const filterCollection = canFilterCollection && activeUncollectedOnly;
+  const collection = useShopCollection(filterCollection);
+  const hasFilters = isShop && (filterCollection || hasActiveShopFilters(activeFilters));
+
+  const reset = useCallback((closePanel = false) => {
+    setFilters(EMPTY_SHOP_FILTERS);
+    setUncollectedOnly(false);
+    if (closePanel) setOpen(false);
   }, []);
 
   const resolveDisplay = (params: {
@@ -61,49 +86,55 @@ export function useAggregatorShopFilters({
       !hasFilters &&
       !params.error &&
       !params.reset &&
-      snapshot.scopeKey === params.scopeKey &&
-      snapshot.response !== null &&
-      responseBelongsToWindow(snapshot.response, params.now, source);
+      activeSnapshot.scopeKey === params.scopeKey &&
+      activeSnapshot.response !== null &&
+      responseBelongsToWindow(activeSnapshot.response, params.now, source);
     return {
-      displayResponse: params.response ?? (keepSnapshot ? snapshot.response : null),
-      effectiveLocalSearchPaginated: keepSnapshot ? snapshot.aggregated : params.aggregateAllPages,
+      displayResponse: params.response ?? (keepSnapshot ? activeSnapshot.response : null),
+      effectiveLocalSearchPaginated: keepSnapshot ? activeSnapshot.aggregated : params.aggregateAllPages,
     };
   };
 
   return {
-    filters,
-    setFilters,
-    uncollectedOnly,
-    setUncollectedOnly,
+    filters: activeFilters,
     canFilterCollection,
     filterCollection,
     collection,
-    open,
+    open: activeOpen,
     setOpen,
+    setUncollectedOnly,
     hasFilters,
-    snapshot,
-    setSnapshot,
-    clearFilters,
-    resetAll,
+    reset,
     resolveDisplay,
+    [SHOP_INTERNAL]: { snapshot: activeSnapshot, setSnapshot, setFilters },
   };
 }
 
-export function useShopSnapshotSync({
+type ShopFilterHandle = ReturnType<typeof useAggregatorShopFilters>;
+
+export function useShopSnapshotAndFacets({
+  shop,
   isShop,
+  groupedProducts,
   scopeKey,
   response,
   baseItems,
+  debounced,
+  habitat,
   aggregated,
-  setSnapshot,
 }: {
+  shop: ShopFilterHandle;
   isShop: boolean;
+  groupedProducts: boolean;
   scopeKey: string;
   response: AggregatorFetchResponse<AggregatorListData> | null;
   baseItems: AggregatorItem[];
+  debounced: string;
+  habitat: boolean;
   aggregated: boolean;
-  setSnapshot: React.Dispatch<React.SetStateAction<ShopSnapshot>>;
 }) {
+  const { snapshot, setSnapshot, setFilters } = shop[SHOP_INTERNAL];
+
   useEffect(() => {
     if (!isShop) {
       setSnapshot((prev) =>
@@ -119,33 +150,7 @@ export function useShopSnapshotSync({
       );
     }
   }, [isShop, scopeKey, response, baseItems, aggregated, setSnapshot]);
-}
 
-export function useShopFacets({
-  isShop,
-  groupedProducts,
-  scopeKey,
-  response,
-  baseItems,
-  snapshot,
-  filters,
-  setFilters,
-  debounced,
-  habitat,
-  aggregated,
-}: {
-  isShop: boolean;
-  groupedProducts: boolean;
-  scopeKey: string;
-  response: AggregatorFetchResponse<AggregatorListData> | null;
-  baseItems: AggregatorItem[];
-  snapshot: ShopSnapshot;
-  filters: AggregatorShopFilters;
-  setFilters: React.Dispatch<React.SetStateAction<AggregatorShopFilters>>;
-  debounced: string;
-  habitat: boolean;
-  aggregated: boolean;
-}) {
   const facetSourceItems = useMemo(() => {
     if (!isShop) return [];
     const loaded = response ? baseItems : snapshot.scopeKey === scopeKey ? snapshot.items : [];
@@ -155,11 +160,11 @@ export function useShopFacets({
   const facets = useMemo(
     () =>
       isShop
-        ? collectAggregatorShopFacets(facetSourceItems, filters, {
+        ? collectAggregatorShopFacets(facetSourceItems, shop.filters, {
             defaultCategories: !debounced && !habitat && !(response && aggregated) ? CORE_SHOP_CATEGORIES : undefined,
           })
         : EMPTY_SHOP_FACETS,
-    [isShop, facetSourceItems, filters, debounced, habitat, response, aggregated],
+    [isShop, facetSourceItems, shop.filters, debounced, habitat, response, aggregated],
   );
 
   const toggleTag = (group: ShopFilterGroupKey, value: string) => {

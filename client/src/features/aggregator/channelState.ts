@@ -5,9 +5,7 @@ import { marketFor } from '@/components/aggregator/useMarketFeed';
 import type { LocalItemOrder } from '@/components/aggregator/aggregatorUtils';
 import type {
   AggregatorChannel,
-  AggregatorFetchResponse,
   AggregatorItem,
-  AggregatorListData,
   AggregatorMutateRequest,
 } from '@/market/contract';
 import type { AggregatorSource } from '@/types/config';
@@ -31,20 +29,6 @@ export interface ExactShopTarget {
   display: string;
   canonical: string;
 }
-
-export interface ShopSnapshot {
-  scopeKey: string;
-  response: AggregatorFetchResponse<AggregatorListData> | null;
-  items: AggregatorItem[];
-  aggregated: boolean;
-}
-
-export const EMPTY_SHOP_SNAPSHOT: ShopSnapshot = {
-  scopeKey: '',
-  response: null,
-  items: [],
-  aggregated: false,
-};
 
 export function activeListingStatus(item: AggregatorItem): boolean {
   return !['closed', 'fulfilled', 'sold_out', 'sold', 'completed'].includes(String(item.status ?? 'active'));

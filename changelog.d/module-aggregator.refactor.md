@@ -1,1 +1,1 @@
-- (聚合站) 在 `features/aggregator` 按频道导航、商店筛选、点赞变更与订阅清单拆分状态 Hook，发布校验与请求构建归入 `components/aggregator/publishRequests`，消除目录双向依赖；修复切区服防抖泄漏、同频道携词残留弹层与未清空 `initialSearch` 时手动切频道被拉回商店的问题。 @XiYue-FireFly
+- (聚合站) 拆分频道导航、商店筛选、发布校验与订阅清单模块；修复切换区服时首帧携带旧搜索词或不支持频道、防抖延迟覆盖，以及携词跳转残留弹层或手动切频道被拉回商店的问题。 @XiYue-FireFly

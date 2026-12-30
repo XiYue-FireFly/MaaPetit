@@ -91,7 +91,10 @@ beforeEach(async () => {
   vi.stubGlobal('window', dom.document.defaultView);
   shellState.aggregatorInitialSearch = '';
   shellState.aggregatorInitialPanel = 'channel';
-  shellState.clearAggregatorInitialSearch.mockClear();
+  shellState.clearAggregatorInitialSearch.mockReset();
+  shellState.clearAggregatorInitialSearch.mockImplementation(() => {
+    shellState.aggregatorInitialSearch = '';
+  });
   network.fetch.mockReset();
   network.fetch.mockImplementation(async (request: AggregatorFetchRequest) => makeListResponse(request));
   network.clear.mockReset();
@@ -133,6 +136,71 @@ describe('aggregator channel and source transitions', () => {
     const gametaCalls = network.fetch.mock.calls.map(([req]) => req as AggregatorFetchRequest);
     expect(gametaCalls.some((req) => req.source === 'gameta_asia')).toBe(true);
     expect(gametaCalls.some((req) => Boolean(req.search))).toBe(false);
+  });
+
+  it('does not leak a previously committed search into the first CN request when switching from Asia via store', async () => {
+    useAppStore.setState({ gameServer: 'asia' });
+    await renderPage();
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    // Commit a first search on Asia.
+    await React.act(async () => {
+      searchInput().input('布艺小方凳');
+    });
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(searchInput().value).toBe('布艺小方凳');
+
+    // Type a second query and switch back to CN before the 350ms debounce fires.
+    network.fetch.mockClear();
+    await React.act(async () => {
+      searchInput().input('灿烂月亮椅');
+    });
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(150); });
+
+    await React.act(async () => {
+      useAppStore.getState().setGameServer('cn');
+    });
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(500); });
+
+    expect(searchInput().value).toBe('');
+    const cnCalls = network.fetch.mock.calls
+      .map(([req]) => req as AggregatorFetchRequest)
+      .filter((req) => !req.source || req.source === 'cn');
+    expect(cnCalls.length).toBeGreaterThan(0);
+    expect(cnCalls[0].endpoint).toBe('shop_items');
+    expect(cnCalls[0].search).toBeUndefined();
+    expect(cnCalls.some((req) => Boolean(req.search))).toBe(false);
+  });
+
+  it('falls back unsupported featured_flower channel to shop_items on the very first request when switching from CN to Asia', async () => {
+    await renderPage();
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    const flowerTab = elements().find((element) => element.getAttribute('id') === 'aggregator-tab-featured_flower')!;
+    expect(flowerTab).toBeDefined();
+    await React.act(async () => flowerTab.click());
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    await React.act(async () => {
+      searchInput().input('雏菊');
+    });
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    network.fetch.mockClear();
+
+    await React.act(async () => {
+      useAppStore.getState().setGameServer('asia');
+    });
+    await React.act(async () => { await vi.advanceTimersByTimeAsync(500); });
+
+    expect(searchInput().value).toBe('');
+    const asiaCalls = network.fetch.mock.calls
+      .map(([req]) => req as AggregatorFetchRequest)
+      .filter((req) => req.source === 'gameta_asia');
+    expect(asiaCalls.length).toBeGreaterThan(0);
+    expect(asiaCalls[0].endpoint).toBe('shop_items');
+    expect(asiaCalls[0].search).toBeUndefined();
+    expect(asiaCalls.some((req) => req.endpoint === 'featured_flowers')).toBe(false);
+    expect(asiaCalls.some((req) => Boolean(req.search))).toBe(false);
   });
 
   it('closes an open overlay dialog when a same-channel shop search jump arrives', async () => {

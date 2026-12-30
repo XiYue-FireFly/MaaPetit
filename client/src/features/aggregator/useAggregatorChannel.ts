@@ -32,7 +32,7 @@ import {
   type ExactShopTarget,
 } from './channelState';
 import { useAggregatorActions } from './useAggregatorActions';
-import { useAggregatorShopFilters, useShopFacets, useShopSnapshotSync } from './useAggregatorShopFilters';
+import { useAggregatorShopFilters, useShopSnapshotAndFacets } from './useAggregatorShopFilters';
 
 const EMPTY_OWNERS: Record<string, string> = {};
 
@@ -54,6 +54,7 @@ export function useAggregatorChannel({
   const source = useAppStore((state) => marketSource(state.gameServer));
   const market = marketFor(source);
   const initialQuery = initialSearch ? marketItemName(initialSearch, language) : '';
+  const [trackedSource, setTrackedSource] = useState(source);
   const [channel, setChannel] = useState<AggregatorChannel>('shop');
   const [activePanel, setActivePanel] = useState<AggregatorPanel>(
     isDesktopRuntime && initialPanel ? initialPanel : 'channel',
@@ -71,9 +72,34 @@ export function useAggregatorChannel({
   const [overlay, setOverlay] = useState<AggregatorOverlay>(null);
   const [selectedOrder, setLocalOrder] = useState<LocalItemOrder>('recent');
 
-  const shop = useAggregatorShopFilters({ channel, source });
-  const resetShopAll = shop.resetAll;
-  const clearShopFilters = shop.clearFilters;
+  const sourceChanged = trackedSource !== source;
+  const activeChannel = sourceChanged ? fallbackChannelForSource(source, channel) : channel;
+  const activeSearch = sourceChanged ? '' : search;
+  const activeDebounced = sourceChanged ? '' : debounced;
+  const activeExactShopTarget = sourceChanged ? null : exactShopTarget;
+  const activeServerSearchFallback = sourceChanged ? false : serverSearchFallback;
+  const activeFlower = sourceChanged ? '' : flower;
+  const activeHabitat = sourceChanged ? false : habitat;
+  const activePriceSort = sourceChanged ? '' : priceSort;
+  const activeSelectedOrder = sourceChanged ? 'recent' : selectedOrder;
+  const activeOverlay = sourceChanged ? null : overlay;
+
+  if (sourceChanged) {
+    setTrackedSource(source);
+    setChannel(activeChannel);
+    setSearch('');
+    setDebounced('');
+    setPriceSort('');
+    setFlower('');
+    setHabitat(false);
+    setExactShopTarget(null);
+    setServerSearchFallback(false);
+    setLocalOrder('recent');
+    setOverlay(null);
+  }
+
+  const shop = useAggregatorShopFilters({ channel: activeChannel, source });
+  const resetShop = shop.reset;
 
   const searchTimer = useRef<number | null>(null);
   const cancelSearchDebounce = useCallback(() => {
@@ -92,30 +118,9 @@ export function useAggregatorChannel({
     setDebounced(trimmed);
   }, [cancelSearchDebounce]);
 
-  const prevSourceRef = useRef(source);
-  const resetForSource = useCallback((nextSource: AggregatorSource) => {
-    prevSourceRef.current = nextSource;
-    cancelSearchDebounce();
-    setSearch('');
-    setDebounced('');
-    setPriceSort('');
-    setFlower('');
-    setHabitat(false);
-    resetShopAll();
-    setExactShopTarget(null);
-    setServerSearchFallback(false);
-    setLocalOrder('recent');
-    setOverlay(null);
-    setChannel((current) => fallbackChannelForSource(nextSource, current));
-  }, [cancelSearchDebounce, resetShopAll]);
-
-  useEffect(() => {
-    if (prevSourceRef.current !== source) resetForSource(source);
-  }, [source, resetForSource]);
-
   const switchSource = (nextSource: AggregatorSource) => {
     if (nextSource === source) return;
-    resetForSource(nextSource);
+    cancelSearchDebounce();
     useAppStore.getState().setGameServer(serverForSource(nextSource));
   };
 
@@ -127,7 +132,7 @@ export function useAggregatorChannel({
       setDebounced(trimmed);
     }, 350);
     return cancelSearchDebounce;
-  }, [search, debounced, cancelSearchDebounce]);
+  }, [source, search, debounced, cancelSearchDebounce]);
 
   // 每次非空 initialSearch 只消费一次，避免 clearInitialSearch 缺省时手动切换频道被拉回 shop
   const lastConsumedSearchRef = useRef(initialSearch);
@@ -155,31 +160,31 @@ export function useAggregatorChannel({
     setPriceSort('');
     setFlower('');
     setHabitat(false);
-    resetShopAll();
+    resetShop(true);
     applySearchImmediate(initialQuery, initialSearch);
     clearInitialSearch?.();
-  }, [initialSearch, initialQuery, cancelSearchDebounce, resetShopAll, applySearchImmediate, clearInitialSearch]);
+  }, [initialSearch, initialQuery, cancelSearchDebounce, resetShop, applySearchImmediate, clearInitialSearch]);
 
-  const trade = channel === 'consignment' || channel === 'wanted' || channel === 'featured_flower';
-  const useShopCatalog = channel === 'shop';
+  const trade = activeChannel === 'consignment' || activeChannel === 'wanted' || activeChannel === 'featured_flower';
+  const useShopCatalog = activeChannel === 'shop';
   const fields = buildLocalOrderFields(useShopCatalog, market.canPost, t);
-  const localOrder = selectedSort(fields, selectedOrder) ? selectedOrder : fields[0].value;
+  const localOrder = selectedSort(fields, activeSelectedOrder) ? activeSelectedOrder : fields[0].value;
 
   const { query, feed, localFilters, aggregateAllPages, localPinyinSearch, habitatLocalPinyin, clientSearch } =
     useMarketFeed({
       source,
-      channel,
+      channel: activeChannel,
       language,
-      search: debounced,
-      exact: exactShopTarget?.display === debounced ? exactShopTarget.canonical : null,
-      serverSearchFallback,
+      search: activeDebounced,
+      exact: activeExactShopTarget?.display === activeDebounced ? activeExactShopTarget.canonical : null,
+      serverSearchFallback: activeServerSearchFallback,
       filters: shop.filters,
-      fullShop: shop.filterCollection || selectedOrder !== 'recent',
-      habitat,
-      flower,
+      fullShop: shop.filterCollection || activeSelectedOrder !== 'recent',
+      habitat: activeHabitat,
+      flower: activeFlower,
     });
 
-  const actions = useAggregatorActions({ channel, loadFeed: feed.load, updateFeedItem: feed.updateItem, t });
+  const actions = useAggregatorActions({ channel: activeChannel, loadFeed: feed.load, updateFeedItem: feed.updateItem, t });
 
   const response =
     feed.response &&
@@ -190,7 +195,7 @@ export function useAggregatorChannel({
       ? feed.response
       : null;
 
-  const shopScopeKey = JSON.stringify([source, channel, debounced, habitat, shop.filters]);
+  const shopScopeKey = JSON.stringify([source, activeChannel, activeDebounced, activeHabitat, shop.filters]);
   const { displayResponse, effectiveLocalSearchPaginated } = shop.resolveDisplay({
     scopeKey: shopScopeKey,
     response,
@@ -201,19 +206,19 @@ export function useAggregatorChannel({
   });
 
   const season = useMemo(() => {
-    if (channel !== 'vegetable_price') return [];
+    if (activeChannel !== 'vegetable_price') return [];
     if (feed.crops?.length) return feed.crops;
     return [...new Set(displayResponse?.data.items.flatMap((item) => vegetablePrices(item).map((row) => row.crop)))];
-  }, [channel, feed.crops, displayResponse]);
+  }, [activeChannel, feed.crops, displayResponse]);
   const priceFields = buildVegetablePriceFields(season, language);
-  const activePrice = priceFields.find((field) => field.value === priceSort || field.reverse === priceSort) ?? priceFields[0];
+  const activePrice = priceFields.find((field) => field.value === activePriceSort || field.reverse === activePriceSort) ?? priceFields[0];
   const sortCrop = activePrice?.crop;
-  const ascending = activePrice?.reverse === priceSort;
+  const ascending = activePrice?.reverse === activePriceSort;
 
   const windowStart = aggregatorWindowStartMs(query.endpoint, feed.now, source);
   const pageView = useMemo(
     () =>
-      buildAggregatorPageView(channel, displayResponse, {
+      buildAggregatorPageView(activeChannel, displayResponse, {
         search: clientSearch,
         shopFilters: useShopCatalog ? localFilters : undefined,
         shopCollection: shop.collection,
@@ -226,35 +231,25 @@ export function useAggregatorChannel({
         source,
       }),
     [
-      channel, source, displayResponse, clientSearch, useShopCatalog, localFilters, shop.collection,
+      activeChannel, source, displayResponse, clientSearch, useShopCatalog, localFilters, shop.collection,
       localOrder, sortCrop, ascending, effectiveLocalSearchPaginated, windowStart, language,
     ],
   );
 
-  useShopSnapshotSync({
-    isShop: useShopCatalog,
-    scopeKey: shopScopeKey,
-    response,
-    baseItems: pageView.baseItems,
-    aggregated: Boolean(feed.aggregated),
-    setSnapshot: shop.setSnapshot,
-  });
-  const shopFacets = useShopFacets({
+  const shopFacets = useShopSnapshotAndFacets({
+    shop,
     isShop: useShopCatalog,
     groupedProducts: market.groupedProducts,
     scopeKey: shopScopeKey,
     response,
     baseItems: pageView.baseItems,
-    snapshot: shop.snapshot,
-    filters: shop.filters,
-    setFilters: shop.setFilters,
-    debounced,
-    habitat,
+    debounced: activeDebounced,
+    habitat: activeHabitat,
     aggregated: Boolean(feed.aggregated),
   });
 
   const switchChannel = (next: AggregatorChannel) => {
-    if (next === channel) {
+    if (next === activeChannel) {
       setActivePanel('channel');
       return;
     }
@@ -268,7 +263,7 @@ export function useAggregatorChannel({
     setPriceSort('');
     setFlower('');
     setHabitat(false);
-    resetShopAll();
+    resetShop(true);
     setLocalOrder('recent');
     setOverlay(null);
   };
@@ -281,8 +276,11 @@ export function useAggregatorChannel({
 
   const searchSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const preserved = exactShopTarget && search.trim() === exactShopTarget.display ? exactShopTarget.canonical : undefined;
-    applySearchImmediate(search, preserved);
+    const preserved =
+      activeExactShopTarget && activeSearch.trim() === activeExactShopTarget.display
+        ? activeExactShopTarget.canonical
+        : undefined;
+    applySearchImmediate(activeSearch, preserved);
   };
 
   const openMatchInChannel = (item: AggregatorItem) => {
@@ -292,7 +290,7 @@ export function useAggregatorChannel({
     switchChannel(targetChannel);
     if (targetChannel === 'shop') {
       setHabitat(false);
-      resetShopAll();
+      resetShop(true);
     }
     setOverlay(null);
     if (displayQuery) applySearchImmediate(displayQuery, targetChannel === 'shop' ? rawName : undefined);
@@ -303,13 +301,13 @@ export function useAggregatorChannel({
     setServerSearchFallback(false);
     setFlower('');
     setHabitat(false);
-    clearShopFilters();
+    resetShop(false);
   };
 
   const appendPage = useCallback(() => { void feed.load(false, true); }, [feed.load]);
   const loadMore = feed.hasNextPage && !feed.loading && !feed.error && feed.visible ? appendPage : undefined;
   const searchingTrades =
-    activePanel === 'channel' && trade && localPinyinSearch && search.trim() === debounced &&
+    activePanel === 'channel' && trade && localPinyinSearch && activeSearch.trim() === activeDebounced &&
     !pageView.items.length && feed.hasNextPage && !feed.failure;
 
   const reportedFailure = useRef<typeof feed.failure>(null);
@@ -336,21 +334,21 @@ export function useAggregatorChannel({
   return {
     source,
     market,
-    currentSiteUrl: getChannelSiteUrl(channel, source, language),
-    channel,
+    currentSiteUrl: getChannelSiteUrl(activeChannel, source, language),
+    channel: activeChannel,
     activePanel,
     setActivePanel,
     switchSource,
     switchChannel,
     trade,
     useShopCatalog,
-    overlay,
+    overlay: activeOverlay,
     setOverlay,
     view,
     changeViewMode: (mode: AggregatorViewMode) => { setView(mode); saveViewMode(mode); },
     search: {
-      value: search,
-      debounced,
+      value: activeSearch,
+      debounced: activeDebounced,
       update: updateSearch,
       applyImmediate: applySearchImmediate,
       submit: searchSubmit,
@@ -359,9 +357,9 @@ export function useAggregatorChannel({
       setServerFallback: setServerSearchFallback,
     },
     filters: {
-      flower,
+      flower: activeFlower,
       setFlower,
-      habitat,
+      habitat: activeHabitat,
       setHabitat,
       fields,
       localOrder,
@@ -372,10 +370,16 @@ export function useAggregatorChannel({
       ascending,
       setPriceSort,
       clearAll: clearAllFilters,
-      hasActive: Boolean(search.trim() || debounced.trim() || flower || habitat || shop.hasFilters),
+      hasActive: Boolean(activeSearch.trim() || activeDebounced.trim() || activeFlower || activeHabitat || shop.hasFilters),
     },
     shop: {
-      ...shop,
+      filters: shop.filters,
+      canFilterCollection: shop.canFilterCollection,
+      filterCollection: shop.filterCollection,
+      collection: shop.collection,
+      open: shop.open,
+      setOpen: shop.setOpen,
+      setUncollectedOnly: shop.setUncollectedOnly,
       ...shopFacets,
       scopeKey: shopScopeKey,
       scannedCount: shopScannedCount,
@@ -386,14 +390,14 @@ export function useAggregatorChannel({
       response,
       displayResponse,
       aggregateAllPages,
-      owners: market.canPost ? getAggregatorOwnerTokens(CHANNEL_OWNER_ENDPOINT[channel], feed.now) : EMPTY_OWNERS,
+      owners: market.canPost ? getAggregatorOwnerTokens(CHANNEL_OWNER_ENDPOINT[activeChannel], feed.now) : EMPTY_OWNERS,
       cooldown: Math.max(0, Math.ceil(((response?.cooldownUntil ?? 0) - feed.now) / 1000)),
-      nextReset: market.hasResetSchedule ? nextChannelResetMs(channel, feed.now) : null,
+      nextReset: market.hasResetSchedule ? nextChannelResetMs(activeChannel, feed.now) : null,
       loadMore,
       searchingTrades,
       scrollKey: useShopCatalog
-        ? JSON.stringify([activePanel, shopScopeKey, shop.filterCollection, selectedOrder, view])
-        : JSON.stringify([activePanel, channel, source, priceSort, flower, debounced, localOrder, view]),
+        ? JSON.stringify([activePanel, shopScopeKey, shop.filterCollection, activeSelectedOrder, view])
+        : JSON.stringify([activePanel, activeChannel, source, activePriceSort, activeFlower, activeDebounced, localOrder, view]),
     },
     pageView,
     actions,
