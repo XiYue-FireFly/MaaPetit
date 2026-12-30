@@ -26,4 +26,3 @@ export function createFurnitureCatalog(raw: LivingCatalogData): LivingCatalog {
 }
 
 export const furnitureCatalog = createFurnitureCatalog(catalogData);
-export const FURNITURE_PROGRESS_KEY = furnitureCatalog.progressKey;

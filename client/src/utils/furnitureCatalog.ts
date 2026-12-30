@@ -1,2 +1,2 @@
-/** 家具图鉴的资料入口，保留原有动态导入路径，具体分组与组装位于 modules/furniture。 */
-export { buildFurnitureGroups, createFurnitureCatalog, furnitureCatalog } from '@/modules/furniture/catalog';
+/** 家具图鉴的资料。家具自己的功能（制作材料、蓝图清单）也从这里取 */
+export { buildFurnitureGroups, createFurnitureCatalog, furnitureCatalog } from '@/features/furniture/catalog';

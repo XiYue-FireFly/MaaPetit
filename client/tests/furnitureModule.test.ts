@@ -2,16 +2,12 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLanguage } from '@/i18n';
-import { buildFurnitureGroups, FURNITURE_PROGRESS_KEY, furnitureCatalog } from '@/modules/furniture/catalog';
-import {
-  furnitureMaterials,
-  furnitureSetProgress,
-  furnitureSources,
-  summarizeFurnitureWishlist,
-} from '@/modules/furniture/details';
+import { buildFurnitureGroups, furnitureCatalog } from '@/features/furniture/catalog';
+import { craftProfit } from '@/utils/craftProfit';
 import { furnitureCatalog as compatFurnitureCatalog } from '@/utils/furnitureCatalog';
-import { DEFAULT_LIVING_FILTERS, filterLiving, UNKNOWN_WAY } from '@/utils/livingCatalog';
+import { DEFAULT_LIVING_FILTERS, filterLiving, livingWays, UNKNOWN_WAY } from '@/utils/livingCatalog';
 import { EMPTY_NEIGHBOR_GIFT_FILTER } from '@/utils/neighborGifts';
+import { groupWishes, wishMaterials, wishPrices } from '@/utils/wishlist';
 import { makeWorkbenchDom, type WorkbenchElement } from './stubs/workbenchDom';
 
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
@@ -80,37 +76,21 @@ describe('furniture module catalog, sources and crafting rules', () => {
   it('classifies item 1753 as unknown source and item 2519 with raw material key fallback', () => {
     const unknownItem = furnitureCatalog.byId.get('1753')!;
     expect(unknownItem.name).toBe('花香花箱2号');
-    expect(furnitureSources(unknownItem)).toEqual({
-      ways: [UNKNOWN_WAY],
-      craftable: false,
-      glennPrice: null,
-      unknown: true,
-      profit: null,
-    });
-    expect(furnitureMaterials(unknownItem)).toEqual([]);
+    expect(livingWays(unknownItem)).toEqual([UNKNOWN_WAY]);
+    expect(craftProfit(unknownItem)).toBeNull();
 
     const fallbackItem = furnitureCatalog.byId.get('2519')!;
     expect(fallbackItem.name).toBe('人和家顺红包塔');
-    expect(furnitureMaterials(fallbackItem)).toEqual([
-      { key: '新春红包封面', name: '新春红包封面', count: 3 },
+    expect(Object.entries(fallbackItem.craft ?? {}).map(([key, count]) => [furnitureCatalog.materialName(key), count])).toEqual([
+      ['新春红包封面', 3],
     ]);
-    expect(furnitureSources(fallbackItem)).toMatchObject({
-      craftable: true,
-      unknown: false,
-      profit: null,
-    });
+    expect(craftProfit(fallbackItem)).toBeNull();
   });
 
   it('filters combined group, set and missing progress and aggregates furniture wishlist materials', () => {
     const setName = '灿烂星';
     const members = furnitureCatalog.sets.get(setName)!;
     const owned = new Set([String(members[0].id)]);
-    expect(furnitureSetProgress(setName, owned)).toMatchObject({
-      set: setName,
-      ownedCount: 1,
-      missingCount: members.length - 1,
-      total: members.length,
-    });
 
     const missingInSet = filterLiving(
       furnitureCatalog,
@@ -124,19 +104,19 @@ describe('furniture module catalog, sources and crafting rules', () => {
 
     const chair = furnitureCatalog.items.find((item) => item.name === '灿烂月亮椅')!;
     const stool = furnitureCatalog.items.find((item) => item.name === '布艺小方凳')!;
-    const summary = summarizeFurnitureWishlist({
+    const groups = groupWishes(furnitureCatalog, {
       '2519': { count: 2 },
       [String(chair.id)]: { count: 3 },
       [String(stool.id)]: { count: 4 },
       '60270': { count: 5 }, // clothing item must not leak into furniture wishlist
     });
-    expect(summary.groups.craft.map((row) => row.id)).toContain('2519');
-    expect(summary.groups.glenn.map((row) => row.id)).toEqual([String(stool.id)]);
-    expect(summary.materials).toEqual([
+    expect(groups.craft.map((row) => row.id)).toContain('2519');
+    expect(groups.glenn.map((row) => row.id)).toEqual([String(stool.id)]);
+    expect(wishMaterials(furnitureCatalog, groups.craft)).toEqual([
       { name: '陨星矿石', count: 30 },
       { name: '新春红包封面', count: 6 },
     ]);
-    expect(summary.glennTotal).toEqual([{ currency: '碎钱', amount: stool.glenn! * 4 }]);
+    expect(wishPrices('glenn', groups.glenn)).toEqual([{ currency: '碎钱', amount: stool.glenn! * 4 }]);
   });
 });
 
@@ -177,13 +157,13 @@ describe('furniture workbench details, shop lookup and clothing isolation', () =
     const itemId = firstCard.getAttribute('data-living-card')!;
     const collectBtn = firstCard.elements('button').find((el) => el.getAttribute('data-collect-icon') !== null)!;
     await click(collectBtn);
-    expect(JSON.parse(store.get(FURNITURE_PROGRESS_KEY)!)).toEqual([itemId]);
+    expect(JSON.parse(store.get(furnitureCatalog.progressKey)!)).toEqual([itemId]);
     expect(JSON.parse(store.get(CLOTHING_KEY)!)).toEqual(['60270']);
 
     const undo = toastMock.mock.calls.at(-1)?.[1]?.action?.onClick as (() => void) | undefined;
     expect(undo).toBeTypeOf('function');
     await React.act(async () => undo!());
-    expect(JSON.parse(store.get(FURNITURE_PROGRESS_KEY)!)).toEqual([]);
+    expect(JSON.parse(store.get(furnitureCatalog.progressKey)!)).toEqual([]);
     expect(JSON.parse(store.get(CLOTHING_KEY)!)).toEqual(['60270']);
   });
 });
