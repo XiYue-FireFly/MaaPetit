@@ -208,7 +208,7 @@ export function DesktopAppShell({
           <Suspense
             fallback={
               <div
-                className="flex-1 min-h-0 flex items-center justify-center bg-bg-canvas text-text-secondary"
+                className="flex-1 min-h-0 flex items-center justify-center bg-bg-canvas md:bg-transparent text-text-secondary"
                 role="status"
               >
                 {t('common.loading')}
@@ -253,7 +253,7 @@ export function DesktopAppShell({
 
   const loadingFallback = (
     <div
-      className="flex-1 min-h-0 flex items-center justify-center bg-bg-canvas text-text-secondary"
+      className="flex-1 min-h-0 flex items-center justify-center bg-bg-canvas md:bg-transparent text-text-secondary"
       role="status"
     >
       {t('handbook.loading')}
