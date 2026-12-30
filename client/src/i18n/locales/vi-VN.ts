@@ -3561,7 +3561,7 @@ export default {
     exploreNote: "Mỗi món được nấu thử một lần. Món chưa học (đang khóa hoặc chờ thành thạo) được thử ở trang khám phá của món đó. Món thập cẩm chưa có trong Sổ tay được thử ở chế độ Nấu tự do. Danh sách này lưu riêng với kế hoạch Tự nấu và chỉ chạy khi bạn nhấn “Bắt đầu khám phá”. Số phần ước tính dựa trên dữ liệu kho. Trợ lý sẽ bỏ qua món có 0 phần.",
     exploreOnly: "Có thể khám phá",
     exploreOnlyTooltip: "Chỉ hiện món chưa học (đang khóa hoặc chờ thành thạo) và món thập cẩm nấu tự do chưa có trong Sổ tay. Bạn có thể thêm tất cả vào danh sách Tự khám phá hoặc thêm từng món bằng nút ở góc dưới bên phải mỗi thẻ.",
-    exploreAddAll: "Thêm cả {{count}} món vào Tự khám phá",
+    exploreAddAll: "Thêm vào Tự khám phá ({{count}} món)",
     exploreAddAllHint: "Bỏ qua món đã có trong danh sách. Tối đa {{max}} món.",
     planAddExplore: "+ Tự khám phá",
     autoCookUnlearned: "Chưa học, cần khám phá trước",
