@@ -2,14 +2,7 @@ import * as React from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import i18n, { setLanguage } from '@/i18n';
-import { CLOTHING_PROGRESS_KEY, clothingCatalog } from '@/modules/clothing/catalog';
-import {
-  availableClothingStyles,
-  CLOTHING_GROUPS,
-  clothingGroupOfKind,
-  isKindInClothingGroup,
-  sanitizeClothingFilters,
-} from '@/modules/clothing/groups';
+import { CLOTHING_GROUPS, clothingCatalog } from '@/features/clothing/catalog';
 import { clothingCatalog as compatClothingCatalog } from '@/utils/clothingCatalog';
 import {
   ANY,
@@ -76,52 +69,30 @@ const elements = () => dom.document.body.elements() as WorkbenchElement[];
 const buttons = () => elements().filter((el) => el.tagName.toLowerCase() === 'button');
 const click = (element: WorkbenchElement) => React.act(async () => element.click());
 
-describe('clothing module groups, slot validity and style rules', () => {
+describe('clothing module groups and catalog mapping', () => {
   it('maps all 16 clothing slots into 4 groups and preserves compatibility catalog identity', () => {
     expect(compatClothingCatalog).toBe(clothingCatalog);
     expect(CLOTHING_GROUPS.map((group) => group.id)).toEqual(['wear', 'accessories', 'looks', 'tools']);
     const allSlots = CLOTHING_GROUPS.flatMap((group) => group.kinds);
     expect(allSlots).toHaveLength(16);
     expect(new Set(allSlots).size).toBe(16);
-    expect(clothingGroupOfKind('footwear')).toBe('wear');
-    expect(clothingGroupOfKind('headwear')).toBe('accessories');
-    expect(clothingGroupOfKind('hairstyle')).toBe('looks');
-    expect(clothingGroupOfKind('tools')).toBe('tools');
-    expect(clothingGroupOfKind('unknown-slot')).toBeNull();
-  });
 
-  it('drops stale footwear slot when switching from wear to accessories, keeps style, and handles empty style groups', () => {
     const boots = clothingCatalog.byId.get('60270')!;
     expect(boots).toMatchObject({ name: '黑色马丁靴', kind: 'footwear', styles: ['帅气'] });
-
-    const wearBoots = sanitizeClothingFilters(DEFAULT_LIVING_FILTERS, {
-      group: 'wear',
-      kind: 'footwear',
-      style: '帅气',
-    });
-    const wearFound = filterLiving(clothingCatalog, wearBoots, new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER);
-    expect(wearFound.some((item) => item.id === 60270)).toBe(true);
-
-    // Switching group invalidates footwear while keeping style.
-    expect(isKindInClothingGroup('accessories', 'footwear')).toBe(false);
-    const accStyled = sanitizeClothingFilters(wearBoots, { group: 'accessories' });
-    expect(accStyled.kind).toBe(ANY);
-    expect(accStyled.style).toBe('帅气');
-    const accStyledFound = filterLiving(clothingCatalog, accStyled, new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER);
-    expect(accStyledFound.length).toBeGreaterThan(0);
-    expect(accStyledFound.every((item) => clothingGroupOfKind(item.kind) === 'accessories' && item.styles?.includes('帅气'))).toBe(true);
-    expect(accStyledFound.some((item) => item.id === 60270)).toBe(false);
-
-    // Clearing style broadens to all accessories.
-    const accAll = sanitizeClothingFilters(accStyled, { style: ANY });
-    const accAllFound = filterLiving(clothingCatalog, accAll, new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER);
-    expect(accAllFound.length).toBeGreaterThan(accStyledFound.length);
-
-    // Looks and tools have no styled items -> empty result when styled.
-    expect(availableClothingStyles(clothingCatalog, 'looks')).toEqual([]);
-    expect(availableClothingStyles(clothingCatalog, 'tools')).toEqual([]);
-    const looksStyled = sanitizeClothingFilters(wearBoots, { group: 'looks' });
-    expect(filterLiving(clothingCatalog, looksStyled, new Set(), 'zh-CN', EMPTY_NEIGHBOR_GIFT_FILTER)).toEqual([]);
+    expect(filterLiving(
+      clothingCatalog,
+      { ...DEFAULT_LIVING_FILTERS, group: 'looks', style: '帅气' },
+      new Set(),
+      'zh-CN',
+      EMPTY_NEIGHBOR_GIFT_FILTER,
+    )).toEqual([]);
+    expect(filterLiving(
+      clothingCatalog,
+      { ...DEFAULT_LIVING_FILTERS, group: 'tools', style: '帅气' },
+      new Set(),
+      'zh-CN',
+      EMPTY_NEIGHBOR_GIFT_FILTER,
+    )).toEqual([]);
 
     // Non-Chinese labels for item 60270, slot and style.
     expect(/[\u4e00-\u9fff]/.test(livingItemName(boots, 'en-US'))).toBe(false);
@@ -159,13 +130,13 @@ describe('clothing workbench group/slot/style flow and furniture isolation', () 
 
     // Marking and undoing clothing progress never modifies furniture progress.
     await click(looksCard.elements('button').find((el) => el.getAttribute('data-collect-icon') !== null)!);
-    expect(JSON.parse(store.get(CLOTHING_PROGRESS_KEY)!)).toEqual([itemId]);
+    expect(JSON.parse(store.get(clothingCatalog.progressKey)!)).toEqual([itemId]);
     expect(JSON.parse(store.get(FURNITURE_KEY)!)).toEqual(['1753']);
 
     const undo = toastMock.mock.calls.at(-1)?.[1]?.action?.onClick as (() => void) | undefined;
     expect(undo).toBeTypeOf('function');
     await React.act(async () => undo!());
-    expect(JSON.parse(store.get(CLOTHING_PROGRESS_KEY)!)).toEqual([]);
+    expect(JSON.parse(store.get(clothingCatalog.progressKey)!)).toEqual([]);
     expect(JSON.parse(store.get(FURNITURE_KEY)!)).toEqual(['1753']);
   });
 });

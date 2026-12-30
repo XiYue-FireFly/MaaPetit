@@ -1,2 +1,2 @@
-/** 服饰图鉴的资料入口，保留原有动态导入路径，四大类与十六部位规则位于 modules/clothing。 */
-export { CLOTHING_GROUPS, clothingCatalog, createClothingCatalog } from '@/modules/clothing/catalog';
+/** 服饰图鉴的资料。资料里的 16 个部位分成四大类，名字见 handbook.living.groups */
+export { CLOTHING_GROUPS, clothingCatalog, createClothingCatalog } from '@/features/clothing/catalog';

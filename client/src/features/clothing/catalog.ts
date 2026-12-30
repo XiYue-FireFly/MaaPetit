@@ -10,4 +10,3 @@ export function createClothingCatalog(raw: LivingCatalogData): LivingCatalog {
 }
 
 export const clothingCatalog = createClothingCatalog(data as unknown as LivingCatalogData);
-export const CLOTHING_PROGRESS_KEY = clothingCatalog.progressKey;
