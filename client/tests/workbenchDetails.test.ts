@@ -1108,6 +1108,26 @@ describe('creature album layout', () => {
     expect(pagination()).toContain('1 / 6');
   });
 
+  it('starts the new time pool at page one without resetting on each clock tick', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 28, 7, 58));
+    const tick = async (ms: number) => {
+      clock.mockReturnValue(ms);
+      await React.act(async () => { dom.document.dispatchEvent(new WorkbenchEvent('visibilitychange')); });
+    };
+    try {
+      await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose, variant: 'page' }));
+      await click(button(/^当前时段可遇/));
+      await click(button(i18n.t('handbook.next')));
+      await tick(Date.UTC(2026, 11, 28, 7, 59));
+      expect(pagination()).toContain('2 /');
+      await tick(Date.UTC(2026, 11, 28, 8));
+      expect(text(button(/^当前时段可遇/))).toContain('夜晚');
+      expect(pagination()).toContain('1 /');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('updates collection links on rollover without changing full set progress', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 1, 28).getTime());
     await render(React.createElement(CreatureWorkbenchModal, { open: true, onClose, initialCreatureId: '41059' }));
