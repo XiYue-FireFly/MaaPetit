@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { uiLanguage } from '@/i18n';
 import { Check, ChevronRight, MapPin, X } from 'lucide-react';
 import { IsletChestRow, type ChestMark } from '@/components/handbook/IsletChest';
@@ -51,11 +52,28 @@ type DetailProps = StarseaLinks & {
   chest?: ChestMark;
 };
 
-export function IsletDetails({
+type CompanionEntry = {
+  neighbor: NonNullable<ReturnType<typeof neighborById.get>>;
+  hobby: string;
+  rank: number;
+};
+
+interface SharedDetailViewProps extends DetailProps {
+  t: TFunction;
+  locale: string;
+  name: string;
+  sectionId: string;
+  creatureGroups: ReturnType<typeof getIsletCreatureGroups>;
+  creatureCount: number;
+  progressLabel: string;
+  group: CompanionEntry[];
+  label: (key: string) => string;
+}
+
+function CompactIsletDetails({
   islet,
   visited,
-  compact = false,
-  hideHeader = false,
+  hideHeader,
   getRegion,
   onVisit,
   onHighlight,
@@ -66,25 +84,288 @@ export function IsletDetails({
   onJumpToNeighbor,
   caught,
   chest,
-}: DetailProps) {
-  const { t, i18n } = useTranslation();
-  const locale = uiLanguage(i18n.resolvedLanguage ?? i18n.language);
-  const name = handbookName(islet.names, locale);
-  const sectionId = useId();
-  const creatureGroups = getIsletCreatureGroups(islet);
-  const creatureCount = getIsletCreatureCount(islet);
-  // 岛上生物的收集进度（按生物图鉴的记录），没有图鉴能登记的生物时说明一句
-  const progress = caughtProgress(getIsletCreatureIds(islet), caught);
-  const progressLabel = progress.count > 0 ? t('handbook.isletCaught', progress) : t('handbook.isletCaughtNone');
+  t,
+  locale,
+  name,
+  sectionId,
+  creatureGroups,
+  creatureCount,
+  progressLabel,
+  group,
+  label,
+}: SharedDetailViewProps) {
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      {/* Sticky non-nested Drawer Header (omitted inside MobileSheet where Sheet header carries title/subtitle/action) */}
+      {!hideHeader && (
+        <header className="shrink-0 flex items-start justify-between gap-2 border-b border-border px-4 py-3.5">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-accent">
+              {getRegion(islet.region ?? 'encounter')} · {label(islet.type)}
+              {islet.plus ? t('handbook.plusSuffix') : ''}
+            </p>
+            <h3 className="mt-1 text-base font-bold text-text-primary leading-tight truncate">
+              {name}
+            </h3>
+            {islet.unlockVisits != null && (
+              <p className="mt-0.5 text-xs text-text-secondary">
+                {t('handbook.unlockVisits', { count: islet.unlockVisits })}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              aria-pressed={visited}
+              onClick={onVisit}
+              className={clsx(
+                'mp-btn mp-btn-sm',
+                visited &&
+                  '!border-success/45 !bg-success/12 !text-success font-semibold',
+              )}
+            >
+              {visited && <Check className="w-3.5 h-3.5 shrink-0" />}
+              <span>{t(visited ? 'handbook.visited' : 'handbook.markVisited')}</span>
+            </button>
+            {onCloseDrawer && (
+              <button
+                type="button"
+                onClick={onCloseDrawer}
+                aria-label={t('common.close')}
+                className="mp-icon-btn"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </header>
+      )}
+
+      {/* Scrollable flat Drawer Body (zero nested boxes) */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-5">
+        {hideHeader && islet.unlockVisits != null && (
+          <p className="text-xs text-text-secondary">
+            {t('handbook.unlockVisits', { count: islet.unlockVisits })}
+          </p>
+        )}
+        {chest && <IsletChestRow {...chest} />}
+        {/* 能遇到的生物 */}
+        <section id={sectionId + 'creatures'} className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold text-text-secondary">
+              {t('handbook.isletCreatures')}
+            </h4>
+            <span className="text-xs text-text-muted tabular-nums" data-islet-progress>
+              {progressLabel}
+            </span>
+          </div>
+          {creatureGroups.map(
+            ({ kind, entries }) =>
+              entries.length > 0 && (
+                <div key={kind} className="space-y-1.5">
+                  {creatureGroups.filter((g) => g.entries.length > 0).length > 1 && (
+                    <div className="text-xs font-medium text-text-muted">
+                      {label(kind)}{caughtSuffix(entries.map(({ id }) => id), caught)}
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-1.5">
+                    {entries.map(({ id, creature, names }, index) => (
+                      <div
+                        key={`${id}-${index}`}
+                        data-creature-id={id}
+                        data-creature-caught={caught.has(id) ? 'yes' : 'no'}
+                        className="mp-dex-link-row"
+                      >
+                        {creature ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={onJumpToCreature ? () => onJumpToCreature(id) : undefined}
+                              className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                            >
+                              <HandbookItemIcon
+                                name={creature.names['zh-CN']}
+                                size={22}
+                                className={clsx(!caught.has(id) && 'grayscale opacity-40')}
+                              />
+                              <span className="font-medium text-text-primary truncate">
+                                {handbookName(creature.names, locale)}
+                              </span>
+                              {creature.rank === 3 && (
+                                <span className="mp-pill gold shrink-0">{label('gold')}</span>
+                              )}
+                              {creature.rank === 2 && (
+                                <span className="mp-pill purple shrink-0">{label('purple')}</span>
+                              )}
+                            </button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => onHighlight(id)}
+                                data-mp-tooltip={`${t('handbook.highlightMap')} · ${t('handbook.otherIslets', {
+                                  count: Math.max(0, isletsForCreature(id).length - 1),
+                                })}`}
+                                className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs text-text-secondary hover:bg-bg-panel hover:text-accent transition-colors"
+                              >
+                                <MapPin className="w-3 h-3 shrink-0" />
+                                <span>{t('handbook.locateOnIslet')}</span>
+                              </button>
+                              {onJumpToCreature && (
+                                <button
+                                  type="button"
+                                  onClick={() => onJumpToCreature(id)}
+                                  aria-label={handbookName(creature.names, locale)}
+                                  className="p-0.5 text-text-muted hover:text-text-primary"
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            {names && <HandbookItemIcon name={names['zh-CN']} size={22} />}
+                            <span className="font-medium text-text-primary truncate">
+                              {names ? handbookName(names, locale) : `#${id}`}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ),
+          )}
+          {creatureCount === 0 && (
+            <p className="text-xs text-text-muted">{t('handbook.noResults')}</p>
+          )}
+        </section>
+
+        {/* 岛屿特产与花卉 */}
+        {islet.specialties.length > 0 && (
+          <section id={sectionId + 'specialties'} className="space-y-2 pt-3 border-t border-border">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold text-text-secondary">
+                {t('handbook.specialties')}
+              </h4>
+              <span className="text-xs text-text-muted tabular-nums">
+                {t('handbook.specialtyCount', { count: islet.specialties.length })}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {islet.specialties.map(({ itemId, kind, link }) => {
+                const item = starItems[itemId];
+                const target = link?.kind === 'flower' ? flowerTargets.get(link.id) : undefined;
+                if (!item) return null;
+                const interactive = Boolean(target && onJumpToFlower);
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    disabled={!interactive}
+                    onClick={
+                      target && onJumpToFlower
+                        ? () => onJumpToFlower(target.family, target.color)
+                        : undefined
+                    }
+                    className={clsx(
+                      'mp-dex-chip',
+                      interactive && 'cursor-pointer hover:border-accent/45',
+                      !interactive && 'cursor-default',
+                    )}
+                  >
+                    <HandbookItemIcon name={item['zh-CN']} size={16} />
+                    <span>{starItemLabel(item, locale)}</span>
+                    {!target && (
+                      <span className="text-text-muted">
+                        {label(kind === 'ore' ? 'mineral' : kind)}
+                      </span>
+                    )}
+                    {interactive && <ChevronRight className="w-3.5 h-3.5 text-text-muted" />}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* 推荐同行友邻 */}
+        {group.length > 0 && (
+          <section id={sectionId + 'companions'} className="space-y-2 pt-3 border-t border-border">
+            <h4 className="text-xs font-semibold text-text-secondary">
+              {t('handbook.companions')}
+            </h4>
+            <div className="flex flex-wrap gap-1.5">
+              {group.map(({ neighbor, hobby, rank }) => (
+                <button
+                  key={neighbor.id}
+                  type="button"
+                  onClick={onJumpToNeighbor ? () => onJumpToNeighbor(neighbor.id) : undefined}
+                  className={clsx('mp-dex-chip', rank === 2 && 'active')}
+                >
+                  <HandbookItemIcon name={neighbor.names['zh-CN']} size={16} rounded />
+                  <span>
+                    {handbookName(neighbor.names, locale)}
+                    {hobby ? ` · ${neighborText(hobby, locale)}` : ''}
+                  </span>
+                  {onJumpToNeighbor && <ChevronRight className="w-3.5 h-3.5 text-text-muted" />}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 相似星屿 */}
+        {getSimilarIslets(islet).length > 0 && (
+          <section className="space-y-2 pt-3 border-t border-border">
+            <h4 className="text-xs font-semibold text-text-secondary">
+              {t('handbook.similarIslets')}
+            </h4>
+            <div className="flex flex-wrap gap-1.5">
+              {getSimilarIslets(islet).map(({ islet: candidate, common }) => (
+                <button
+                  key={candidate.id}
+                  type="button"
+                  onClick={() => onSelect(candidate)}
+                  className="mp-dex-chip"
+                >
+                  <span>{handbookName(candidate.names, locale)}</span>
+                  <span className="text-text-muted">· {common}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ExpandedIsletDetails({
+  islet,
+  visited,
+  getRegion,
+  onVisit,
+  onHighlight,
+  onSelect,
+  onCloseDrawer,
+  onJumpToCreature,
+  onJumpToFlower,
+  onJumpToNeighbor,
+  caught,
+  chest,
+  t,
+  locale,
+  name,
+  sectionId,
+  creatureGroups,
+  creatureCount,
+  progressLabel,
+  group,
+  label,
+}: SharedDetailViewProps) {
   const levels = getIsletTiers(islet);
-  const companion = getCompanions(islet.type);
-  const encounters = islet.neighbors.flatMap((id) => {
-    const neighbor = neighborById.get(id);
-    return neighbor ? [{ neighbor, hobby: '', rank: 0 }] : [];
-  });
-  const group = companion.length ? companion : encounters;
   const galaxy = galaxies.find((entry) => entry.id === islet.galaxy);
-  const label = (key: string) => t(`handbook.labels.${key}`, { defaultValue: key });
   const goTo = (section: string) =>
     document.getElementById(sectionId + section)?.scrollIntoView({ block: 'nearest' });
   const summaries = [
@@ -98,254 +379,6 @@ export function IsletDetails({
     },
   ];
 
-  if (compact) {
-    return (
-      <div className="flex flex-col h-full min-h-0">
-        {/* Sticky non-nested Drawer Header (omitted inside MobileSheet where Sheet header carries title/subtitle/action) */}
-        {!hideHeader && (
-          <header className="shrink-0 flex items-start justify-between gap-2 border-b border-border px-4 py-3.5">
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-accent">
-                {getRegion(islet.region ?? 'encounter')} · {label(islet.type)}
-                {islet.plus ? t('handbook.plusSuffix') : ''}
-              </p>
-              <h3 className="mt-1 text-base font-bold text-text-primary leading-tight truncate">
-                {name}
-              </h3>
-              {islet.unlockVisits != null && (
-                <p className="mt-0.5 text-xs text-text-secondary">
-                  {t('handbook.unlockVisits', { count: islet.unlockVisits })}
-                </p>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                aria-pressed={visited}
-                onClick={onVisit}
-                className={clsx(
-                  'mp-btn mp-btn-sm',
-                  visited &&
-                    '!border-success/45 !bg-success/12 !text-success font-semibold',
-                )}
-              >
-                {visited && <Check className="w-3.5 h-3.5 shrink-0" />}
-                <span>{t(visited ? 'handbook.visited' : 'handbook.markVisited')}</span>
-              </button>
-              {onCloseDrawer && (
-                <button
-                  type="button"
-                  onClick={onCloseDrawer}
-                  aria-label={t('common.close')}
-                  className="mp-icon-btn"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </header>
-        )}
-
-        {/* Scrollable flat Drawer Body (zero nested boxes) */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-5">
-          {hideHeader && islet.unlockVisits != null && (
-            <p className="text-xs text-text-secondary">
-              {t('handbook.unlockVisits', { count: islet.unlockVisits })}
-            </p>
-          )}
-          {chest && <IsletChestRow {...chest} />}
-          {/* 能遇到的生物 */}
-          <section id={sectionId + 'creatures'} className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-semibold text-text-secondary">
-                {t('handbook.isletCreatures')}
-              </h4>
-              <span className="text-xs text-text-muted tabular-nums" data-islet-progress>
-                {progressLabel}
-              </span>
-            </div>
-            {creatureGroups.map(
-              ({ kind, entries }) =>
-                entries.length > 0 && (
-                  <div key={kind} className="space-y-1.5">
-                    {creatureGroups.filter((g) => g.entries.length > 0).length > 1 && (
-                      <div className="text-xs font-medium text-text-muted">
-                        {label(kind)}{caughtSuffix(entries.map(({ id }) => id), caught)}
-                      </div>
-                    )}
-                    <div className="flex flex-col gap-1.5">
-                      {entries.map(({ id, creature, names }, index) => (
-                        <div
-                          key={`${id}-${index}`}
-                          data-creature-id={id}
-                          data-creature-caught={caught.has(id) ? 'yes' : 'no'}
-                          className="mp-dex-link-row"
-                        >
-                          {creature ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={onJumpToCreature ? () => onJumpToCreature(id) : undefined}
-                                className="flex items-center gap-2 min-w-0 flex-1 text-left"
-                              >
-                                <HandbookItemIcon
-                                  name={creature.names['zh-CN']}
-                                  size={22}
-                                  className={clsx(!caught.has(id) && 'grayscale opacity-40')}
-                                />
-                                <span className="font-medium text-text-primary truncate">
-                                  {handbookName(creature.names, locale)}
-                                </span>
-                                {creature.rank === 3 && (
-                                  <span className="mp-pill gold shrink-0">{label('gold')}</span>
-                                )}
-                                {creature.rank === 2 && (
-                                  <span className="mp-pill purple shrink-0">{label('purple')}</span>
-                                )}
-                              </button>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => onHighlight(id)}
-                                  data-mp-tooltip={`${t('handbook.highlightMap')} · ${t('handbook.otherIslets', {
-                                    count: Math.max(0, isletsForCreature(id).length - 1),
-                                  })}`}
-                                  className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-xs text-text-secondary hover:bg-bg-panel hover:text-accent transition-colors"
-                                >
-                                  <MapPin className="w-3 h-3 shrink-0" />
-                                  <span>{t('handbook.locateOnIslet')}</span>
-                                </button>
-                                {onJumpToCreature && (
-                                  <button
-                                    type="button"
-                                    onClick={() => onJumpToCreature(id)}
-                                    aria-label={handbookName(creature.names, locale)}
-                                    className="p-0.5 text-text-muted hover:text-text-primary"
-                                  >
-                                    <ChevronRight className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
-                            </>
-                          ) : (
-                            <div className="flex items-center gap-2 min-w-0 flex-1">
-                              {names && <HandbookItemIcon name={names['zh-CN']} size={22} />}
-                              <span className="font-medium text-text-primary truncate">
-                                {names ? handbookName(names, locale) : `#${id}`}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ),
-            )}
-            {creatureCount === 0 && (
-              <p className="text-xs text-text-muted">{t('handbook.noResults')}</p>
-            )}
-          </section>
-
-          {/* 岛屿特产与花卉 */}
-          {islet.specialties.length > 0 && (
-            <section id={sectionId + 'specialties'} className="space-y-2 pt-3 border-t border-border">
-              <div className="flex items-center justify-between gap-2">
-                <h4 className="text-xs font-semibold text-text-secondary">
-                  {t('handbook.specialties')}
-                </h4>
-                <span className="text-xs text-text-muted tabular-nums">
-                  {t('handbook.specialtyCount', { count: islet.specialties.length })}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {islet.specialties.map(({ itemId, kind, link }) => {
-                  const item = starItems[itemId];
-                  const target = link?.kind === 'flower' ? flowerTargets.get(link.id) : undefined;
-                  if (!item) return null;
-                  const interactive = Boolean(target && onJumpToFlower);
-                  return (
-                    <button
-                      key={itemId}
-                      type="button"
-                      disabled={!interactive}
-                      onClick={
-                        target && onJumpToFlower
-                          ? () => onJumpToFlower(target.family, target.color)
-                          : undefined
-                      }
-                      className={clsx(
-                        'mp-dex-chip',
-                        interactive && 'cursor-pointer hover:border-accent/45',
-                        !interactive && 'cursor-default',
-                      )}
-                    >
-                      <HandbookItemIcon name={item['zh-CN']} size={16} />
-                      <span>{starItemLabel(item, locale)}</span>
-                      {!target && (
-                        <span className="text-text-muted">
-                          {label(kind === 'ore' ? 'mineral' : kind)}
-                        </span>
-                      )}
-                      {interactive && <ChevronRight className="w-3.5 h-3.5 text-text-muted" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
-
-          {/* 推荐同行友邻 */}
-          {group.length > 0 && (
-            <section id={sectionId + 'companions'} className="space-y-2 pt-3 border-t border-border">
-              <h4 className="text-xs font-semibold text-text-secondary">
-                {t('handbook.companions')}
-              </h4>
-              <div className="flex flex-wrap gap-1.5">
-                {group.map(({ neighbor, hobby, rank }) => (
-                  <button
-                    key={neighbor.id}
-                    type="button"
-                    onClick={onJumpToNeighbor ? () => onJumpToNeighbor(neighbor.id) : undefined}
-                    className={clsx('mp-dex-chip', rank === 2 && 'active')}
-                  >
-                    <HandbookItemIcon name={neighbor.names['zh-CN']} size={16} rounded />
-                    <span>
-                      {handbookName(neighbor.names, locale)}
-                      {hobby ? ` · ${neighborText(hobby, locale)}` : ''}
-                    </span>
-                    {onJumpToNeighbor && <ChevronRight className="w-3.5 h-3.5 text-text-muted" />}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* 相似星屿 */}
-          {getSimilarIslets(islet).length > 0 && (
-            <section className="space-y-2 pt-3 border-t border-border">
-              <h4 className="text-xs font-semibold text-text-secondary">
-                {t('handbook.similarIslets')}
-              </h4>
-              <div className="flex flex-wrap gap-1.5">
-                {getSimilarIslets(islet).map(({ islet: candidate, common }) => (
-                  <button
-                    key={candidate.id}
-                    type="button"
-                    onClick={() => onSelect(candidate)}
-                    className="mp-dex-chip"
-                  >
-                    <span>{handbookName(candidate.names, locale)}</span>
-                    <span className="text-text-muted">· {common}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-4">
       <section className="space-y-3 mp-surface p-4">
@@ -355,7 +388,7 @@ export function IsletDetails({
               {getRegion(islet.region ?? 'encounter')} · {label(islet.type)}
               {islet.plus ? ' +' : ''}
             </p>
-            <h3 className={compact ? 'text-lg font-bold' : 'text-xl font-bold'}>{name}</h3>
+            <h3 className="text-xl font-bold">{name}</h3>
             {locale.toLowerCase().startsWith('zh') && (
               <p className="text-xs text-text-secondary">
                 {islet.names.en} · {islet.names['zh-TW']}
@@ -389,7 +422,7 @@ export function IsletDetails({
           </p>
         )}
         {chest && <IsletChestRow {...chest} />}
-        <div className={compact ? 'flex flex-wrap gap-1.5' : 'grid grid-cols-1 gap-2 sm:grid-cols-3'}>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {summaries.map((entry) => (
             <button
               key={entry.id}
@@ -411,7 +444,7 @@ export function IsletDetails({
                 <h4 className="text-xs font-semibold text-text-secondary">
                   {label(kind)}{caughtSuffix(entries.map(({ id }) => id), caught)}
                 </h4>
-                <div className={compact ? 'grid grid-cols-1 gap-2' : 'grid gap-2 sm:grid-cols-2 lg:grid-cols-3'}>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {entries.map(({ id, creature, names }, index) => (
                     <article
                       key={`${id}-${index}`}
@@ -556,4 +589,39 @@ export function IsletDetails({
       })()}
     </div>
   );
+}
+
+export function IsletDetails(props: DetailProps) {
+  const { islet, compact = false, caught } = props;
+  const { t, i18n } = useTranslation();
+  const locale = uiLanguage(i18n.resolvedLanguage ?? i18n.language);
+  const name = handbookName(islet.names, locale);
+  const sectionId = useId();
+  const creatureGroups = getIsletCreatureGroups(islet);
+  const creatureCount = getIsletCreatureCount(islet);
+  // 岛上生物的收集进度（按生物图鉴的记录），没有图鉴能登记的生物时说明一句
+  const progress = caughtProgress(getIsletCreatureIds(islet), caught);
+  const progressLabel = progress.count > 0 ? t('handbook.isletCaught', progress) : t('handbook.isletCaughtNone');
+  const companion = getCompanions(islet.type);
+  const encounters = islet.neighbors.flatMap((id) => {
+    const neighbor = neighborById.get(id);
+    return neighbor ? [{ neighbor, hobby: '', rank: 0 }] : [];
+  });
+  const group = companion.length ? companion : encounters;
+  const label = (key: string) => t(`handbook.labels.${key}`, { defaultValue: key });
+
+  const shared: SharedDetailViewProps = {
+    ...props,
+    t,
+    locale,
+    name,
+    sectionId,
+    creatureGroups,
+    creatureCount,
+    progressLabel,
+    group,
+    label,
+  };
+
+  return compact ? <CompactIsletDetails {...shared} /> : <ExpandedIsletDetails {...shared} />;
 }
