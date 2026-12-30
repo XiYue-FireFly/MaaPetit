@@ -12,7 +12,8 @@ import { SwitchTrack } from '../ui/SwitchTrack';
 import { AggregatorItemVisual } from './AggregatorItemVisual';
 import { resolveAggregatorItemIcons } from './aggregatorIcons';
 import { SelectDropdown } from '@/components/ui/SelectDropdown';
-import { CHANNEL_OWNER_ENDPOINT, FEATURED_FLOWER_TYPES, DEFAULT_VEGETABLE_CROPS, validateIdentityInput, validateShopPublishInput, validateVegetableRows, validateFlowerRows, validateConsignmentInput, validateWantedInput, extractOwnerEntriesFromMutationResponse, extractWantedMatches, buildVegetableTitle, buildVegetableContent, getCropPriceRange, type VegetableRowInput } from './aggregatorUtils';
+import { CHANNEL_OWNER_ENDPOINT, FEATURED_FLOWER_TYPES, DEFAULT_VEGETABLE_CROPS, validateIdentityInput, extractOwnerEntriesFromMutationResponse, extractWantedMatches, getCropPriceRange, type VegetableRowInput } from './aggregatorUtils';
+import { buildPublishRequests, validatePublishPayload } from '@/aggregator/publishRequests';
 import { marketItemName } from './aggregatorLocale';
 import { buildPublishDraftIfDirty, clearPublishDraft, hasUnsavedPublishDraft, loadPublishDraft, resolvePublishDraftIdentity, retainUnsentVegetableRows, savePublishDraft, type PublishDraft } from './aggregatorDraft';
 import { getAggregatorErrorKey } from './aggregatorUtils';
@@ -465,17 +466,12 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
   const changeConsignment = (rowId: string, patch: Partial<{ itemName: string; itemCount: string }>) => setConsignments(rows => rows.map(row => row.rowId === rowId ? { ...row, ...patch } : row));
   const publish = async () => {
     if (lock.current) return; setError('');
-    const issue = channel === 'shop' ? validateShopPublishInput({ ...identity, rawItemNames: names }).error
-      : channel === 'vegetable_price' ? validateVegetableRows(vegetables)
-        : channel === 'featured_flower' ? validateFlowerRows(flowers)
-          : channel === 'consignment' ? validateConsignmentInput({ ...identity, items: consignments })
-            : validateWantedInput({ ...identity, itemName, itemCount });
+    const payload = { identity, names, vegetables, flowers, consignments, itemName, itemCount, post };
+    const { error: issue, shopItemNames } = validatePublishPayload(channel, payload);
     if (issue) { setError(`${t(`aggregator.validation.${issue.code}`)}${issue.detail ? ` · ${issue.detail}` : ''}`); return; }
     lock.current = true; setBusy(true); let completed = 0;
     try {
-      let shopItemNames: string[] = [];
       if (channel === 'shop') {
-        shopItemNames = validateShopPublishInput({ ...identity, rawItemNames: names }).itemNames;
         const seq = ++catalogSeqRef.current;
         setCatalogChecking(true);
         const results = await checkShopItemNames(shopItemNames, undefined, { cache: catalogCacheRef.current });
@@ -490,12 +486,7 @@ export function PublishDialog({ channel, onClose, onPublished }: { channel: Aggr
         }
       }
       const clientToken = getAggregatorClientToken();
-      const requests: AggregatorMutateRequest[] = channel === 'shop'
-        ? [{ action: 'create_shop_items_batch', data: { ...identity, itemNames: shopItemNames, authorClientToken: clientToken } }]
-        : channel === 'vegetable_price' ? vegetables.map(row => ({ action: 'create_vegetable_price', data: { type: 'vegetable_price', title: buildVegetableTitle(row.cropName, Number(row.price)), content: buildVegetableContent(normalizeStarCode(row.starCode), row.gameUid, row.note), authorName: row.authorName, starCode: normalizeStarCode(row.starCode), gameUid: row.gameUid, additionalData: { cropName: row.cropName, price: Number(row.price), unit: '碎钱' }, authorClientToken: clientToken } }))
-          : channel === 'featured_flower' ? [{ action: 'create_featured_flowers', data: { items: flowers.map(row => ({ flower: row.flower, starCode: normalizeStarCode(row.starCode) })) } }]
-            : channel === 'consignment' ? [{ action: 'create_consignment_items_batch', data: { items: consignments.map(row => ({ ...identity, itemName: row.itemName, itemCount: Number(row.itemCount) })), authorClientToken: clientToken } }]
-              : [{ action: 'create_wanted_item', data: { ...identity, itemName, itemCount: Number(itemCount), miyoushePost: post, clientToken, authorClientToken: clientToken } }];
+      const requests: AggregatorMutateRequest[] = buildPublishRequests(channel, payload, shopItemNames, clientToken);
       let matches: AggregatorItem[] = [];
       for (const request of requests) {
         const response = await aggregatorMutate(request);
