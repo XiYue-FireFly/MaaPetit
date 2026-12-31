@@ -1202,6 +1202,8 @@ export default {
       'Could not register {{combo}} globally. Other registered hotkeys still work. {{error}}',
     minimizeToTray: 'Minimize to tray on close',
     minimizeToTrayHint: 'Hide to system tray instead of exiting when clicking close button',
+    win32CaptureCompatibility: 'Capture compatibility mode',
+    win32CaptureCompatibilityHint: 'Try this if enabling assistance leaves a ghost cursor. Reconnect after changing this setting and keep the game window visible and unobstructed.',
     releaseWindowWhenIdle: 'Release game window when idle',
     releaseWindowWhenIdleHint:
       'Connect to the game window only while tasks run and disconnect when they finish, reducing frame drops on screens like the tool wheel or planet building.',

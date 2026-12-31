@@ -1199,6 +1199,8 @@ export default {
     hotkeysGlobalRegisterFailed: '無法註冊全域快捷鍵 {{combo}}。其他已註冊的快捷鍵仍有效。錯誤訊息：{{error}}',
     minimizeToTray: '關閉時最小化到托盤',
     minimizeToTrayHint: '點選關閉按鈕時隱藏到系統托盤而非退出程式',
+    win32CaptureCompatibility: '相容截圖模式',
+    win32CaptureCompatibilityHint: '開啟輔助後若出現滑鼠殘影，可試用此模式。變更後請重新連線遊戲視窗，並保持視窗可見且未被遮擋。',
     releaseWindowWhenIdle: '閒置時中斷遊戲視窗',
     releaseWindowWhenIdleHint:
       '僅在執行任務時連接遊戲視窗，任務結束後自動中斷，減少工具輪盤、星球建設等介面掉幀。',

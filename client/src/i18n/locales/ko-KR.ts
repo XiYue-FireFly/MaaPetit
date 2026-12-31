@@ -1200,6 +1200,8 @@ export default {
     hotkeysGlobalRegisterFailed: '{{combo}} 키를 전역 단축키로 등록하지 못했습니다. 다른 등록된 단축키는 계속 작동합니다. {{error}}',
     minimizeToTray: '닫을 때 트레이로 최소화',
     minimizeToTrayHint: '닫기 버튼을 클릭하면 종료하지 않고 시스템 트레이에 숨깁니다',
+    win32CaptureCompatibility: '호환 캡처 모드',
+    win32CaptureCompatibilityHint: '도우미를 켠 뒤 마우스 잔상이 보이면 사용해 보세요. 변경 후 게임 창에 다시 연결하고 다른 창이 게임 화면을 가리지 않게 해 주세요.',
     releaseWindowWhenIdle: '유휴 시 게임 창 연결 해제',
     releaseWindowWhenIdleHint:
       '작업 실행 중에만 게임 창에 연결하고 작업이 끝나면 자동으로 끊어, 도구 휠·행성 건설 등 화면의 프레임 저하를 줄입니다.',

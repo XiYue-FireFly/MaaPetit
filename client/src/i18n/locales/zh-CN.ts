@@ -1199,6 +1199,8 @@ export default {
     hotkeysGlobalRegisterFailed: '无法注册全局快捷键 {{combo}}。其他已注册的快捷键仍有效。错误信息：{{error}}',
     minimizeToTray: '关闭时最小化到托盘',
     minimizeToTrayHint: '点击关闭按钮时隐藏到系统托盘而非退出程序',
+    win32CaptureCompatibility: '兼容截图模式',
+    win32CaptureCompatibilityHint: '开启辅助后出现鼠标残影时可尝试此模式。更改后请重新连接游戏窗口，并保持窗口可见、无遮挡。',
     releaseWindowWhenIdle: '空闲时断开游戏窗口',
     releaseWindowWhenIdleHint:
       '仅在运行任务时连接游戏窗口，任务结束后自动断开，减少工具轮盘、星球建设等界面掉帧。',

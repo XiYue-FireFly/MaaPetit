@@ -1077,6 +1077,8 @@ export default {
       'Không thể đăng ký {{combo}} toàn cục. Các phím tắt đã đăng ký khác vẫn hoạt động. {{error}}',
     minimizeToTray: 'Thu nhỏ xuống khay khi đóng',
     minimizeToTrayHint: 'Ẩn xuống khay hệ thống thay vì thoát khi bấm nút đóng',
+    win32CaptureCompatibility: 'Chế độ chụp tương thích',
+    win32CaptureCompatibilityHint: 'Hãy thử nếu con trỏ chuột để lại bóng mờ khi bật hỗ trợ. Sau khi thay đổi, hãy kết nối lại và giữ cửa sổ trò chơi hiển thị, không bị che khuất.',
     releaseWindowWhenIdle: 'Ngắt kết nối cửa sổ game khi rảnh',
     releaseWindowWhenIdleHint:
       'Chỉ kết nối với cửa sổ game khi tác vụ đang chạy và ngắt kết nối khi hoàn tất, giúp giảm tụt khung hình ở các màn hình như vòng công cụ hoặc xây dựng hành tinh.',

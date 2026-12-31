@@ -1200,6 +1200,8 @@ export default {
     hotkeysGlobalRegisterFailed: '{{combo}} をグローバルショートカットに登録できませんでした。他の登録済みキーは引き続き使えます。{{error}}',
     minimizeToTray: '閉じる時にトレイに最小化',
     minimizeToTrayHint: '閉じるボタンをクリックすると、終了せずにシステムトレイに隠れます',
+    win32CaptureCompatibility: '互換キャプチャモード',
+    win32CaptureCompatibilityHint: 'アシスト開始後にカーソルの残像が出る場合にお試しください。変更後はゲームに再接続し、ゲーム画面がほかのウィンドウに隠れないようにしてください。',
     releaseWindowWhenIdle: 'アイドル時にゲームウィンドウを切断',
     releaseWindowWhenIdleHint:
       'タスク実行中だけゲームウィンドウに接続し、タスク終了後に自動で切断します。ツールホイールや惑星建設などの画面でのフレーム落ちを減らします。',
