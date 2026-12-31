@@ -1039,7 +1039,7 @@ html.dark .has-background-image[data-winter-sky] .mp-window-controls {
 }
 
 /* Fade clipped rows only while the menu can still scroll down. */
-[data-winter-sky] .mp-nav-rail nav[data-scroll-more]:not(:focus-within) {
+[data-winter-sky] .mp-nav-rail nav[data-scroll-more]:not(:has(:focus-visible)) {
   mask-image: linear-gradient(to bottom, black calc(100% - 22px), transparent);
 }
 [data-winter-sky] .mp-nav-rail nav {
